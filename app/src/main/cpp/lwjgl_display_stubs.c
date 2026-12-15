@@ -149,3 +149,12 @@ STUB_VOID(GLContext, nLoadOpenGLLibrary)
 STUB_VOID(GLContext, nUnloadOpenGLLibrary)
 STUB_VOID(GLContext, resetNativeStubs)
 JNIEXPORT jlong JNICALL Java_org_lwjgl_opengl_GLContext_ngetFunctionAddress(void) { return 0; }
+
+JNIEXPORT jint JNICALL
+Java_org_lwjgl_opengl_LinuxMouse_nGetButtonCount(
+    JNIEnv *env, jclass cls, jlong display) {
+    (void)env;
+    (void)cls;
+    (void)display;
+    return 3;
+}
