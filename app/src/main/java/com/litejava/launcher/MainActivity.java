@@ -25,6 +25,7 @@ import com.litejava.launcher.performance.WeakDeviceConfig;
 import com.litejava.launcher.minecraft.AutoRuntimeInstaller;
 import com.litejava.launcher.minecraft.MinecraftInstaller;
 import com.litejava.launcher.minecraft.RuntimeStatus;
+import com.litejava.launcher.minecraft.RuntimeProbe;
 import java.io.FileInputStream;
 import java.io.FileOutputStream;
 import java.io.FileWriter;
@@ -116,6 +117,10 @@ public class MainActivity extends Activity {
         loadAllVersions();
         play.setOnClickListener(v -> {
             appendLog("فحص محرك التشغيل: اختيار الملفات لا يعني أنها مثبتة أو متوافقة.");
+        new Thread(() -> {
+            RuntimeProbe.probe(getApplicationContext(), 17, probeLine -> runOnUiThread(() -> appendLog(probeLine)));
+            RuntimeProbe.probe(getApplicationContext(), 21, probeLine -> runOnUiThread(() -> appendLog(probeLine)));
+        }).start();
             new android.app.AlertDialog.Builder(this)
                     .setTitle("محرك التشغيل غير جاهز")
                     .setMessage(RuntimeStatus.describe(this)
