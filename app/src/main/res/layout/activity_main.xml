@@ -293,6 +293,47 @@
             android:background="#2A2020"
             android:layout_marginBottom="12dp" />
 
+        <TextView
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:text="طريقة الحساب / ملف اللاعب"
+            android:textColor="#FFFFFF"
+            android:textStyle="bold"
+            android:textSize="16sp"
+            android:layout_marginBottom="7dp" />
+
+        <Spinner
+            android:id="@+id/accountModePicker"
+            android:layout_width="match_parent"
+            android:layout_height="48dp"
+            android:background="#1B1730"
+            android:padding="8dp"
+            android:layout_marginBottom="8dp" />
+
+        <EditText
+            android:id="@+id/offlinePlayerName"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:hint="اسم اللاعب المحلي (حتى 16 حرفاً)"
+            android:singleLine="true"
+            android:maxLength="16"
+            android:inputType="textPersonName"
+            android:textColor="#FFFFFF"
+            android:textColorHint="#B9A8D9"
+            android:background="#1B1730"
+            android:padding="12dp"
+            android:layout_marginBottom="8dp" />
+
+        <TextView
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:text="هذا الاختيار يحفظ اسم اللاعب محلياً فقط. لا يمنح ترخيص Minecraft ولا يتجاوز فحص الملكية أو مصادقة الخدمات."
+            android:textColor="#FFCF9C"
+            android:textSize="12sp"
+            android:padding="10dp"
+            android:background="#2A2020"
+            android:layout_marginBottom="12dp" />
+
         <Button
             android:id="@+id/btnPlay"
             android:layout_width="match_parent"

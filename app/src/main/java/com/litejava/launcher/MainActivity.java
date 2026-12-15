@@ -16,6 +16,7 @@ import android.widget.AutoCompleteTextView;
 import android.widget.ArrayAdapter;
 import android.widget.ProgressBar;
 import android.widget.Spinner;
+import android.widget.EditText;
 import android.view.View;
 
 import java.util.concurrent.ExecutorService;
@@ -53,6 +54,8 @@ public class MainActivity extends Activity {
     private final List<MinecraftInstaller.VersionInfo> availableVersions = new ArrayList<>();
     private SharedPreferences componentPrefs;
     private Spinner javaVersionPicker;
+    private Spinner accountModePicker;
+    private EditText offlinePlayerName;
     private ProgressBar autoRuntimeProgress;
     private TextView tvAutoRuntimeStatus;
     private Button btnAutoInstallJava;
@@ -88,6 +91,40 @@ public class MainActivity extends Activity {
         Button play = findViewById(R.id.btnPlay);
 
         componentPrefs = getSharedPreferences("selected_components", MODE_PRIVATE);
+
+        accountModePicker = findViewById(R.id.accountModePicker);
+        offlinePlayerName = findViewById(R.id.offlinePlayerName);
+
+        ArrayAdapter<String> accountAdapter = new ArrayAdapter<>(this,
+                android.R.layout.simple_spinner_item,
+                new String[]{"ملف لاعب محلي (Offline)",
+                "تسجيل Microsoft"});
+        accountAdapter.setDropDownViewResource(
+                android.R.layout.simple_spinner_dropdown_item);
+        accountModePicker.setAdapter(accountAdapter);
+
+        accountModePicker.setSelection(
+                componentPrefs.getInt("account_mode", 0));
+        offlinePlayerName.setText(
+                componentPrefs.getString("offline_player_name", ""));
+
+        accountModePicker.setOnItemSelectedListener(
+                new android.widget.AdapterView.OnItemSelectedListener() {
+            @Override public void onItemSelected(
+                    android.widget.AdapterView<?> parent,
+                    View view, int position, long id) {
+                componentPrefs.edit().putInt("account_mode", position).apply();
+                offlinePlayerName.setEnabled(position == 0);
+            }
+            @Override public void onNothingSelected(
+                    android.widget.AdapterView<?> parent) { }
+        });
+
+        offlinePlayerName.setEnabled(
+                accountModePicker.getSelectedItemPosition() == 0);
+        offlinePlayerName.setOnFocusChangeListener((view, hasFocus) -> {
+            if (!hasFocus) saveOfflinePlayerName();
+        });
         availableRamMb = getAvailableRamMb();
         pathManager = new PathManager(getFilesDir());
         if (!pathManager.ensureDirectoriesExist()) appendLog("تعذر إنشاء بعض مجلدات البيانات.");
@@ -142,6 +179,13 @@ public class MainActivity extends Activity {
                             + "\n\nتم حفظ مراجع الملفات المختارة فقط. يلزم استخراج Runtime والتحقق من المكتبات وربط Renderer بمحرك Android قبل التشغيل.")
                     .setPositiveButton("حسناً", null).show();
         });
+    }
+
+    private void saveOfflinePlayerName() {
+        if (offlinePlayerName == null || componentPrefs == null) return;
+        String name = offlinePlayerName.getText().toString().trim();
+        if (name.length() > 16) name = name.substring(0, 16);
+        componentPrefs.edit().putString("offline_player_name", name).apply();
     }
 
     private void openComponentPicker(int requestCode) {
@@ -364,5 +408,5 @@ public class MainActivity extends Activity {
             catch (IOException ignored) { }
         }
     }
-    @Override protected void onDestroy() { super.onDestroy(); executor.shutdown(); }
+    @Override protected void onDestroy() { saveOfflinePlayerName(); super.onDestroy(); executor.shutdown(); }
 }
