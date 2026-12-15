@@ -165,11 +165,11 @@ public class MainActivity extends Activity {
         loadAllVersions();
         play.setOnClickListener(v -> {
             appendLog("فحص محرك التشغيل: اختيار الملفات لا يعني أنها مثبتة أو متوافقة.");
+        startActivity(new android.content.Intent(this, GameActivity.class));
         new Thread(() -> {
             StringBuilder report = new StringBuilder();
             RuntimeProbe.probe(getApplicationContext(), 17, probeLine -> report.append(probeLine).append("\n"));
             RuntimeProbe.probe(getApplicationContext(), 21, probeLine -> report.append(probeLine).append("\n"));
-            report.append("\n").append(JvmBridge.startFromRuntime(getApplicationContext(), 17));
             runOnUiThread(() -> new android.app.AlertDialog.Builder(this)
                     .setTitle("نتيجة فحص Java")
                     .setMessage(report.toString())
