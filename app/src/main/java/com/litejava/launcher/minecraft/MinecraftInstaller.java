@@ -33,7 +33,7 @@ public final class MinecraftInstaller {
     private final Listener listener;
 
     public MinecraftInstaller(Context context, Listener listener) {
-        this.gameDir = new File(context.getFilesDir(), "LiteJavaLauncherData/game");
+        this.gameDir = new File(android.os.Environment.getExternalStorageDirectory(), "LiteJavaLauncher/game");
         this.listener = listener;
     }
 

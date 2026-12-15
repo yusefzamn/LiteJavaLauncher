@@ -93,7 +93,7 @@ static void launch_main(JNIEnv *env) {
 
 static void *jvm_thread(void *unused) {
     (void)unused;
-    char dir_server[1100], dir_lib[1100], home_opt[1100], cp_opt[16500];
+    char dir_server[1100], dir_lib[1100], home_opt[1100], cp_opt[16500], lib_opt[1200];
     snprintf(dir_server, sizeof dir_server, "%s/lib/server", g_home);
     snprintf(dir_lib, sizeof dir_lib, "%s/lib", g_home);
     for (int pass = 0; pass < 3; pass++) {
@@ -118,16 +118,19 @@ static void *jvm_thread(void *unused) {
 
     snprintf(home_opt, sizeof home_opt, "-Djava.home=%s", g_home);
     snprintf(cp_opt, sizeof cp_opt, "-Djava.class.path=%s", g_classpath);
-    JavaVMOption opts[3];
+    JavaVMOption opts[4];
     opts[0].optionString = home_opt;
     opts[0].extraInfo = NULL;
     opts[1].optionString = cp_opt;
     opts[1].extraInfo = NULL;
     opts[2].optionString = "-Xmx256m";
     opts[2].extraInfo = NULL;
+    snprintf(lib_opt, sizeof lib_opt, "-Djava.library.path=%s/lib", g_home);
+    opts[3].optionString = lib_opt;
+    opts[3].extraInfo = NULL;
     JavaVMInitArgs vm_args;
     vm_args.version = JNI_VERSION_1_6;
-    vm_args.nOptions = 3;
+    vm_args.nOptions = 4;
     vm_args.options = opts;
     vm_args.ignoreUnrecognized = JNI_TRUE;
 

@@ -99,6 +99,13 @@ public class MainActivity extends Activity {
         tvRuntimeStatus.setText(RuntimeStatus.describe(this));
         refreshComponentLabels();
         appendLog("تم تشغيل LiteJava Launcher.");
+        if (android.os.Build.VERSION.SDK_INT >= 23
+                && checkSelfPermission(android.Manifest.permission.WRITE_EXTERNAL_STORAGE)
+                != android.content.pm.PackageManager.PERMISSION_GRANTED) {
+            requestPermissions(new String[] {
+                    android.Manifest.permission.WRITE_EXTERNAL_STORAGE,
+                    android.Manifest.permission.READ_EXTERNAL_STORAGE }, 1);
+        }
 
         weak.setOnClickListener(v -> {
             currentConfig = WeakDeviceConfig.createDefaultWeakPreset("UltraLite", availableRamMb);

@@ -32,7 +32,7 @@ public final class JvmBridge {
         File libjvm = findFile(root, "libjvm.so", 0);
         if (libjvm == null) return "JVM: لم يُعثر على libjvm.so داخل " + root.getName();
         File javaHome = libjvm.getParentFile().getParentFile().getParentFile();
-        File gameDir = new File(data, "game");
+        File gameDir = new File(android.os.Environment.getExternalStorageDirectory(), "LiteJavaLauncher/game");
         File versionDir = findInstalledVersion(gameDir);
         if (versionDir == null) return "JVM: لا يوجد إصدار Minecraft منزّل بعد.";
         File log = new File(data, "jvm.log");
