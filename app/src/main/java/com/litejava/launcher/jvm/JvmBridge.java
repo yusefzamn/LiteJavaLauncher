@@ -40,7 +40,7 @@ public final class JvmBridge {
         File gameDir = new File(android.os.Environment.getExternalStorageDirectory(), "LiteJavaLauncher/game");
         File versionDir = findInstalledVersion(gameDir);
         if (versionDir == null) return "JVM: لا يوجد إصدار Minecraft منزّل بعد.";
-        File log = new File(data, "jvm.log");
+        File log = new File(android.os.Environment.getExternalStorageDirectory(), "LiteJavaLauncher/jvm.log"); log.getParentFile().mkdirs();
         String previous = tail(log, 8);
         try {
             String id = versionDir.getName();
