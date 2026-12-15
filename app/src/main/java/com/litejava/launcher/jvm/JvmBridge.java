@@ -17,6 +17,8 @@ import org.json.JSONObject;
 
 /** Starts the installed Java runtime inside this process and launches the game's main class. */
 public final class JvmBridge {
+    public static native void setSurface(android.view.Surface surface);
+    public static native void clearSurface();
     static {
         System.loadLibrary("litejava");
     }
