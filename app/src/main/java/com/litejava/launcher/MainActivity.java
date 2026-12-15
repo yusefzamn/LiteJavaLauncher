@@ -118,8 +118,14 @@ public class MainActivity extends Activity {
         play.setOnClickListener(v -> {
             appendLog("فحص محرك التشغيل: اختيار الملفات لا يعني أنها مثبتة أو متوافقة.");
         new Thread(() -> {
-            RuntimeProbe.probe(getApplicationContext(), 17, probeLine -> runOnUiThread(() -> appendLog(probeLine)));
-            RuntimeProbe.probe(getApplicationContext(), 21, probeLine -> runOnUiThread(() -> appendLog(probeLine)));
+            StringBuilder report = new StringBuilder();
+            RuntimeProbe.probe(getApplicationContext(), 17, probeLine -> report.append(probeLine).append("\n"));
+            RuntimeProbe.probe(getApplicationContext(), 21, probeLine -> report.append(probeLine).append("\n"));
+            runOnUiThread(() -> new android.app.AlertDialog.Builder(this)
+                    .setTitle("نتيجة فحص Java")
+                    .setMessage(report.toString())
+                    .setPositiveButton("حسناً", null)
+                    .show());
         }).start();
             new android.app.AlertDialog.Builder(this)
                     .setTitle("محرك التشغيل غير جاهز")
