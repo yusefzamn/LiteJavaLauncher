@@ -45,8 +45,6 @@ STUB_INT(LinuxEvent, nGetKeyType)
 STUB_INT(LinuxEvent, nGetKeyKeyCode)
 STUB_INT(LinuxEvent, nGetKeyState)
 STUB_OBJ(LinuxDisplay, nGetCurrentGammaRamp)
-STUB_BOOL(LinuxDisplay, nIsXrandrSupported)
-STUB_BOOL(LinuxDisplay, nIsXF86VidModeSupported)
 STUB_BOOL(LinuxDisplay, nIsNetWMFullscreenSupported)
 STUB_VOID(LinuxDisplay, nLockAWT)
 STUB_VOID(LinuxDisplay, nUnlockAWT)
@@ -84,11 +82,9 @@ STUB_LONG(LinuxDisplay, nInternAtom)
 STUB_INT(LinuxDisplay, nGetGammaRampLength)
 STUB_VOID(LinuxDisplay, nSetGammaRamp)
 STUB_OBJ(LinuxDisplay, nConvertToNativeRamp)
-STUB_OBJ(LinuxDisplay, nGetCurrentXRandrMode)
 STUB_VOID(LinuxDisplay, nSetTitle)
 STUB_VOID(LinuxDisplay, nSetClassHint)
 STUB_VOID(LinuxDisplay, nReshape)
-STUB_OBJ(LinuxDisplay, nGetAvailableDisplayModes)
 STUB_VOID(LinuxDisplay, nSync)
 STUB_VOID(LinuxDisplay, nIconifyWindow)
 STUB_INT(LinuxDisplay, nGetNativeCursorCapabilities)
@@ -101,3 +97,36 @@ STUB_INT(LinuxDisplay, nGetPbufferCapabilities)
 STUB_VOID(LinuxDisplay, nSetWindowIcon)
 STUB_VOID(LinuxDisplayPeerInfo, initDefaultPeerInfo)
 STUB_VOID(LinuxDisplayPeerInfo, initDrawable)
+
+static jobject make_mode(JNIEnv *env, jint w, jint h) {
+    jclass cls = (*env)->FindClass(env, "org/lwjgl/opengl/DisplayMode");
+    jmethodID ctor = (*env)->GetMethodID(env, cls, "<init>", "(II)V");
+    return (*env)->NewObject(env, cls, ctor, w, h);
+}
+
+JNIEXPORT jboolean JNICALL
+Java_org_lwjgl_opengl_LinuxDisplay_nIsXrandrSupported(JNIEnv *env, jclass cls, jlong display) {
+    (void)env; (void)cls; (void)display;
+    return JNI_TRUE;
+}
+
+JNIEXPORT jboolean JNICALL
+Java_org_lwjgl_opengl_LinuxDisplay_nIsXF86VidModeSupported(JNIEnv *env, jclass cls, jlong display) {
+    (void)env; (void)cls; (void)display;
+    return JNI_TRUE;
+}
+
+JNIEXPORT jobject JNICALL
+Java_org_lwjgl_opengl_LinuxDisplay_nGetAvailableDisplayModes(JNIEnv *env, jclass cls, jlong display, jint screen, jint extra) {
+    (void)cls; (void)display; (void)screen; (void)extra;
+    jclass mode_cls = (*env)->FindClass(env, "org/lwjgl/opengl/DisplayMode");
+    jobjectArray arr = (*env)->NewObjectArray(env, 1, mode_cls, NULL);
+    (*env)->SetObjectArrayElement(env, arr, 0, make_mode(env, 1280, 720));
+    return arr;
+}
+
+JNIEXPORT jobject JNICALL
+Java_org_lwjgl_opengl_LinuxDisplay_nGetCurrentXRandrMode(JNIEnv *env, jclass cls, jlong display, jint screen) {
+    (void)cls; (void)display; (void)screen;
+    return make_mode(env, 1280, 720);
+}
