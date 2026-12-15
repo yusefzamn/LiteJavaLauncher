@@ -63,7 +63,10 @@ public final class AutoRuntimeInstaller {
             TarArchiveEntry entry;
             byte[] buffer = new byte[32768];
             while ((entry = tar.getNextTarEntry()) != null) {
-                File out = new File(staging, entry.getName());
+                String entryName = entry.getName();
+                while (entryName.startsWith("./")) entryName = entryName.substring(2);
+                if (entryName.isEmpty() || entryName.equals(".")) continue;
+                File out = new File(staging, entryName);
                 String root = staging.getCanonicalPath() + File.separator;
                 if (!out.getCanonicalPath().startsWith(root)) throw new IOException("أرشيف غير آمن: مسار خارج المجلد");
                 if (entry.isDirectory()) { if (!out.isDirectory() && !out.mkdirs()) throw new IOException("تعذر إنشاء مجلد داخل Runtime"); continue; }
