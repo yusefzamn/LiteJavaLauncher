@@ -145,3 +145,7 @@ STUB_VOID(LinuxContextImplementation, nMakeCurrent)
 STUB_BOOL(LinuxContextImplementation, nIsCurrent)
 STUB_VOID(LinuxContextImplementation, nSetSwapInterval)
 STUB_VOID(LinuxContextImplementation, nDestroy)
+STUB_VOID(GLContext, nLoadOpenGLLibrary)
+STUB_VOID(GLContext, nUnloadOpenGLLibrary)
+STUB_VOID(GLContext, resetNativeStubs)
+JNIEXPORT jlong JNICALL Java_org_lwjgl_opengl_GLContext_ngetFunctionAddress(void) { return 0; }
