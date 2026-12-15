@@ -158,3 +158,29 @@ Java_org_lwjgl_opengl_LinuxMouse_nGetButtonCount(
     (void)display;
     return 3;
 }
+
+JNIEXPORT jlong JNICALL
+Java_org_lwjgl_opengl_LinuxMouse_nQueryPointer(
+    JNIEnv *env, jclass cls, jlong display, jlong window, jobject result) {
+    (void)cls;
+    (void)display;
+    (void)window;
+
+    if (result != NULL) {
+        jclass buffer_cls = (*env)->GetObjectClass(env, result);
+        jmethodID put = (*env)->GetMethodID(
+            env, buffer_cls, "put",
+            "(II)Ljava/nio/IntBuffer;"
+        );
+
+        if (put != NULL) {
+            for (jint i = 0; i < 4; i++) {
+                (*env)->CallObjectMethod(env, result, put, i, 0);
+            }
+        }
+
+        (*env)->DeleteLocalRef(env, buffer_cls);
+    }
+
+    return 0;
+}
