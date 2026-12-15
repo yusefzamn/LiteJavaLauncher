@@ -4,9 +4,14 @@ import android.content.Context;
 import java.io.BufferedReader;
 import java.io.File;
 import java.io.FileInputStream;
+import java.io.FileOutputStream;
+import java.io.InputStream;
 import java.io.InputStreamReader;
+import java.io.OutputStream;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.zip.ZipEntry;
+import java.util.zip.ZipFile;
 import org.json.JSONArray;
 import org.json.JSONObject;
 
@@ -39,6 +44,7 @@ public final class JvmBridge {
         String previous = tail(log, 8);
         try {
             String id = versionDir.getName();
+            String lwjglStatus = installLwjgl(context, new File(javaHome, "lib"));
             JSONObject meta = new JSONObject(readAll(new File(versionDir, id + ".json")));
             String mainClass = meta.getString("mainClass");
             String classpath = buildClasspath(gameDir, versionDir, meta);
@@ -46,11 +52,28 @@ public final class JvmBridge {
             String status = startJvm(javaHome.getAbsolutePath(), libjvm.getAbsolutePath(),
                                      classpath, mainClass, args, log.getAbsolutePath());
             Thread.sleep(10000);
-            return "JVM: " + status + "\nالإصدار: " + id
+            return "JVM: " + status + "\n" + lwjglStatus + "\nالإصدار: " + id
                     + "\n--- سجل الجلسة السابقة ---\n" + previous
                     + "\n--- سجل هذه الجلسة ---\n" + tail(log, 20);
         } catch (Throwable t) {
             return "JVM: فشل: " + t + "\n--- سجل الجلسة السابقة ---\n" + previous;
+        }
+    }
+
+    /** Copies liblwjgl.so out of the APK into the runtime's lib directory, where the JVM can find it. */
+    private static String installLwjgl(Context context, File destDir) throws Exception {
+        String apk = context.getApplicationInfo().sourceDir;
+        try (ZipFile zip = new ZipFile(apk)) {
+            ZipEntry entry = zip.getEntry("lib/arm64-v8a/liblwjgl.so");
+            if (entry == null) throw new IllegalStateException("liblwjgl.so غير موجود داخل APK");
+            File target = new File(destDir, "liblwjgl.so");
+            try (InputStream in = zip.getInputStream(entry);
+                 OutputStream out = new FileOutputStream(target)) {
+                byte[] buf = new byte[32768];
+                int n;
+                while ((n = in.read(buf)) != -1) out.write(buf, 0, n);
+            }
+            return "LWJGL: تم نسخ liblwjgl.so (" + target.length() + " بايت) إلى " + destDir.getName();
         }
     }
 
