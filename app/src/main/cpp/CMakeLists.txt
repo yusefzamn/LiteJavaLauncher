@@ -10,11 +10,11 @@ set(NOX11 ON CACHE BOOL "" FORCE)
 set(USE_ANDROID_LOG ON CACHE BOOL "" FORCE)
 add_subdirectory(${CMAKE_CURRENT_SOURCE_DIR}/../../../../third_party/gl4es gl4es_build)
 
-# gl4es writes libGL.so to its own folder, which Gradle does not package.
-# Copy it into src/main/jniLibs, which Gradle packages automatically.
+# Build libGL.so before lwjgl, then copy it after lwjgl is built.
+# Files in src/main/jniLibs are packaged into the APK by Gradle.
+add_dependencies(lwjgl GL)
 set(GL_JNILIBS_DIR ${CMAKE_CURRENT_SOURCE_DIR}/../jniLibs/arm64-v8a)
-file(MAKE_DIRECTORY ${GL_JNILIBS_DIR})
-add_custom_target(copy_libgl ALL
+add_custom_command(TARGET lwjgl POST_BUILD
+    COMMAND ${CMAKE_COMMAND} -E make_directory ${GL_JNILIBS_DIR}
     COMMAND ${CMAKE_COMMAND} -E copy $<TARGET_FILE:GL> ${GL_JNILIBS_DIR}/libGL.so
-    DEPENDS GL
-    COMMENT "Copying libGL.so into jniLibs")
+    VERBATIM)
