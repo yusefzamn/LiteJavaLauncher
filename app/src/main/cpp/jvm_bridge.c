@@ -1,11 +1,14 @@
 #include <dirent.h>
 #include <dlfcn.h>
+#include <fcntl.h>
 #include <jni.h>
 #include <pthread.h>
 #include <semaphore.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 #include <time.h>
+#include <unistd.h>
 
 typedef jint (*CreateVM_t)(JavaVM **, void **, void *);
 
@@ -14,6 +17,10 @@ static JavaVM *g_vm = NULL;
 static sem_t g_done;
 static char g_home[1024];
 static char g_libjvm[1024];
+static char g_classpath[16384];
+static char g_main[256];
+static char g_args[4096];
+static char g_log[1024];
 static char g_result[600];
 
 static void preload_dir(const char *dir) {
@@ -34,9 +41,59 @@ static void clear_exception(JNIEnv *env) {
     if ((*env)->ExceptionCheck(env)) (*env)->ExceptionClear(env);
 }
 
+static void report(const char *msg) {
+    fprintf(stderr, "[LiteJava] %s\n", msg);
+    fflush(stderr);
+}
+
+static void launch_main(JNIEnv *env) {
+    char internal[256];
+    snprintf(internal, sizeof internal, "%s", g_main);
+    for (char *p = internal; *p != '\0'; p++) {
+        if (*p == '.') *p = '/';
+    }
+    jclass main_cls = (*env)->FindClass(env, internal);
+    if (main_cls == NULL) {
+        clear_exception(env);
+        report("لم يُعثر على كلاس التشغيل");
+        return;
+    }
+    jmethodID main_id = (*env)->GetStaticMethodID(env, main_cls, "main", "([Ljava/lang/String;)V");
+    if (main_id == NULL) {
+        clear_exception(env);
+        report("لم يُعثر على دالة main");
+        return;
+    }
+    int count = 0;
+    if (g_args[0] != '\0') {
+        count = 1;
+        for (const char *p = g_args; *p != '\0'; p++) {
+            if (*p == '\n') count++;
+        }
+    }
+    jclass str_cls = (*env)->FindClass(env, "java/lang/String");
+    jobjectArray arr = (*env)->NewObjectArray(env, count, str_cls, NULL);
+    char work[4096];
+    snprintf(work, sizeof work, "%s", g_args);
+    char *tok = work;
+    for (int i = 0; i < count; i++) {
+        char *nl = strchr(tok, '\n');
+        if (nl != NULL) *nl = '\0';
+        (*env)->SetObjectArrayElement(env, arr, i, (*env)->NewStringUTF(env, tok));
+        if (nl != NULL) tok = nl + 1;
+    }
+    report("بدء main");
+    (*env)->CallStaticVoidMethod(env, main_cls, main_id, arr);
+    if ((*env)->ExceptionCheck(env)) {
+        (*env)->ExceptionDescribe(env);
+        clear_exception(env);
+    }
+    report("انتهى main");
+}
+
 static void *jvm_thread(void *unused) {
     (void)unused;
-    char dir_server[1100], dir_lib[1100], home_opt[1100];
+    char dir_server[1100], dir_lib[1100], home_opt[1100], cp_opt[16500];
     snprintf(dir_server, sizeof dir_server, "%s/lib/server", g_home);
     snprintf(dir_lib, sizeof dir_lib, "%s/lib", g_home);
     for (int pass = 0; pass < 3; pass++) {
@@ -47,25 +104,30 @@ static void *jvm_thread(void *unused) {
     void *handle = dlopen(g_libjvm, RTLD_NOW | RTLD_GLOBAL);
     if (handle == NULL) {
         snprintf(g_result, sizeof g_result, "فشل dlopen: %s", dlerror());
+        report(g_result);
         sem_post(&g_done);
         return NULL;
     }
     CreateVM_t create = (CreateVM_t)dlsym(handle, "JNI_CreateJavaVM");
     if (create == NULL) {
         snprintf(g_result, sizeof g_result, "لم يُعثر على JNI_CreateJavaVM");
+        report(g_result);
         sem_post(&g_done);
         return NULL;
     }
 
     snprintf(home_opt, sizeof home_opt, "-Djava.home=%s", g_home);
-    JavaVMOption opts[2];
+    snprintf(cp_opt, sizeof cp_opt, "-Djava.class.path=%s", g_classpath);
+    JavaVMOption opts[3];
     opts[0].optionString = home_opt;
     opts[0].extraInfo = NULL;
-    opts[1].optionString = "-Xmx256m";
+    opts[1].optionString = cp_opt;
     opts[1].extraInfo = NULL;
+    opts[2].optionString = "-Xmx256m";
+    opts[2].extraInfo = NULL;
     JavaVMInitArgs vm_args;
     vm_args.version = JNI_VERSION_1_6;
-    vm_args.nOptions = 2;
+    vm_args.nOptions = 3;
     vm_args.options = opts;
     vm_args.ignoreUnrecognized = JNI_TRUE;
 
@@ -73,6 +135,7 @@ static void *jvm_thread(void *unused) {
     jint rc = create(&g_vm, (void **)&env, &vm_args);
     if (rc != JNI_OK || env == NULL) {
         snprintf(g_result, sizeof g_result, "JNI_CreateJavaVM أعاد الرمز %d", (int)rc);
+        report(g_result);
         sem_post(&g_done);
         return NULL;
     }
@@ -86,28 +149,44 @@ static void *jvm_thread(void *unused) {
     if (get_prop == NULL) {
         clear_exception(env);
         snprintf(g_result, sizeof g_result, "JVM أُنشئ لكن تعذّر الوصول إلى System");
-    } else {
-        jstring key = (*env)->NewStringUTF(env, "java.version");
-        jobject val = (*env)->CallStaticObjectMethod(env, sys, get_prop, key);
-        if (val == NULL || (*env)->ExceptionCheck(env)) {
-            clear_exception(env);
-            snprintf(g_result, sizeof g_result, "JVM أُنشئ لكن فشل استدعاء getProperty");
-        } else {
-            const char *v = (*env)->GetStringUTFChars(env, (jstring)val, NULL);
-            snprintf(g_result, sizeof g_result, "JVM يعمل، java.version=%s", v);
-            (*env)->ReleaseStringUTFChars(env, (jstring)val, v);
-        }
+        report(g_result);
+        sem_post(&g_done);
+        (*g_vm)->DetachCurrentThread(g_vm);
+        return NULL;
     }
+    jstring key = (*env)->NewStringUTF(env, "java.version");
+    jobject val = (*env)->CallStaticObjectMethod(env, sys, get_prop, key);
+    if (val == NULL || (*env)->ExceptionCheck(env)) {
+        clear_exception(env);
+        snprintf(g_result, sizeof g_result, "JVM أُنشئ لكن فشل استدعاء getProperty");
+    } else {
+        const char *v = (*env)->GetStringUTFChars(env, (jstring)val, NULL);
+        snprintf(g_result, sizeof g_result, "JVM يعمل، java.version=%s", v);
+        (*env)->ReleaseStringUTFChars(env, (jstring)val, v);
+    }
+    report(g_result);
     sem_post(&g_done);
+    launch_main(env);
     (*g_vm)->DetachCurrentThread(g_vm);
     return NULL;
 }
 
-static const char *start_once(const char *home, const char *libjvm) {
+static const char *start_once(const char *home, const char *libjvm, const char *classpath,
+                              const char *main_cls, const char *args, const char *log) {
     if (g_started) return "JVM مشغّل مسبقاً في هذه الجلسة";
     g_started = 1;
     snprintf(g_home, sizeof g_home, "%s", home);
     snprintf(g_libjvm, sizeof g_libjvm, "%s", libjvm);
+    snprintf(g_classpath, sizeof g_classpath, "%s", classpath);
+    snprintf(g_main, sizeof g_main, "%s", main_cls);
+    snprintf(g_args, sizeof g_args, "%s", args);
+    snprintf(g_log, sizeof g_log, "%s", log);
+    int fd = open(g_log, O_WRONLY | O_CREAT | O_TRUNC, 0644);
+    if (fd >= 0) {
+        dup2(fd, 1);
+        dup2(fd, 2);
+        close(fd);
+    }
     snprintf(g_result, sizeof g_result, "لم يكتمل بعد");
     if (sem_init(&g_done, 0, 0) != 0) return "تعذر تهيئة semaphore";
     pthread_t tid;
@@ -116,17 +195,27 @@ static const char *start_once(const char *home, const char *libjvm) {
     struct timespec ts;
     clock_gettime(CLOCK_REALTIME, &ts);
     ts.tv_sec += 60;
-    if (sem_timedwait(&g_done, &ts) != 0) return "انتهت المهلة (60 ثانية) قبل اكتمال JVM";
+    if (sem_timedwait(&g_done, &ts) != 0) return "انتهت المهلة قبل اكتمال JVM";
     return g_result;
 }
 
 JNIEXPORT jstring JNICALL
-Java_com_litejava_launcher_jvm_JvmBridge_startJvm(JNIEnv *env, jclass clazz, jstring javaHome, jstring libjvmPath) {
+Java_com_litejava_launcher_jvm_JvmBridge_startJvm(JNIEnv *env, jclass clazz, jstring javaHome,
+                                                  jstring libjvmPath, jstring classpath,
+                                                  jstring mainClass, jstring args, jstring logPath) {
     (void)clazz;
-    const char *home = (*env)->GetStringUTFChars(env, javaHome, NULL);
-    const char *libjvm = (*env)->GetStringUTFChars(env, libjvmPath, NULL);
-    const char *status = start_once(home, libjvm);
-    (*env)->ReleaseStringUTFChars(env, javaHome, home);
-    (*env)->ReleaseStringUTFChars(env, libjvmPath, libjvm);
+    const char *s_home = (*env)->GetStringUTFChars(env, javaHome, NULL);
+    const char *s_lib = (*env)->GetStringUTFChars(env, libjvmPath, NULL);
+    const char *s_cp = (*env)->GetStringUTFChars(env, classpath, NULL);
+    const char *s_main = (*env)->GetStringUTFChars(env, mainClass, NULL);
+    const char *s_args = (*env)->GetStringUTFChars(env, args, NULL);
+    const char *s_log = (*env)->GetStringUTFChars(env, logPath, NULL);
+    const char *status = start_once(s_home, s_lib, s_cp, s_main, s_args, s_log);
+    (*env)->ReleaseStringUTFChars(env, javaHome, s_home);
+    (*env)->ReleaseStringUTFChars(env, libjvmPath, s_lib);
+    (*env)->ReleaseStringUTFChars(env, classpath, s_cp);
+    (*env)->ReleaseStringUTFChars(env, mainClass, s_main);
+    (*env)->ReleaseStringUTFChars(env, args, s_args);
+    (*env)->ReleaseStringUTFChars(env, logPath, s_log);
     return (*env)->NewStringUTF(env, status);
 }

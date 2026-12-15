@@ -1,9 +1,16 @@
 package com.litejava.launcher.jvm;
 
 import android.content.Context;
+import java.io.BufferedReader;
 import java.io.File;
+import java.io.FileInputStream;
+import java.io.InputStreamReader;
+import java.util.ArrayList;
+import java.util.List;
+import org.json.JSONArray;
+import org.json.JSONObject;
 
-/** Starts the installed Java runtime inside this process through a native bridge. */
+/** Starts the installed Java runtime inside this process and launches the game's main class. */
 public final class JvmBridge {
     static {
         System.loadLibrary("litejava");
@@ -13,21 +20,138 @@ public final class JvmBridge {
 
     private JvmBridge() {}
 
-    private static native String startJvm(String javaHome, String libjvmPath);
+    private static native String startJvm(String javaHome, String libjvmPath, String classpath,
+                                          String mainClass, String args, String logPath);
 
-    /** Runs once per app session and returns a status line for the activity log. */
+    /** Runs once per app session and returns a status report for the activity log. */
     public static synchronized String startFromRuntime(Context context, int javaVersion) {
         if (attempted) return "JVM: سبق تشغيله في هذه الجلسة.";
         attempted = true;
-        File root = new File(context.getFilesDir(), "LiteJavaLauncherData/runtimes/java" + javaVersion + "-arm64");
+        File data = new File(context.getFilesDir(), "LiteJavaLauncherData");
+        File root = new File(data, "runtimes/java" + javaVersion + "-arm64");
         File libjvm = findFile(root, "libjvm.so", 0);
         if (libjvm == null) return "JVM: لم يُعثر على libjvm.so داخل " + root.getName();
         File javaHome = libjvm.getParentFile().getParentFile().getParentFile();
+        File gameDir = new File(data, "game");
+        File versionDir = findInstalledVersion(gameDir);
+        if (versionDir == null) return "JVM: لا يوجد إصدار Minecraft منزّل بعد.";
+        File log = new File(data, "jvm.log");
+        String previous = tail(log, 8);
         try {
-            return "JVM: " + startJvm(javaHome.getAbsolutePath(), libjvm.getAbsolutePath());
+            String id = versionDir.getName();
+            JSONObject meta = new JSONObject(readAll(new File(versionDir, id + ".json")));
+            String mainClass = meta.getString("mainClass");
+            String classpath = buildClasspath(gameDir, versionDir, meta);
+            String args = buildArgs(gameDir, id, meta);
+            String status = startJvm(javaHome.getAbsolutePath(), libjvm.getAbsolutePath(),
+                                     classpath, mainClass, args, log.getAbsolutePath());
+            Thread.sleep(10000);
+            return "JVM: " + status + "\nالإصدار: " + id
+                    + "\n--- سجل الجلسة السابقة ---\n" + previous
+                    + "\n--- سجل هذه الجلسة ---\n" + tail(log, 20);
         } catch (Throwable t) {
-            return "JVM: فشل الاستدعاء الأصلي: " + t;
+            return "JVM: فشل: " + t + "\n--- سجل الجلسة السابقة ---\n" + previous;
         }
+    }
+
+    private static File findInstalledVersion(File gameDir) {
+        File versions = new File(gameDir, "versions");
+        File preferred = new File(new File(versions, "1.20.4"), "1.20.4.jar");
+        if (preferred.isFile()) return preferred.getParentFile();
+        File[] dirs = versions.listFiles();
+        if (dirs == null) return null;
+        for (File d : dirs) {
+            if (new File(d, d.getName() + ".jar").isFile() && new File(d, d.getName() + ".json").isFile()) {
+                return d;
+            }
+        }
+        return null;
+    }
+
+    private static String buildClasspath(File gameDir, File versionDir, JSONObject meta) throws Exception {
+        StringBuilder cp = new StringBuilder();
+        cp.append(new File(versionDir, versionDir.getName() + ".jar").getAbsolutePath());
+        JSONArray libs = meta.optJSONArray("libraries");
+        if (libs == null) return cp.toString();
+        File libsRoot = new File(gameDir, "libraries");
+        for (int i = 0; i < libs.length(); i++) {
+            JSONObject lib = libs.getJSONObject(i);
+            if (!allowedRule(lib.optJSONArray("rules"))) continue;
+            JSONObject downloads = lib.optJSONObject("downloads");
+            JSONObject artifact = downloads == null ? null : downloads.optJSONObject("artifact");
+            if (artifact == null) continue;
+            File f = new File(libsRoot, artifact.optString("path", ""));
+            if (f.isFile()) cp.append(File.pathSeparator).append(f.getAbsolutePath());
+        }
+        return cp.toString();
+    }
+
+    private static boolean allowedRule(JSONArray rules) throws Exception {
+        if (rules == null) return true;
+        boolean allowed = false;
+        for (int i = 0; i < rules.length(); i++) {
+            JSONObject r = rules.optJSONObject(i);
+            if (r == null) continue;
+            boolean match = !r.has("features");
+            if (r.has("os")) {
+                String name = r.getJSONObject("os").optString("name", "");
+                match = match && (name.isEmpty() || name.equals("linux"));
+            }
+            if (match) allowed = "allow".equals(r.optString("action", "allow"));
+        }
+        return allowed;
+    }
+
+    private static String buildArgs(File gameDir, String versionId, JSONObject meta) {
+        JSONObject ai = meta.optJSONObject("assetIndex");
+        String assetIndex = ai == null ? "legacy" : ai.optString("id", "legacy");
+        String[] a = {
+            "--username", "LiteJava",
+            "--version", versionId,
+            "--gameDir", gameDir.getAbsolutePath(),
+            "--assetsDir", new File(gameDir, "assets").getAbsolutePath(),
+            "--assetIndex", assetIndex,
+            "--uuid", "00000000000000000000000000000000",
+            "--accessToken", "0",
+            "--userType", "legacy",
+            "--versionType", meta.optString("type", "release")
+        };
+        StringBuilder sb = new StringBuilder();
+        for (int i = 0; i < a.length; i++) {
+            if (i > 0) sb.append('\n');
+            sb.append(a[i]);
+        }
+        return sb.toString();
+    }
+
+    private static String readAll(File f) throws Exception {
+        StringBuilder sb = new StringBuilder();
+        try (BufferedReader r = new BufferedReader(new InputStreamReader(new FileInputStream(f), "UTF-8"))) {
+            String line;
+            while ((line = r.readLine()) != null) sb.append(line).append('\n');
+        }
+        return sb.toString();
+    }
+
+    private static String tail(File f, int n) {
+        if (!f.isFile()) return "(لا يوجد سجل)";
+        List<String> lines = new ArrayList<>();
+        try (BufferedReader r = new BufferedReader(new InputStreamReader(new FileInputStream(f), "UTF-8"))) {
+            String line;
+            while ((line = r.readLine()) != null) {
+                lines.add(line);
+                if (lines.size() > n) lines.remove(0);
+            }
+        } catch (Exception e) {
+            return "(تعذر قراءة السجل: " + e + ")";
+        }
+        if (lines.isEmpty()) return "(السجل فارغ)";
+        StringBuilder sb = new StringBuilder();
+        for (int i = 0; i < lines.size(); i++) {
+            if (i > 0) sb.append('\n');
+            sb.append(lines.get(i));
+        }
+        return sb.toString();
     }
 
     private static File findFile(File dir, String name, int depth) {
