@@ -14,7 +14,7 @@ add_custom_command(
     COMMENT "Generating OpenGL JNI glue from LWJGL")
 
 add_library(lwjgl SHARED lwjgl_native.c lwjgl_display_stubs.c lwjgl_egl.c ${GL_GLUE_C})
-target_link_libraries(lwjgl log dl EGL GLESv2)
+target_link_libraries(lwjgl log dl android EGL GLESv2)
 
 set(ANDROID ON CACHE BOOL "" FORCE)
 set(NOX11 ON CACHE BOOL "" FORCE)
