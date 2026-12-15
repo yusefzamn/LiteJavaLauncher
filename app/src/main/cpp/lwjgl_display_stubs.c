@@ -130,3 +130,18 @@ Java_org_lwjgl_opengl_LinuxDisplay_nGetCurrentXRandrMode(JNIEnv *env, jclass cls
     (void)cls; (void)display; (void)screen;
     return make_mode(env, 1280, 720);
 }
+
+static void *g_stub_buf = NULL;
+#define STUB_BUF(cls, name) JNIEXPORT jobject JNICALL Java_org_lwjgl_opengl_##cls##_##name(JNIEnv *env, jclass c) { (void)c; if (g_stub_buf == NULL) g_stub_buf = calloc(1, 256); return (*env)->NewDirectByteBuffer(env, g_stub_buf, 256); }
+STUB_BUF(LinuxPeerInfo, createHandle)
+STUB_BUF(LinuxContextImplementation, nCreate)
+STUB_LONG(LinuxPeerInfo, nGetDisplay)
+STUB_LONG(LinuxPeerInfo, nGetDrawable)
+STUB_LONG(LinuxContextImplementation, getGLXContext)
+STUB_LONG(LinuxContextImplementation, getDisplay)
+STUB_VOID(LinuxContextImplementation, nSwapBuffers)
+STUB_VOID(LinuxContextImplementation, nReleaseCurrentContext)
+STUB_VOID(LinuxContextImplementation, nMakeCurrent)
+STUB_BOOL(LinuxContextImplementation, nIsCurrent)
+STUB_VOID(LinuxContextImplementation, nSetSwapInterval)
+STUB_VOID(LinuxContextImplementation, nDestroy)
