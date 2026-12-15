@@ -145,10 +145,7 @@ STUB_VOID(LinuxContextImplementation, nMakeCurrent)
 STUB_BOOL(LinuxContextImplementation, nIsCurrent)
 STUB_VOID(LinuxContextImplementation, nSetSwapInterval)
 STUB_VOID(LinuxContextImplementation, nDestroy)
-STUB_VOID(GLContext, nLoadOpenGLLibrary)
-STUB_VOID(GLContext, nUnloadOpenGLLibrary)
 STUB_VOID(GLContext, resetNativeStubs)
-JNIEXPORT jlong JNICALL Java_org_lwjgl_opengl_GLContext_ngetFunctionAddress(void) { return 0; }
 
 JNIEXPORT jint JNICALL
 Java_org_lwjgl_opengl_LinuxMouse_nGetButtonCount(
@@ -183,4 +180,41 @@ Java_org_lwjgl_opengl_LinuxMouse_nQueryPointer(
     }
 
     return 0;
+}
+
+#include <dlfcn.h>
+#include <stdint.h>
+
+static void *g_gl_handle = NULL;
+
+JNIEXPORT void JNICALL
+Java_org_lwjgl_opengl_GLContext_nLoadOpenGLLibrary(JNIEnv *env, jclass cls) {
+    (void)cls;
+    if (g_gl_handle != NULL) return;
+    const char *path = getenv("LITEJAVA_LIBGL");
+    if (path != NULL) g_gl_handle = dlopen(path, RTLD_NOW | RTLD_GLOBAL);
+    if (g_gl_handle == NULL) g_gl_handle = dlopen("libGL.so", RTLD_NOW | RTLD_GLOBAL);
+    if (g_gl_handle == NULL) {
+        jclass ex = (*env)->FindClass(env, "org/lwjgl/LWJGLException");
+        (*env)->ThrowNew(env, ex, dlerror());
+    }
+}
+
+JNIEXPORT void JNICALL
+Java_org_lwjgl_opengl_GLContext_nUnloadOpenGLLibrary(JNIEnv *env, jclass cls) {
+    (void)env;
+    (void)cls;
+    if (g_gl_handle != NULL) {
+        dlclose(g_gl_handle);
+        g_gl_handle = NULL;
+    }
+}
+
+JNIEXPORT jlong JNICALL
+Java_org_lwjgl_opengl_GLContext_ngetFunctionAddress(JNIEnv *env, jclass cls, jlong name) {
+    (void)env;
+    (void)cls;
+    if (g_gl_handle == NULL) return 0;
+    void *p = dlsym(g_gl_handle, (const char *)(intptr_t)name);
+    return (jlong)(intptr_t)p;
 }

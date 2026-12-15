@@ -25,6 +25,23 @@ public final class JvmBridge {
 
     private JvmBridge() {}
 
+    /** Copies libGL.so out of the APK and exposes its path to the native bridge through LITEJAVA_LIBGL. */
+    private static void installLibGl(Context context, File destDir) throws Exception {
+        String apk = context.getApplicationInfo().sourceDir;
+        try (ZipFile zip = new ZipFile(apk)) {
+            ZipEntry entry = zip.getEntry("lib/arm64-v8a/libGL.so");
+            if (entry == null) throw new IllegalStateException("libGL.so غير موجود داخل APK");
+            File target = new File(destDir, "libGL.so");
+            try (InputStream in = zip.getInputStream(entry);
+                 OutputStream out = new FileOutputStream(target)) {
+                byte[] buf = new byte[32768];
+                int n;
+                while ((n = in.read(buf)) != -1) out.write(buf, 0, n);
+            }
+            android.system.Os.setenv("LITEJAVA_LIBGL", target.getAbsolutePath(), true);
+        }
+    }
+
     private static native String startJvm(String javaHome, String libjvmPath, String classpath,
                                           String mainClass, String args, String logPath);
 
@@ -45,6 +62,7 @@ public final class JvmBridge {
         try {
             String id = versionDir.getName();
             String lwjglStatus = installLwjgl(context, new File(javaHome, "lib"));
+            installLibGl(context, new File(javaHome, "lib"));
             JSONObject meta = new JSONObject(readAll(new File(versionDir, id + ".json")));
             String mainClass = meta.getString("mainClass");
             String classpath = buildClasspath(gameDir, versionDir, meta);

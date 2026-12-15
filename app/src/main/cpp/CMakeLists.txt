@@ -5,7 +5,7 @@ add_library(litejava SHARED jvm_bridge.c)
 target_link_libraries(litejava log dl)
 
 add_library(lwjgl SHARED lwjgl_native.c lwjgl_display_stubs.c)
-target_link_libraries(lwjgl log)
+target_link_libraries(lwjgl log dl)
 
 set(ANDROID ON CACHE BOOL "" FORCE)
 set(NOX11 ON CACHE BOOL "" FORCE)
