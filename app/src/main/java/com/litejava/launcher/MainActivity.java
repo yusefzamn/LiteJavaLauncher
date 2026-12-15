@@ -41,6 +41,7 @@ public class MainActivity extends Activity {
     private static final int PICK_JAVA = 101;
     private static final int PICK_LWJGL = 102;
     private static final int PICK_RENDERER = 103;
+    private static final int PICK_LOG_EXPORT = 104;
 
     private TextView tvConfigSummary, tvLogs, tvDeviceInfo, tvRuntimeStatus;
     private TextView tvDownloadProgress, tvJavaFile, tvLwjglFile, tvRendererFile;
@@ -77,6 +78,8 @@ public class MainActivity extends Activity {
         autoRuntimeProgress = findViewById(R.id.autoRuntimeProgress);
         tvAutoRuntimeStatus = findViewById(R.id.tvAutoRuntimeStatus);
         btnAutoInstallJava = findViewById(R.id.btnAutoInstallJava);
+        Button btnExportLogs = findViewById(R.id.btnExportLogs);
+        btnExportLogs.setOnClickListener(v -> chooseLogExportLocation());
         ArrayAdapter<String> javaAdapter = new ArrayAdapter<>(this,
                 android.R.layout.simple_spinner_item, new String[]{"Java 17 (Minecraft 1.17 – 1.20.4)", "Java 21 (Minecraft 1.20.5 وما بعده)"});
         javaAdapter.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item);
@@ -202,6 +205,12 @@ public class MainActivity extends Activity {
 
     @Override protected void onActivityResult(int requestCode, int resultCode, Intent data) {
         super.onActivityResult(requestCode, resultCode, data);
+        if (requestCode == PICK_LOG_EXPORT) {
+            if (resultCode == RESULT_OK && data != null && data.getData() != null) {
+                exportLogToUri(data.getData());
+            }
+            return;
+        }
         if (resultCode != RESULT_OK || data == null || data.getData() == null) return;
         Uri uri = data.getData();
         try {
@@ -400,6 +409,34 @@ public class MainActivity extends Activity {
         } catch (IOException e) { appendLog("فشل حفظ الإعدادات: " + e.getMessage()); }
     }
     private void renderConfig() { tvConfigSummary.setText(currentConfig.getSummary()); }
+    private void chooseLogExportLocation() {
+        Intent intent = new Intent(Intent.ACTION_CREATE_DOCUMENT);
+        intent.addCategory(Intent.CATEGORY_OPENABLE);
+        intent.setType("text/plain");
+        intent.putExtra(Intent.EXTRA_TITLE, "launcher.log");
+        startActivityForResult(intent, PICK_LOG_EXPORT);
+    }
+
+    private void exportLogToUri(Uri uri) {
+        try (java.io.OutputStream out = getContentResolver().openOutputStream(uri)) {
+            if (out == null) throw new IOException("تعذر فتح ملف الحفظ");
+            java.io.File logFile = pathManager.getLogFile();
+            if (logFile.isFile()) {
+                try (FileInputStream in = new FileInputStream(logFile)) {
+                    byte[] buffer = new byte[8192];
+                    int count;
+                    while ((count = in.read(buffer)) != -1) out.write(buffer, 0, count);
+                }
+            } else {
+                out.write(tvLogs.getText().toString().getBytes("UTF-8"));
+            }
+            Toast.makeText(this, "تم تصدير سجل النشاط بنجاح", Toast.LENGTH_LONG).show();
+        } catch (Exception e) {
+            Toast.makeText(this, "فشل تصدير السجل: " + e.getMessage(),
+                    Toast.LENGTH_LONG).show();
+        }
+    }
+
     private void appendLog(String message) {
         String line = "[" + new Date() + "] " + message;
         tvLogs.append("\n" + line);
