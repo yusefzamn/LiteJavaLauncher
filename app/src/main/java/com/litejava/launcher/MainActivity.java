@@ -26,6 +26,7 @@ import com.litejava.launcher.minecraft.AutoRuntimeInstaller;
 import com.litejava.launcher.minecraft.MinecraftInstaller;
 import com.litejava.launcher.minecraft.RuntimeStatus;
 import com.litejava.launcher.minecraft.RuntimeProbe;
+import com.litejava.launcher.jvm.JvmBridge;
 import java.io.FileInputStream;
 import java.io.FileOutputStream;
 import java.io.FileWriter;
@@ -121,6 +122,7 @@ public class MainActivity extends Activity {
             StringBuilder report = new StringBuilder();
             RuntimeProbe.probe(getApplicationContext(), 17, probeLine -> report.append(probeLine).append("\n"));
             RuntimeProbe.probe(getApplicationContext(), 21, probeLine -> report.append(probeLine).append("\n"));
+            report.append("\n").append(JvmBridge.startFromRuntime(getApplicationContext(), 17));
             runOnUiThread(() -> new android.app.AlertDialog.Builder(this)
                     .setTitle("نتيجة فحص Java")
                     .setMessage(report.toString())
