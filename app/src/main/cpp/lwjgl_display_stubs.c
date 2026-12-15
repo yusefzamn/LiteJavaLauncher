@@ -107,7 +107,7 @@ static jobject make_mode(JNIEnv *env, jint w, jint h) {
 JNIEXPORT jboolean JNICALL
 Java_org_lwjgl_opengl_LinuxDisplay_nIsXrandrSupported(JNIEnv *env, jclass cls, jlong display) {
     (void)env; (void)cls; (void)display;
-    return JNI_TRUE;
+    return JNI_FALSE;
 }
 
 JNIEXPORT jboolean JNICALL
