@@ -295,3 +295,13 @@ Java_com_litejava_launcher_jvm_JvmBridge_pushTouch(JNIEnv *env, jclass cls, jint
         queue_xevent(5, x, y, 1, 0x100);   /* release button 1 */
     }
 }
+
+/* Android back button -> Esc. X11 keycode 9 is Esc (evdev 1 + 8). */
+#define KEYCODE_ESCAPE 9
+
+JNIEXPORT void JNICALL
+Java_com_litejava_launcher_jvm_JvmBridge_pushKey(JNIEnv *env, jclass cls, jboolean down) {
+    (void)env;
+    (void)cls;
+    queue_xevent(down ? 2 : 3, 0, 0, KEYCODE_ESCAPE, 0);  /* KeyPress = 2, KeyRelease = 3 */
+}

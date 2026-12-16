@@ -31,9 +31,6 @@ STUB_INT(LinuxEvent, nGetClientData)
 STUB_INT(LinuxEvent, nGetClientFormat)
 STUB_LONG(LinuxEvent, nGetKeyAddress)
 STUB_INT(LinuxEvent, nGetKeyTime)
-STUB_INT(LinuxEvent, nGetKeyType)
-STUB_INT(LinuxEvent, nGetKeyKeyCode)
-STUB_INT(LinuxEvent, nGetKeyState)
 STUB_OBJ(LinuxDisplay, nGetCurrentGammaRamp)
 STUB_BOOL(LinuxDisplay, nIsNetWMFullscreenSupported)
 STUB_VOID(LinuxDisplay, nLockAWT)
@@ -398,4 +395,25 @@ JNIEXPORT jint JNICALL
 Java_org_lwjgl_opengl_LinuxMouse_nGetWindowHeight(JNIEnv *env, jclass cls, jlong display, jlong window) {
     (void)env; (void)cls; (void)display; (void)window;
     return GAME_WINDOW_HEIGHT;
+}
+
+/* Key events share the touch queue; for keys the keycode sits where button is stored. */
+#define EV_KEYCODE 84
+
+JNIEXPORT jint JNICALL
+Java_org_lwjgl_opengl_LinuxEvent_nGetKeyType(JNIEnv *env, jclass cls, jobject buf) {
+    (void)cls;
+    return event_int(env, buf, EV_TYPE);
+}
+
+JNIEXPORT jint JNICALL
+Java_org_lwjgl_opengl_LinuxEvent_nGetKeyKeyCode(JNIEnv *env, jclass cls, jobject buf) {
+    (void)cls;
+    return event_int(env, buf, EV_KEYCODE);
+}
+
+JNIEXPORT jint JNICALL
+Java_org_lwjgl_opengl_LinuxEvent_nGetKeyState(JNIEnv *env, jclass cls, jobject buf) {
+    (void)cls;
+    return event_int(env, buf, EV_STATE);
 }

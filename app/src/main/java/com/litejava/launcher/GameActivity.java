@@ -69,6 +69,13 @@ public class GameActivity extends Activity implements SurfaceHolder.Callback {
         }
     }
 
+    /** Back button behaves like Esc in the game: it toggles the in-game menu. */
+    @Override
+    public void onBackPressed() {
+        JvmBridge.pushKey(true);
+        JvmBridge.pushKey(false);
+    }
+
     @Override
     public void surfaceChanged(SurfaceHolder holder, int format, int width, int height) {
     }
