@@ -25,7 +25,7 @@ public class GameActivity extends Activity implements SurfaceHolder.Callback {
         FrameLayout root = new FrameLayout(this);
         SurfaceView view = new SurfaceView(this);
         DisplayMetrics dm = getResources().getDisplayMetrics();
-        view.getHolder().setFixedSize(dm.widthPixels, dm.heightPixels);
+        view.getHolder().setFixedSize(854, 480);
         view.getHolder().addCallback(this);
         root.addView(view, new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
