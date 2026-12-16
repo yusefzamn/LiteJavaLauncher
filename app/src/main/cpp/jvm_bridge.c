@@ -1,3 +1,4 @@
+#include <stdatomic.h>
 #include <pthread.h>
 #include <dirent.h>
 #include <dlfcn.h>
@@ -304,17 +305,16 @@ static void queue_xevent(int type, int x, int y, int button, int state) {
 JNIEXPORT void JNICALL
 
 
-static pthread_mutex_t g_ptr_lock = PTHREAD_MUTEX_INITIALIZER;
-static int g_ptr_x = 0;
-static int g_ptr_y = 0;
-static int g_ptr_mask = 0;
+
+
+static atomic_int g_ptr_x = 0;
+static atomic_int g_ptr_y = 0;
+static atomic_int g_ptr_mask = 0;
 
 void litejava_get_pointer(int *out_x, int *out_y, int *out_mask) {
-    pthread_mutex_lock(&g_ptr_lock);
-    if (out_x) *out_x = g_ptr_x;
-    if (out_y) *out_y = g_ptr_y;
-    if (out_mask) *out_mask = g_ptr_mask;
-    pthread_mutex_unlock(&g_ptr_lock);
+    if (out_x) *out_x = atomic_load(&g_ptr_x);
+    if (out_y) *out_y = atomic_load(&g_ptr_y);
+    if (out_mask) *out_mask = atomic_load(&g_ptr_mask);
 }
 
 JNIEXPORT void JNICALL
