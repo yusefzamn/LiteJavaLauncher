@@ -150,6 +150,32 @@ Java_org_lwjgl_opengl_LinuxMouse_nQueryPointer(
     (void)display;
     (void)window;
 
+    static int g_ptr_x = 0, g_ptr_y = 0, g_ptr_mask = 0;
+    int px = g_ptr_x, py = g_ptr_y, pmask = g_ptr_mask;
+
+    touch_queue_t *q = touch_queue();
+    if (q != NULL) {
+        pthread_mutex_lock(&q->lock);
+        for (unsigned idx_i = 0; idx_i < q->count; idx_i++) {
+            unsigned idx = (q->head + idx_i) % TOUCH_QUEUE_CAP;
+            int t = q->ev[idx].type;
+            if (t == 4 || t == 5 || t == 6) {
+                g_ptr_x = q->ev[idx].x;
+                g_ptr_y = q->ev[idx].y;
+                g_ptr_mask = (t == 4) ? 0x100 : (t == 5) ? 0 : q->ev[idx].state;
+            }
+        }
+        px = g_ptr_x;
+        py = g_ptr_y;
+        pmask = g_ptr_mask;
+        pthread_mutex_unlock(&q->lock);
+    }
+
+    if (pmask != 0) {
+        fprintf(stderr, "[LiteJavaPtr] x=%d y=%d mask=%d\n", px, py, pmask);
+        fflush(stderr);
+    }
+
     if (result != NULL) {
         jclass buffer_cls = (*env)->GetObjectClass(env, result);
         jmethodID put = (*env)->GetMethodID(
@@ -158,30 +184,6 @@ Java_org_lwjgl_opengl_LinuxMouse_nQueryPointer(
         );
 
         if (put != NULL) {
-            static int g_ptr_x = 0, g_ptr_y = 0, g_ptr_mask = 0;
-            touch_queue_t *q = touch_queue();
-            int px = g_ptr_x, py = g_ptr_y, pmask = g_ptr_mask;
-            if (q != NULL) {
-                pthread_mutex_lock(&q->lock);
-                for (unsigned i = 0; i < q->count; i++) {
-                    unsigned idx = (q->head + i) % TOUCH_QUEUE_CAP;
-                    int t = q->ev[idx].type;
-                    if (t == 4 || t == 5 || t == 6) {
-                        g_ptr_x = q->ev[idx].x;
-                        g_ptr_y = q->ev[idx].y;
-                        g_ptr_mask = (t == 4) ? 0x100 : (t == 5) ? 0 : q->ev[idx].state;
-                    }
-                }
-                px = g_ptr_x;
-                py = g_ptr_y;
-                pmask = g_ptr_mask;
-                pthread_mutex_unlock(&q->lock);
-            }
-            if (pmask != 0) {
-                fprintf(stderr, "[LiteJavaPtr] x=%d y=%d mask=%d\n", px, py, pmask);
-                fflush(stderr);
-            }
-            }
             (*env)->CallObjectMethod(env, result, put, 0, px);
             (*env)->CallObjectMethod(env, result, put, 1, py);
             (*env)->CallObjectMethod(env, result, put, 2, pmask);
