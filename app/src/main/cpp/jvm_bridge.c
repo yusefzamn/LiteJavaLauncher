@@ -1,4 +1,3 @@
-#include <android/native_window_jni.h>
 #include <dirent.h>
 #include <dlfcn.h>
 #include <fcntl.h>
@@ -10,6 +9,7 @@
 #include <string.h>
 #include <time.h>
 #include <unistd.h>
+#include "touch_queue.h"
 
 typedef jint (*CreateVM_t)(JavaVM **, void **, void *);
 
@@ -224,6 +224,8 @@ Java_com_litejava_launcher_jvm_JvmBridge_startJvm(JNIEnv *env, jclass clazz, jst
     return (*env)->NewStringUTF(env, status);
 }
 
+#include <android/native_window_jni.h>
+#include <stdlib.h>
 
 static ANativeWindow *g_window = NULL;
 
@@ -248,4 +250,48 @@ Java_com_litejava_launcher_jvm_JvmBridge_clearSurface(JNIEnv *env, jclass cls) {
         g_window = NULL;
     }
     unsetenv("LITEJAVA_WINDOW");
+}
+
+/* ---- Touch input: Android side writes X11-style events, LWJGL reads them ---- */
+
+touch_queue_t g_touch = { PTHREAD_MUTEX_INITIALIZER, 0, 0, {{0, 0, 0, 0, 0}} };
+
+JNIEXPORT jint JNI_OnLoad(JavaVM *vm, void *reserved) {
+    (void)vm;
+    (void)reserved;
+    char buf[32];
+    snprintf(buf, sizeof buf, "%p", (void *)&g_touch);
+    setenv("LITEJAVA_TOUCH", buf, 1);
+    return JNI_VERSION_1_6;
+}
+
+static void queue_xevent(int type, int x, int y, int button, int state) {
+    pthread_mutex_lock(&g_touch.lock);
+    if (g_touch.count < TOUCH_QUEUE_CAP) {
+        unsigned idx = (g_touch.head + g_touch.count) % TOUCH_QUEUE_CAP;
+        touch_xevent_t *e = &g_touch.ev[idx];
+        e->type = type;
+        e->x = x;
+        e->y = y;
+        e->button = button;
+        e->state = state;
+        g_touch.count++;
+    }
+    pthread_mutex_unlock(&g_touch.lock);
+}
+
+/* kind: 0 = move, 1 = finger down, 2 = finger up (or cancel). Coordinates are in game pixels. */
+JNIEXPORT void JNICALL
+Java_com_litejava_launcher_jvm_JvmBridge_pushTouch(JNIEnv *env, jclass cls, jint kind, jint x, jint y) {
+    (void)env;
+    (void)cls;
+    if (kind == 1) {
+        queue_xevent(6, x, y, 0, 0);       /* move to the touch point first */
+        queue_xevent(4, x, y, 1, 0);       /* then press button 1 */
+    } else if (kind == 0) {
+        queue_xevent(6, x, y, 0, 0x100);   /* drag with button 1 held */
+    } else if (kind == 2) {
+        queue_xevent(6, x, y, 0, 0x100);
+        queue_xevent(5, x, y, 1, 0x100);   /* release button 1 */
+    }
 }

@@ -1,6 +1,8 @@
 #include <jni.h>
 #include <stdlib.h>
 #include <string.h>
+#include <time.h>
+#include "touch_queue.h"
 
 /* Stage 1 stubs: let LWJGL's Linux display classes initialize without a real X11 server.
    Each function ignores its arguments and returns a neutral value. */
@@ -19,27 +21,14 @@ Java_org_lwjgl_opengl_LinuxEvent_createEventBuffer(JNIEnv *env, jclass cls) {
     return (*env)->NewDirectByteBuffer(env, g_event_buf, 256);
 }
 
-STUB_INT(LinuxEvent, getPending)
 STUB_VOID(LinuxEvent, nSendEvent)
 STUB_BOOL(LinuxEvent, nFilterEvent)
-STUB_VOID(LinuxEvent, nNextEvent)
-STUB_INT(LinuxEvent, nGetType)
-STUB_LONG(LinuxEvent, nGetWindow)
 STUB_VOID(LinuxEvent, nSetWindow)
 STUB_INT(LinuxEvent, nGetFocusMode)
 STUB_INT(LinuxEvent, nGetFocusDetail)
 STUB_LONG(LinuxEvent, nGetClientMessageType)
 STUB_INT(LinuxEvent, nGetClientData)
 STUB_INT(LinuxEvent, nGetClientFormat)
-STUB_LONG(LinuxEvent, nGetButtonTime)
-STUB_INT(LinuxEvent, nGetButtonState)
-STUB_INT(LinuxEvent, nGetButtonType)
-STUB_INT(LinuxEvent, nGetButtonButton)
-STUB_LONG(LinuxEvent, nGetButtonRoot)
-STUB_INT(LinuxEvent, nGetButtonXRoot)
-STUB_INT(LinuxEvent, nGetButtonYRoot)
-STUB_INT(LinuxEvent, nGetButtonX)
-STUB_INT(LinuxEvent, nGetButtonY)
 STUB_LONG(LinuxEvent, nGetKeyAddress)
 STUB_INT(LinuxEvent, nGetKeyTime)
 STUB_INT(LinuxEvent, nGetKeyType)
@@ -239,3 +228,160 @@ STUB_INT(LinuxMouse, nGetWindowWidth)
 STUB_VOID(LinuxMouse, nWarpCursor)
 STUB_VOID(LinuxPbufferPeerInfo, nInitHandle)
 STUB_VOID(LinuxPbufferPeerInfo, nDestroy)
+
+/* ---- LinuxEvent: real event source fed by the touch queue (see touch_queue.h) ---- */
+
+#define XEVENT_SIZE 96
+
+static touch_queue_t *touch_queue(void) {
+    const char *s = getenv("LITEJAVA_TOUCH");
+    return s ? (touch_queue_t *)(uintptr_t)strtoull(s, NULL, 16) : NULL;
+}
+
+static unsigned char *event_ptr(JNIEnv *env, jobject buf) {
+    if (buf == NULL) return NULL;
+    if ((*env)->GetDirectBufferCapacity(env, buf) < XEVENT_SIZE) return NULL;
+    return (unsigned char *)(*env)->GetDirectBufferAddress(env, buf);
+}
+
+static jint event_int(JNIEnv *env, jobject buf, size_t off) {
+    unsigned char *p = event_ptr(env, buf);
+    jint v = 0;
+    if (p) memcpy(&v, p + off, sizeof v);
+    return v;
+}
+
+static jlong event_long(JNIEnv *env, jobject buf, size_t off) {
+    unsigned char *p = event_ptr(env, buf);
+    jlong v = 0;
+    if (p) memcpy(&v, p + off, sizeof v);
+    return v;
+}
+
+/* Offsets follow the 64-bit Xlib XEvent layout (XButtonEvent / XMotionEvent). */
+#define EV_TYPE 0
+#define EV_WINDOW 32
+#define EV_ROOT 40
+#define EV_TIME 56
+#define EV_X 64
+#define EV_Y 68
+#define EV_X_ROOT 72
+#define EV_Y_ROOT 76
+#define EV_STATE 80
+#define EV_BUTTON 84
+#define EV_SAME_SCREEN 88
+#define TOUCH_WINDOW_ID 1
+
+JNIEXPORT jint JNICALL
+Java_org_lwjgl_opengl_LinuxEvent_getPending(JNIEnv *env, jclass cls, jlong display) {
+    (void)env; (void)cls; (void)display;
+    touch_queue_t *q = touch_queue();
+    if (q == NULL) return 0;
+    pthread_mutex_lock(&q->lock);
+    jint n = (jint)q->count;
+    pthread_mutex_unlock(&q->lock);
+    return n;
+}
+
+JNIEXPORT void JNICALL
+Java_org_lwjgl_opengl_LinuxEvent_nNextEvent(JNIEnv *env, jclass cls, jlong display, jobject buf) {
+    (void)cls; (void)display;
+    unsigned char *p = event_ptr(env, buf);
+    touch_queue_t *q = touch_queue();
+    if (p == NULL || q == NULL) return;
+    touch_xevent_t e;
+    pthread_mutex_lock(&q->lock);
+    if (q->count == 0) {
+        pthread_mutex_unlock(&q->lock);
+        memset(p, 0, XEVENT_SIZE);
+        return;
+    }
+    e = q->ev[q->head];
+    q->head = (q->head + 1) % TOUCH_QUEUE_CAP;
+    q->count--;
+    pthread_mutex_unlock(&q->lock);
+
+    struct timespec ts;
+    clock_gettime(CLOCK_MONOTONIC, &ts);
+    jlong now_ms = (jlong)ts.tv_sec * 1000 + ts.tv_nsec / 1000000;
+    jlong window = TOUCH_WINDOW_ID;
+    jint one = 1;
+    memset(p, 0, XEVENT_SIZE);
+    memcpy(p + EV_TYPE, &e.type, sizeof(jint));
+    memcpy(p + EV_WINDOW, &window, sizeof(jlong));
+    memcpy(p + EV_ROOT, &window, sizeof(jlong));
+    memcpy(p + EV_TIME, &now_ms, sizeof(jlong));
+    memcpy(p + EV_X, &e.x, sizeof(jint));
+    memcpy(p + EV_Y, &e.y, sizeof(jint));
+    memcpy(p + EV_X_ROOT, &e.x, sizeof(jint));
+    memcpy(p + EV_Y_ROOT, &e.y, sizeof(jint));
+    memcpy(p + EV_STATE, &e.state, sizeof(jint));
+    memcpy(p + EV_BUTTON, &e.button, sizeof(jint));
+    memcpy(p + EV_SAME_SCREEN, &one, sizeof(jint));
+}
+
+JNIEXPORT jint JNICALL
+Java_org_lwjgl_opengl_LinuxEvent_nGetType(JNIEnv *env, jclass cls, jobject buf) {
+    (void)cls;
+    return event_int(env, buf, EV_TYPE);
+}
+
+JNIEXPORT jlong JNICALL
+Java_org_lwjgl_opengl_LinuxEvent_nGetWindow(JNIEnv *env, jclass cls, jobject buf) {
+    (void)cls;
+    return event_long(env, buf, EV_WINDOW);
+}
+
+JNIEXPORT jint JNICALL
+Java_org_lwjgl_opengl_LinuxEvent_nGetButtonType(JNIEnv *env, jclass cls, jobject buf) {
+    (void)cls;
+    return event_int(env, buf, EV_TYPE);
+}
+
+JNIEXPORT jint JNICALL
+Java_org_lwjgl_opengl_LinuxEvent_nGetButtonState(JNIEnv *env, jclass cls, jobject buf) {
+    (void)cls;
+    return event_int(env, buf, EV_STATE);
+}
+
+JNIEXPORT jint JNICALL
+Java_org_lwjgl_opengl_LinuxEvent_nGetButtonButton(JNIEnv *env, jclass cls, jobject buf) {
+    (void)cls;
+    return event_int(env, buf, EV_BUTTON);
+}
+
+JNIEXPORT jint JNICALL
+Java_org_lwjgl_opengl_LinuxEvent_nGetButtonX(JNIEnv *env, jclass cls, jobject buf) {
+    (void)cls;
+    return event_int(env, buf, EV_X);
+}
+
+JNIEXPORT jint JNICALL
+Java_org_lwjgl_opengl_LinuxEvent_nGetButtonY(JNIEnv *env, jclass cls, jobject buf) {
+    (void)cls;
+    return event_int(env, buf, EV_Y);
+}
+
+JNIEXPORT jint JNICALL
+Java_org_lwjgl_opengl_LinuxEvent_nGetButtonXRoot(JNIEnv *env, jclass cls, jobject buf) {
+    (void)cls;
+    return event_int(env, buf, EV_X_ROOT);
+}
+
+JNIEXPORT jint JNICALL
+Java_org_lwjgl_opengl_LinuxEvent_nGetButtonYRoot(JNIEnv *env, jclass cls, jobject buf) {
+    (void)cls;
+    return event_int(env, buf, EV_Y_ROOT);
+}
+
+JNIEXPORT jlong JNICALL
+Java_org_lwjgl_opengl_LinuxEvent_nGetButtonRoot(JNIEnv *env, jclass cls, jobject buf) {
+    (void)cls;
+    return event_long(env, buf, EV_ROOT);
+}
+
+JNIEXPORT jlong JNICALL
+Java_org_lwjgl_opengl_LinuxEvent_nGetButtonTime(JNIEnv *env, jclass cls, jobject buf) {
+    (void)cls;
+    return event_long(env, buf, EV_TIME);
+}
