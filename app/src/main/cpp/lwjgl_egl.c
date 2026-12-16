@@ -229,3 +229,9 @@ Java_org_lwjgl_opengl_LinuxContextImplementation_nDestroy(void) {
     }
     g_surf_win = NULL;
 }
+
+static void log_egl_surface(ANativeWindow *win, EGLSurface s) {
+    fprintf(stderr, "[litejava-egl] window %dx%d surface=%p error=0x%x\n",
+            ANativeWindow_getWidth(win), ANativeWindow_getHeight(win), (void *)s, (unsigned)eglGetError());
+    fflush(stderr);
+}
