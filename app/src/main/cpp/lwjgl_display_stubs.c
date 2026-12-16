@@ -171,8 +171,9 @@ Java_org_lwjgl_opengl_LinuxMouse_nQueryPointer(
         pthread_mutex_unlock(&q->lock);
     }
 
-    if (pmask != 0) {
-        fprintf(stderr, "[LiteJavaPtr] x=%d y=%d mask=%d\n", px, py, pmask);
+            static int g_ptr_log_n = 0;
+    if (pmask != 0 || (g_ptr_log_n++ % 120) == 0) {
+        fprintf(stderr, "[LiteJavaPtr] q=%p x=%d y=%d mask=%d\n", (void *)q, px, py, pmask);
         fflush(stderr);
     }
 
