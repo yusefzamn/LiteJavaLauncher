@@ -404,14 +404,18 @@ Java_org_lwjgl_opengl_LinuxMouse_nGetWindowHeight(JNIEnv *env, jclass cls, jlong
 JNIEXPORT jint JNICALL
 Java_org_lwjgl_opengl_LinuxEvent_nGetKeyType(JNIEnv *env, jclass cls, jobject buf) {
     (void)cls;
-    return event_int(env, buf, EV_TYPE);
+    jint t = event_int(env, buf, EV_TYPE);
+    fprintf(stderr, "[LiteJavaKey] nGetKeyType=%d\n", (int)t);
+    fflush(stderr);
+    return t;
 }
 
 JNIEXPORT jint JNICALL
 Java_org_lwjgl_opengl_LinuxEvent_nGetKeyKeyCode(JNIEnv *env, jclass cls, jobject buf) {
     (void)cls;
     jint kc = event_int(env, buf, EV_KEYCODE);
-    __android_log_print(ANDROID_LOG_INFO, "LiteJavaKey", "nGetKeyKeyCode=%d", (int)kc);
+    fprintf(stderr, "[LiteJavaKey] nGetKeyKeyCode=%d\n", (int)kc);
+fflush(stderr);
     return kc;
 }
 
