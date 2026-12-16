@@ -143,6 +143,7 @@ static touch_queue_t *touch_queue(void) {
     return s ? (touch_queue_t *)(uintptr_t)strtoull(s, NULL, 16) : NULL;
 }
 
+extern void litejava_get_pointer(int *out_x, int *out_y, int *out_mask);
 JNIEXPORT jlong JNICALL
 Java_org_lwjgl_opengl_LinuxMouse_nQueryPointer(
     JNIEnv *env, jclass cls, jlong display, jlong window, jobject result) {
@@ -150,30 +151,12 @@ Java_org_lwjgl_opengl_LinuxMouse_nQueryPointer(
     (void)display;
     (void)window;
 
-    static int g_ptr_x = 0, g_ptr_y = 0, g_ptr_mask = 0;
-    int px = g_ptr_x, py = g_ptr_y, pmask = g_ptr_mask;
+    int px = 0, py = 0, pmask = 0;
+    litejava_get_pointer(&px, &py, &pmask);
 
-    touch_queue_t *q = touch_queue();
-    if (q != NULL) {
-        pthread_mutex_lock(&q->lock);
-        for (unsigned idx_i = 0; idx_i < q->count; idx_i++) {
-            unsigned idx = (q->head + idx_i) % TOUCH_QUEUE_CAP;
-            int t = q->ev[idx].type;
-            if (t == 4 || t == 5 || t == 6) {
-                g_ptr_x = q->ev[idx].x;
-                g_ptr_y = q->ev[idx].y;
-                g_ptr_mask = (t == 4) ? 0x100 : (t == 5) ? 0 : q->ev[idx].state;
-            }
-        }
-        px = g_ptr_x;
-        py = g_ptr_y;
-        pmask = g_ptr_mask;
-        pthread_mutex_unlock(&q->lock);
-    }
-
-            static int g_ptr_log_n = 0;
+    static int g_ptr_log_n = 0;
     if (pmask != 0 || (g_ptr_log_n++ % 120) == 0) {
-        fprintf(stderr, "[LiteJavaPtr] q=%p x=%d y=%d mask=%d\n", (void *)q, px, py, pmask);
+        fprintf(stderr, "[LiteJavaPtr] x=%d y=%d mask=%d\n", px, py, pmask);
         fflush(stderr);
     }
 
