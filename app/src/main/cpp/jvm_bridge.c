@@ -307,14 +307,16 @@ JNIEXPORT void JNICALL
 
 
 
-static atomic_int g_ptr_x = 0;
-static atomic_int g_ptr_y = 0;
-static atomic_int g_ptr_mask = 0;
+
+
+static int g_ptr_x = 0;
+static int g_ptr_y = 0;
+static int g_ptr_mask = 0;
 
 void litejava_get_pointer(int *out_x, int *out_y, int *out_mask) {
-    if (out_x) *out_x = atomic_load(&g_ptr_x);
-    if (out_y) *out_y = atomic_load(&g_ptr_y);
-    if (out_mask) *out_mask = atomic_load(&g_ptr_mask);
+    if (out_x) *out_x = __atomic_load_n(&g_ptr_x, __ATOMIC_SEQ_CST);
+    if (out_y) *out_y = __atomic_load_n(&g_ptr_y, __ATOMIC_SEQ_CST);
+    if (out_mask) *out_mask = __atomic_load_n(&g_ptr_mask, __ATOMIC_SEQ_CST);
 }
 
 JNIEXPORT void JNICALL
@@ -323,15 +325,19 @@ Java_com_litejava_launcher_jvm_JvmBridge_pushTouch(JNIEnv *env, jclass cls, jint
     (void)cls;
     fprintf(stderr, "[LiteJavaTouch] kind=%d x=%d y=%d\n", (int)kind, (int)x, (int)y);
 fflush(stderr);
+    __atomic_store_n(&g_ptr_x, (int)x, __ATOMIC_SEQ_CST);
+    __atomic_store_n(&g_ptr_y, (int)y, __ATOMIC_SEQ_CST);
     if (kind == 1 || kind == 0) {
+        __atomic_store_n(&g_ptr_mask, 0x100, __ATOMIC_SEQ_CST);
     } else if (kind == 2) {
+        __atomic_store_n(&g_ptr_mask, 0, __ATOMIC_SEQ_CST);
+    }
     }
 if (kind == 1) {
         queue_xevent(6, x, y, 0, 0);       /* move to the touch point first */
         queue_xevent(4, x, y, 1, 0);       /* then press button 1 */
     } else if (kind == 0) {
         queue_xevent(6, x, y, 0, 0x100);   /* drag with button 1 held */
-    } else if (kind == 2) {
         queue_xevent(6, x, y, 0, 0x100);
         queue_xevent(5, x, y, 1, 0x100);   /* release button 1 */
     }
