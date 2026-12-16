@@ -422,5 +422,8 @@ fflush(stderr);
 JNIEXPORT jint JNICALL
 Java_org_lwjgl_opengl_LinuxEvent_nGetKeyState(JNIEnv *env, jclass cls, jobject buf) {
     (void)cls;
-    return event_int(env, buf, EV_STATE);
+    jint st = event_int(env, buf, EV_STATE);
+    fprintf(stderr, "[LiteJavaKey] nGetKeyState=%d\n", (int)st);
+    fflush(stderr);
+    return st;
 }
