@@ -7,6 +7,8 @@ import android.view.Surface;
 import android.view.SurfaceHolder;
 import android.view.SurfaceView;
 import android.view.View;
+import android.view.ViewGroup;
+import android.widget.FrameLayout;
 import com.litejava.launcher.jvm.JvmBridge;
 
 /** Full-screen game surface: the JVM draws into this SurfaceView through EGL. */
@@ -20,11 +22,14 @@ public class GameActivity extends Activity implements SurfaceHolder.Callback {
                 View.SYSTEM_UI_FLAG_FULLSCREEN
                 | View.SYSTEM_UI_FLAG_HIDE_NAVIGATION
                 | View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY);
+        FrameLayout root = new FrameLayout(this);
         SurfaceView view = new SurfaceView(this);
         DisplayMetrics dm = getResources().getDisplayMetrics();
         view.getHolder().setFixedSize(dm.widthPixels, dm.heightPixels);
         view.getHolder().addCallback(this);
-        setContentView(view);
+        root.addView(view, new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+        setContentView(root);
     }
 
     @Override
