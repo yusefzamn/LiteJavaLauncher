@@ -118,20 +118,37 @@ static void *jvm_thread(void *unused) {
     }
 
     snprintf(home_opt, sizeof home_opt, "-Djava.home=%s", g_home);
+    char tmp_opt[512];
+    char jna_opt[512];
+    char netty_opt[512];
+    char dir_opt[512];
     snprintf(cp_opt, sizeof cp_opt, "-Djava.class.path=%s", g_classpath);
-    JavaVMOption opts[4];
+    snprintf(tmp_opt, sizeof tmp_opt, "-Djava.io.tmpdir=/storage/emulated/0/LiteJavaLauncher/tmp");
+    snprintf(jna_opt, sizeof jna_opt, "-Djna.tmpdir=/storage/emulated/0/LiteJavaLauncher/tmp");
+    snprintf(netty_opt, sizeof netty_opt, "-Dio.netty.tmpdir=/storage/emulated/0/LiteJavaLauncher/tmp");
+    snprintf(dir_opt, sizeof dir_opt, "-Duser.dir=/storage/emulated/0/LiteJavaLauncher/game");
+    setenv("TMPDIR", "/storage/emulated/0/LiteJavaLauncher/tmp", 1);
+    JavaVMOption opts[8];
     opts[0].optionString = home_opt;
     opts[0].extraInfo = NULL;
     opts[1].optionString = cp_opt;
     opts[1].extraInfo = NULL;
-    opts[2].optionString = "-Xmx256m";
+    opts[2].optionString = "-Xmx512m";
     opts[2].extraInfo = NULL;
     snprintf(lib_opt, sizeof lib_opt, "-Djava.library.path=%s/lib", g_home);
     opts[3].optionString = lib_opt;
     opts[3].extraInfo = NULL;
+    opts[4].optionString = tmp_opt;
+    opts[4].extraInfo = NULL;
+    opts[5].optionString = jna_opt;
+    opts[5].extraInfo = NULL;
+    opts[6].optionString = netty_opt;
+    opts[6].extraInfo = NULL;
+    opts[7].optionString = dir_opt;
+    opts[7].extraInfo = NULL;
     JavaVMInitArgs vm_args;
     vm_args.version = JNI_VERSION_1_6;
-    vm_args.nOptions = 4;
+    vm_args.nOptions = 8;
     vm_args.options = opts;
     vm_args.ignoreUnrecognized = JNI_TRUE;
 
