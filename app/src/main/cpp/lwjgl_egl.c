@@ -1,3 +1,4 @@
+#include <stdio.h>
 #include <EGL/egl.h>
 #include <android/log.h>
 #include <android/native_window.h>
@@ -166,7 +167,14 @@ static void log_gl_info(void) {
 
 JNIEXPORT jint JNICALL
 Java_org_lwjgl_opengl_LinuxDisplay_nGetWidth(void) {
+    ANativeWindow *w0 = current_window();
     ANativeWindow *w = current_window();
+    if (w) {
+        fprintf(stderr, "[LiteJava] window size %dx%d
+", (int)ANativeWindow_getWidth(w), (int)ANativeWindow_getHeight(w));
+        fflush(stderr);
+    }
+
     return w ? (jint)ANativeWindow_getWidth(w) : 0;
 }
 
