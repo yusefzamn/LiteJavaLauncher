@@ -1,5 +1,6 @@
 #include <jni.h>
 #include <stdlib.h>
+#include <string.h>
 
 /* Stage 1 stubs: let LWJGL's Linux display classes initialize without a real X11 server.
    Each function ignores its arguments and returns a neutral value. */
@@ -208,7 +209,9 @@ Java_org_lwjgl_opengl_GLContext_ngetFunctionAddress(JNIEnv *env, jclass cls, jlo
     (void)env;
     (void)cls;
     if (g_gl_handle == NULL) return 0;
-    void *p = dlsym(g_gl_handle, (const char *)(intptr_t)name);
+    const char *n = (const char *)(intptr_t)name;
+    if (strstr(n, "Framebuffer") || strstr(n, "Renderbuffer") || strstr(n, "GenerateMipmap")) return 0;
+    void *p = dlsym(g_gl_handle, n);
     return (jlong)(intptr_t)p;
 }
 STUB_INT(LinuxAWTGLCanvasPeerInfo, getScreenFromSurfaceInfo)
