@@ -13,7 +13,7 @@ add_custom_command(
     DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/gen_gl_glue.py ${LWJGL_JAR} ${CMAKE_CURRENT_SOURCE_DIR}/lwjgl_display_stubs.c
     COMMENT "Generating OpenGL JNI glue from LWJGL")
 
-add_library(lwjgl SHARED lwjgl_native.c lwjgl_display_stubs.c lwjgl_egl.c ${GL_GLUE_C})
+add_library(lwjgl SHARED lwjgl_native.c lwjgl_display_stubs.c lwjgl_egl.c lwjgl_openal_stubs.c ${GL_GLUE_C})
 target_link_libraries(lwjgl log dl android EGL GLESv2)
 
 set(ANDROID ON CACHE BOOL "" FORCE)
