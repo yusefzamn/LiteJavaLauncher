@@ -2,6 +2,8 @@ package com.litejava.launcher;
 
 import android.app.Activity;
 import android.os.Bundle;
+import android.os.Handler;
+import android.os.Looper;
 import android.view.MotionEvent;
 import android.view.Surface;
 import android.view.SurfaceHolder;
@@ -73,7 +75,7 @@ public class GameActivity extends Activity implements SurfaceHolder.Callback {
     @Override
     public void onBackPressed() {
         JvmBridge.pushKey(true);
-        JvmBridge.pushKey(false);
+        new Handler(Looper.getMainLooper()).postDelayed(() -> JvmBridge.pushKey(false), 75);
     }
 
     @Override
