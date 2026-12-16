@@ -302,6 +302,8 @@ static void queue_xevent(int type, int x, int y, int button, int state) {
 
 /* kind: 0 = move, 1 = finger down, 2 = finger up (or cancel). Coordinates are in game pixels. */
 JNIEXPORT void JNICALL
+
+
 static pthread_mutex_t g_ptr_lock = PTHREAD_MUTEX_INITIALIZER;
 static int g_ptr_x = 0;
 static int g_ptr_y = 0;
@@ -320,15 +322,9 @@ Java_com_litejava_launcher_jvm_JvmBridge_pushTouch(JNIEnv *env, jclass cls, jint
     (void)cls;
     fprintf(stderr, "[LiteJavaTouch] kind=%d x=%d y=%d\n", (int)kind, (int)x, (int)y);
 fflush(stderr);
-    pthread_mutex_lock(&g_ptr_lock);
-    g_ptr_x = (int)x;
-    g_ptr_y = (int)y;
     if (kind == 1 || kind == 0) {
-        g_ptr_mask = 0x100;
     } else if (kind == 2) {
-        g_ptr_mask = 0;
     }
-    pthread_mutex_unlock(&g_ptr_lock);
 if (kind == 1) {
         queue_xevent(6, x, y, 0, 0);       /* move to the touch point first */
         queue_xevent(4, x, y, 1, 0);       /* then press button 1 */
