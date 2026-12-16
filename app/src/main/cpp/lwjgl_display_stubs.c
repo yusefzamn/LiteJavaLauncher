@@ -384,21 +384,7 @@ Java_org_lwjgl_opengl_LinuxEvent_nGetButtonTime(JNIEnv *env, jclass cls, jobject
     return event_long(env, buf, EV_TIME);
 }
 
-#define GAME_WINDOW_WIDTH 854
-#define GAME_WINDOW_HEIGHT 480
-
-JNIEXPORT jint JNICALL
-Java_org_lwjgl_opengl_LinuxMouse_nGetWindowWidth(JNIEnv *env, jclass cls, jlong display, jlong window) {
-    (void)env; (void)cls; (void)display; (void)window;
-    return GAME_WINDOW_WIDTH;
-}
-
-JNIEXPORT jint JNICALL
-Java_org_lwjgl_opengl_LinuxMouse_nGetWindowHeight(JNIEnv *env, jclass cls, jlong display, jlong window) {
-    (void)env; (void)cls; (void)display; (void)window;
-    return GAME_WINDOW_HEIGHT;
-}
-
+/* The mouse window size must match the game surface (854x480): LWJGL flips Y using it. */
 #define GAME_WINDOW_WIDTH 854
 #define GAME_WINDOW_HEIGHT 480
 
