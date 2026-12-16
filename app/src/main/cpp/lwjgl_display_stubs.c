@@ -1,3 +1,4 @@
+#include <pthread.h>
 #include <android/log.h>
 #include <jni.h>
 #include <stdlib.h>
@@ -137,6 +138,11 @@ Java_org_lwjgl_opengl_LinuxMouse_nGetButtonCount(
     return 3;
 }
 
+static touch_queue_t *touch_queue(void) {
+    const char *s = getenv("LITEJAVA_TOUCH");
+    return s ? (touch_queue_t *)(uintptr_t)strtoull(s, NULL, 16) : NULL;
+}
+
 JNIEXPORT jlong JNICALL
 Java_org_lwjgl_opengl_LinuxMouse_nQueryPointer(
     JNIEnv *env, jclass cls, jlong display, jlong window, jobject result) {
@@ -241,11 +247,6 @@ STUB_VOID(LinuxPbufferPeerInfo, nDestroy)
 /* ---- LinuxEvent: real event source fed by the touch queue (see touch_queue.h) ---- */
 
 #define XEVENT_SIZE 96
-
-static touch_queue_t *touch_queue(void) {
-    const char *s = getenv("LITEJAVA_TOUCH");
-    return s ? (touch_queue_t *)(uintptr_t)strtoull(s, NULL, 16) : NULL;
-}
 
 static unsigned char *event_ptr(JNIEnv *env, jobject buf) {
     if (buf == NULL) return NULL;
