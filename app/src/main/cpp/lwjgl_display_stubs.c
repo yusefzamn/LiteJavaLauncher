@@ -152,9 +152,22 @@ Java_org_lwjgl_opengl_LinuxMouse_nQueryPointer(
         );
 
         if (put != NULL) {
-            for (jint i = 0; i < 4; i++) {
-                (*env)->CallObjectMethod(env, result, put, i, 0);
+            touch_queue_t *q = touch_queue();
+            int px = 0, py = 0, pmask = 0;
+            if (q != NULL) {
+                pthread_mutex_lock(&q->lock);
+                if (q->count > 0) {
+                    unsigned last_idx = (q->head + q->count - 1) % TOUCH_QUEUE_CAP;
+                    px = q->ev[last_idx].x;
+                    py = q->ev[last_idx].y;
+                    pmask = q->ev[last_idx].state;
+                }
+                pthread_mutex_unlock(&q->lock);
             }
+            (*env)->CallObjectMethod(env, result, put, 0, px);
+            (*env)->CallObjectMethod(env, result, put, 1, py);
+            (*env)->CallObjectMethod(env, result, put, 2, pmask);
+            (*env)->CallObjectMethod(env, result, put, 3, 0);
         }
 
         (*env)->DeleteLocalRef(env, buffer_cls);
