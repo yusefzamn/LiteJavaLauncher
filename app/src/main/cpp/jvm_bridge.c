@@ -305,7 +305,9 @@ JNIEXPORT void JNICALL
 Java_com_litejava_launcher_jvm_JvmBridge_pushTouch(JNIEnv *env, jclass cls, jint kind, jint x, jint y) {
     (void)env;
     (void)cls;
-    if (kind == 1) {
+    fprintf(stderr, "[LiteJavaTouch] kind=%d x=%d y=%d\n", (int)kind, (int)x, (int)y);
+fflush(stderr);
+if (kind == 1) {
         queue_xevent(6, x, y, 0, 0);       /* move to the touch point first */
         queue_xevent(4, x, y, 1, 0);       /* then press button 1 */
     } else if (kind == 0) {
