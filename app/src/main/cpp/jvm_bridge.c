@@ -317,6 +317,7 @@ void litejava_get_pointer(int *out_x, int *out_y, int *out_mask) {
     pthread_mutex_unlock(&g_ptr_lock);
 }
 
+JNIEXPORT void JNICALL
 Java_com_litejava_launcher_jvm_JvmBridge_pushTouch(JNIEnv *env, jclass cls, jint kind, jint x, jint y) {
     (void)env;
     (void)cls;
