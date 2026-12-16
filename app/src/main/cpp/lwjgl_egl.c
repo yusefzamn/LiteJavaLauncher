@@ -204,7 +204,13 @@ Java_org_lwjgl_opengl_LinuxContextImplementation_nReleaseCurrentContext(void) {
 JNIEXPORT void JNICALL
 Java_org_lwjgl_opengl_LinuxContextImplementation_nSwapBuffers(void) {
     static int errors = 0;
-    if (g_dpy == EGL_NO_DISPLAY || g_surf == EGL_NO_SURFACE) return;
+    if (g_dpy == EGL_NO_DISPLAY) return;
+    ANativeWindow *win = current_window();
+    if (win == NULL) return;
+    if (g_surf == EGL_NO_SURFACE || g_surf_win != win) {
+        if (!make_surface(win)) return;
+        eglMakeCurrent(g_dpy, g_surf, g_surf, g_ctx);
+    }
     if (!eglSwapBuffers(g_dpy, g_surf) && errors < 5) {
         errors++;
         fail("eglSwapBuffers failed");
