@@ -158,17 +158,29 @@ Java_org_lwjgl_opengl_LinuxMouse_nQueryPointer(
         );
 
         if (put != NULL) {
+            static int g_ptr_x = 0, g_ptr_y = 0, g_ptr_mask = 0;
             touch_queue_t *q = touch_queue();
-            int px = 0, py = 0, pmask = 0;
+            int px = g_ptr_x, py = g_ptr_y, pmask = g_ptr_mask;
             if (q != NULL) {
                 pthread_mutex_lock(&q->lock);
-                if (q->count > 0) {
-                    unsigned last_idx = (q->head + q->count - 1) % TOUCH_QUEUE_CAP;
-                    px = q->ev[last_idx].x;
-                    py = q->ev[last_idx].y;
-                    pmask = q->ev[last_idx].state;
+                for (unsigned i = 0; i < q->count; i++) {
+                    unsigned idx = (q->head + i) % TOUCH_QUEUE_CAP;
+                    int t = q->ev[idx].type;
+                    if (t == 4 || t == 5 || t == 6) {
+                        g_ptr_x = q->ev[idx].x;
+                        g_ptr_y = q->ev[idx].y;
+                        g_ptr_mask = (t == 4) ? 0x100 : (t == 5) ? 0 : q->ev[idx].state;
+                    }
                 }
+                px = g_ptr_x;
+                py = g_ptr_y;
+                pmask = g_ptr_mask;
                 pthread_mutex_unlock(&q->lock);
+            }
+            if (pmask != 0) {
+                fprintf(stderr, "[LiteJavaPtr] x=%d y=%d mask=%d\n", px, py, pmask);
+                fflush(stderr);
+            }
             }
             (*env)->CallObjectMethod(env, result, put, 0, px);
             (*env)->CallObjectMethod(env, result, put, 1, py);
