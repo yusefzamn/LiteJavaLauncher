@@ -222,3 +222,31 @@ Java_com_litejava_launcher_jvm_JvmBridge_startJvm(JNIEnv *env, jclass clazz, jst
     (*env)->ReleaseStringUTFChars(env, logPath, s_log);
     return (*env)->NewStringUTF(env, status);
 }
+
+#include <android/native_window_jni.h>
+#include <stdlib.h>
+
+static ANativeWindow *g_window = NULL;
+
+JNIEXPORT void JNICALL
+Java_com_litejava_launcher_jvm_JvmBridge_setSurface(JNIEnv *env, jclass cls, jobject surface) {
+    (void)cls;
+    ANativeWindow *w = ANativeWindow_fromSurface(env, surface);
+    if (w == NULL) return;
+    if (g_window != NULL) ANativeWindow_release(g_window);
+    g_window = w;
+    char buf[32];
+    snprintf(buf, sizeof buf, "%p", (void *)w);
+    setenv("LITEJAVA_WINDOW", buf, 1);
+}
+
+JNIEXPORT void JNICALL
+Java_com_litejava_launcher_jvm_JvmBridge_clearSurface(JNIEnv *env, jclass cls) {
+    (void)env;
+    (void)cls;
+    if (g_window != NULL) {
+        ANativeWindow_release(g_window);
+        g_window = NULL;
+    }
+    unsetenv("LITEJAVA_WINDOW");
+}
