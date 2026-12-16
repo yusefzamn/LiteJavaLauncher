@@ -1,6 +1,7 @@
 #include <dirent.h>
 #include <dlfcn.h>
 #include <fcntl.h>
+#include <sys/stat.h>
 #include <jni.h>
 #include <pthread.h>
 #include <semaphore.h>
@@ -124,7 +125,8 @@ static void *jvm_thread(void *unused) {
     char dir_opt[512];
     snprintf(cp_opt, sizeof cp_opt, "-Djava.class.path=%s", g_classpath);
     snprintf(tmp_opt, sizeof tmp_opt, "-Djava.io.tmpdir=/storage/emulated/0/LiteJavaLauncher/tmp");
-    snprintf(jna_opt, sizeof jna_opt, "-Djna.tmpdir=/storage/emulated/0/LiteJavaLauncher/tmp");
+    mkdir("/data/user/0/com.litejava.launcher.debug/cache/jna", 0755);
+snprintf(jna_opt, sizeof jna_opt, "-Djna.tmpdir=/data/user/0/com.litejava.launcher.debug/cache/jna");
     snprintf(netty_opt, sizeof netty_opt, "-Dio.netty.tmpdir=/storage/emulated/0/LiteJavaLauncher/tmp");
     snprintf(dir_opt, sizeof dir_opt, "-Duser.dir=/storage/emulated/0/LiteJavaLauncher/game");
     setenv("TMPDIR", "/storage/emulated/0/LiteJavaLauncher/tmp", 1);
