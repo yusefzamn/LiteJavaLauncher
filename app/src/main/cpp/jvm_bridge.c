@@ -323,6 +323,7 @@ JNIEXPORT void JNICALL
 Java_com_litejava_launcher_jvm_JvmBridge_pushKey(JNIEnv *env, jclass cls, jboolean down) {
     (void)env;
     (void)cls;
-    __android_log_print(ANDROID_LOG_INFO, "LiteJavaKey", "pushKey down=%d", (int)down);
+    fprintf(stderr, "[LiteJavaKey] pushKey down=%d\n", (int)down);
+fflush(stderr);
     queue_xevent(down ? 2 : 3, 0, 0, KEYCODE_ESCAPE, 0);  /* KeyPress = 2, KeyRelease = 3 */
 }
