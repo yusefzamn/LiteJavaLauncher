@@ -3,6 +3,7 @@
 #include <fcntl.h>
 #include <sys/stat.h>
 #include <jni.h>
+#include <android/log.h>
 #include <pthread.h>
 #include <semaphore.h>
 #include <stdio.h>
@@ -322,5 +323,6 @@ JNIEXPORT void JNICALL
 Java_com_litejava_launcher_jvm_JvmBridge_pushKey(JNIEnv *env, jclass cls, jboolean down) {
     (void)env;
     (void)cls;
+    __android_log_print(ANDROID_LOG_INFO, "LiteJavaKey", "pushKey down=%d", (int)down);
     queue_xevent(down ? 2 : 3, 0, 0, KEYCODE_ESCAPE, 0);  /* KeyPress = 2, KeyRelease = 3 */
 }

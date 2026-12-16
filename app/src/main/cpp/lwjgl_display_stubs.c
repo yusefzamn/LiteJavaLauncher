@@ -1,3 +1,4 @@
+#include <android/log.h>
 #include <jni.h>
 #include <stdlib.h>
 #include <string.h>
@@ -409,7 +410,9 @@ Java_org_lwjgl_opengl_LinuxEvent_nGetKeyType(JNIEnv *env, jclass cls, jobject bu
 JNIEXPORT jint JNICALL
 Java_org_lwjgl_opengl_LinuxEvent_nGetKeyKeyCode(JNIEnv *env, jclass cls, jobject buf) {
     (void)cls;
-    return event_int(env, buf, EV_KEYCODE);
+    jint kc = event_int(env, buf, EV_KEYCODE);
+    __android_log_print(ANDROID_LOG_INFO, "LiteJavaKey", "nGetKeyKeyCode=%d", (int)kc);
+    return kc;
 }
 
 JNIEXPORT jint JNICALL
