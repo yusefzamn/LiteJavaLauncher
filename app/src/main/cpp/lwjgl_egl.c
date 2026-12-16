@@ -167,15 +167,12 @@ static void log_gl_info(void) {
 
 JNIEXPORT jint JNICALL
 Java_org_lwjgl_opengl_LinuxDisplay_nGetWidth(void) {
-    ANativeWindow *w0 = current_window();
     ANativeWindow *w = current_window();
-    if (w) {
-        fprintf(stderr, "[LiteJava] window size %dx%d
-", (int)ANativeWindow_getWidth(w), (int)ANativeWindow_getHeight(w));
-        fflush(stderr);
-    }
-
-    return w ? (jint)ANativeWindow_getWidth(w) : 0;
+    if (w == NULL) return 0;
+    int width = ANativeWindow_getWidth(w);
+    fprintf(stderr, "[LiteJava] window size %dx%d\n", width, ANativeWindow_getHeight(w));
+    fflush(stderr);
+    return (jint)width;
 }
 
 JNIEXPORT jint JNICALL
