@@ -1,3 +1,4 @@
+#include <android/native_window_jni.h>
 #include <dirent.h>
 #include <dlfcn.h>
 #include <fcntl.h>
@@ -223,8 +224,6 @@ Java_com_litejava_launcher_jvm_JvmBridge_startJvm(JNIEnv *env, jclass clazz, jst
     return (*env)->NewStringUTF(env, status);
 }
 
-#include <android/native_window_jni.h>
-#include <stdlib.h>
 
 static ANativeWindow *g_window = NULL;
 
