@@ -120,7 +120,10 @@ public class GameActivity extends Activity implements SurfaceHolder.Callback {
 
         overlay = new FrameLayout(this);
         overlay.setMotionEventSplittingEnabled(true);
-        overlay.setOnTouchListener((v, e) -> editMode);   // empty areas reach the game
+        overlay.setOnTouchListener((v, e) -> {
+            if (editMode) return true;
+            return onSurfaceTouch(v, e);
+        });
         overlay.addOnLayoutChangeListener((v, l, t, r, b, ol, ot, orr, ob) -> layoutControls());
         root.addView(overlay, new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
