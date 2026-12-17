@@ -295,6 +295,12 @@ Java_org_lwjgl_opengl_LinuxEvent_nNextEvent(JNIEnv *env, jclass cls, jlong displ
     q->head = (q->head + 1) % TOUCH_QUEUE_CAP;
     q->count--;
     pthread_mutex_unlock(&q->lock);
+    if (e.type == 9) {
+        /* XFocusChangeEvent: mode (offset 40) = NotifyNormal (0), detail (offset 44) = NotifyNonlinear (3) */
+        jint detail = 3;
+        memcpy(p + 44, &detail, sizeof(jint));
+        fprintf(stderr, "[litejava-key] lwjgl nNextEvent FocusIn\n");
+    }
     if (e.type == 2 || e.type == 3)
         fprintf(stderr, "[litejava-key] lwjgl nNextEvent type=%d keycode=%d\n", e.type, e.button);
 
@@ -306,7 +312,8 @@ Java_org_lwjgl_opengl_LinuxEvent_nNextEvent(JNIEnv *env, jclass cls, jlong displ
     memset(p, 0, XEVENT_SIZE);
     memcpy(p + EV_TYPE, &e.type, sizeof(jint));
     memcpy(p + EV_WINDOW, &window, sizeof(jlong));
-    memcpy(p + EV_ROOT, &window, sizeof(jlong));
+    if (e.type != 9) /* FocusIn uses bytes 40..47 for mode and detail instead */
+        memcpy(p + EV_ROOT, &window, sizeof(jlong));
     memcpy(p + EV_TIME, &now_ms, sizeof(jlong));
     memcpy(p + EV_X, &e.x, sizeof(jint));
     memcpy(p + EV_Y, &e.y, sizeof(jint));

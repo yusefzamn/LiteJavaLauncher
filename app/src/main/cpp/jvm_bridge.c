@@ -304,5 +304,11 @@ Java_com_litejava_launcher_jvm_JvmBridge_pushKey(JNIEnv *env, jclass cls, jboole
     (void)env;
     (void)cls;
     fprintf(stderr, "[litejava-key] android pushKey down=%d\n", (int)down);
+    /* LWJGL ignores keys until the display has focus. Send one FocusIn (type 9) first. */
+    static int focus_sent = 0;
+    if (!focus_sent) {
+        focus_sent = 1;
+        queue_xevent(9, 0, 0, 0, 0);
+    }
     queue_xevent(down ? 2 : 3, 0, 0, KEYCODE_ESCAPE, 0);  /* KeyPress = 2, KeyRelease = 3 */
 }
