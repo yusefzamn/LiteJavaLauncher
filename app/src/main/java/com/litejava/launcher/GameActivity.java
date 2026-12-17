@@ -72,6 +72,10 @@ public class GameActivity extends Activity implements SurfaceHolder.Callback {
 
     private boolean longFired;
     private boolean moved;
+    // Only one finger drives the camera/mouse. Other fingers can operate the left joystick
+    // and on-screen buttons at the same time without stealing this pointer.
+    private int cameraPointerId = MotionEvent.INVALID_POINTER_ID;
+    private boolean cameraGestureInGame;
     private float downX;
     private float downY;
     private final Runnable longPress = () -> {
@@ -106,6 +110,7 @@ public class GameActivity extends Activity implements SurfaceHolder.Callback {
         loadLayout();
 
         FrameLayout root = new FrameLayout(this);
+        root.setMotionEventSplittingEnabled(true);
         SurfaceView surface = new SurfaceView(this);
         surface.getHolder().setFixedSize(GAME_WIDTH, GAME_HEIGHT);
         surface.getHolder().addCallback(this);
@@ -114,6 +119,7 @@ public class GameActivity extends Activity implements SurfaceHolder.Callback {
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
 
         overlay = new FrameLayout(this);
+        overlay.setMotionEventSplittingEnabled(true);
         overlay.setOnTouchListener((v, e) -> editMode);   // empty areas reach the game
         overlay.addOnLayoutChangeListener((v, l, t, r, b, ol, ot, orr, ob) -> layoutControls());
         root.addView(overlay, new FrameLayout.LayoutParams(
@@ -172,45 +178,123 @@ public class GameActivity extends Activity implements SurfaceHolder.Callback {
 
     // ---------- Surface touch: tap = place, long press = break, drag = camera ----------
 
+    private int gameX(View v, float x) {
+        return Math.max(0, Math.min(GAME_WIDTH - 1,
+                Math.round(x * GAME_WIDTH / Math.max(1, v.getWidth()))));
+    }
+
+    private int gameY(View v, float y) {
+        return Math.max(0, Math.min(GAME_HEIGHT - 1,
+                Math.round(y * GAME_HEIGHT / Math.max(1, v.getHeight()))));
+    }
+
+    private boolean isCameraSide(View v, float x) {
+        // In-world camera control is reserved for the right half. The left half belongs
+        // to movement/joystick; menus remain touchable across the whole screen.
+        return !JvmBridge.isGrabbed() || x >= v.getWidth() * 0.50f;
+    }
+
+    private void beginCameraPointer(View v, MotionEvent e, int pointerIndex) {
+        cameraPointerId = e.getPointerId(pointerIndex);
+        cameraGestureInGame = JvmBridge.isGrabbed();
+        float x = e.getX(pointerIndex);
+        float y = e.getY(pointerIndex);
+        int gx = gameX(v, x);
+        int gy = gameY(v, y);
+        JvmBridge.pushTouch(1, gx, gy);
+        longFired = false;
+        moved = false;
+        downX = x;
+        downY = y;
+        if (cameraGestureInGame && actionsEnabled) {
+            handler.postDelayed(longPress, LONG_PRESS_MS);
+        }
+    }
+
+    private void finishCameraPointer(View v, MotionEvent e, int pointerIndex, boolean allowTap) {
+        if (cameraPointerId == MotionEvent.INVALID_POINTER_ID) return;
+        handler.removeCallbacks(longPress);
+        float x = e.getX(pointerIndex);
+        float y = e.getY(pointerIndex);
+        JvmBridge.pushTouch(2, gameX(v, x), gameY(v, y));
+        if (cameraGestureInGame && actionsEnabled) {
+            if (longFired) {
+                JvmBridge.pushMouseButton(1, false);
+            } else if (allowTap && !moved) {
+                JvmBridge.pushMouseButton(3, true);
+                JvmBridge.pushMouseButton(3, false);
+            }
+        }
+        longFired = false;
+        cameraPointerId = MotionEvent.INVALID_POINTER_ID;
+    }
+
+    // ---------- Multi-touch: right half = camera, left half = joystick ----------
+
     private boolean onSurfaceTouch(View v, MotionEvent e) {
-        int w = Math.max(1, v.getWidth());
-        int h = Math.max(1, v.getHeight());
-        int x = Math.round(e.getX() * GAME_WIDTH / w);
-        int y = Math.round(e.getY() * GAME_HEIGHT / h);
-        boolean inGame = JvmBridge.isGrabbed();
-        switch (e.getActionMasked()) {
-            case MotionEvent.ACTION_DOWN:
-                JvmBridge.pushTouch(1, x, y);
-                longFired = false;
-                moved = false;
-                downX = e.getX();
-                downY = e.getY();
-                if (inGame && actionsEnabled) handler.postDelayed(longPress, LONG_PRESS_MS);
-                return true;
-            case MotionEvent.ACTION_MOVE:
-                JvmBridge.pushTouch(0, x, y);
-                if (Math.abs(e.getX() - downX) > dp(10) || Math.abs(e.getY() - downY) > dp(10)) {
-                    moved = true;
-                    handler.removeCallbacks(longPress);
-                }
-                return true;
-            case MotionEvent.ACTION_UP:
-            case MotionEvent.ACTION_CANCEL:
-                handler.removeCallbacks(longPress);
-                JvmBridge.pushTouch(2, x, y);
-                if (inGame && actionsEnabled) {
-                    if (longFired) {
-                        JvmBridge.pushMouseButton(1, false);
-                    } else if (!moved && e.getActionMasked() == MotionEvent.ACTION_UP) {
-                        JvmBridge.pushMouseButton(3, true);   // tap: place block
-                        JvmBridge.pushMouseButton(3, false);
+        final int action = e.getActionMasked();
+        final int actionIndex = e.getActionIndex();
+
+        if (action == MotionEvent.ACTION_DOWN) {
+            if (isCameraSide(v, e.getX(actionIndex))) {
+                beginCameraPointer(v, e, actionIndex);
+            }
+            return true;
+        }
+
+        if (action == MotionEvent.ACTION_POINTER_DOWN) {
+            // If the first finger started on the reserved left side, allow a later
+            // finger on the right side to become the camera finger.
+            if (cameraPointerId == MotionEvent.INVALID_POINTER_ID
+                    && isCameraSide(v, e.getX(actionIndex))) {
+                beginCameraPointer(v, e, actionIndex);
+            }
+            return true;
+        }
+
+        if (action == MotionEvent.ACTION_MOVE) {
+            if (cameraPointerId != MotionEvent.INVALID_POINTER_ID) {
+                int index = e.findPointerIndex(cameraPointerId);
+                if (index >= 0) {
+                    float x = e.getX(index);
+                    float y = e.getY(index);
+                    JvmBridge.pushTouch(0, gameX(v, x), gameY(v, y));
+                    if (Math.abs(x - downX) > dp(10) || Math.abs(y - downY) > dp(10)) {
+                        moved = true;
+                        handler.removeCallbacks(longPress);
                     }
                 }
-                longFired = false;
-                return true;
-            default:
-                return true;
+            }
+            return true;
         }
+
+        if (action == MotionEvent.ACTION_POINTER_UP) {
+            if (e.getPointerId(actionIndex) == cameraPointerId) {
+                finishCameraPointer(v, e, actionIndex, true);
+            }
+            return true;
+        }
+
+        if (action == MotionEvent.ACTION_UP) {
+            if (cameraPointerId != MotionEvent.INVALID_POINTER_ID) {
+                finishCameraPointer(v, e, actionIndex, true);
+            }
+            return true;
+        }
+
+        if (action == MotionEvent.ACTION_CANCEL) {
+            if (cameraPointerId != MotionEvent.INVALID_POINTER_ID) {
+                handler.removeCallbacks(longPress);
+                if (longFired) {
+                    JvmBridge.pushMouseButton(1, false);
+                }
+                longFired = false;
+                cameraPointerId = MotionEvent.INVALID_POINTER_ID;
+                cameraGestureInGame = false;
+            }
+            return true;
+        }
+        return true;
     }
 
     private void releaseAll() {
@@ -219,8 +303,13 @@ public class GameActivity extends Activity implements SurfaceHolder.Callback {
             JvmBridge.pushMouseButton(1, false);
             longFired = false;
         }
+        cameraPointerId = MotionEvent.INVALID_POINTER_ID;
         for (Control c : controls) {
             if (latched.remove(c.id) && c.type == Control.TYPE_KEY) setKey(c.x11, false);
+            View controlView = views.get(c.id);
+            if (c.type == Control.TYPE_JOYSTICK && controlView instanceof Joystick) {
+                ((Joystick) controlView).releaseStick();
+            }
         }
         latched.clear();
     }
@@ -314,7 +403,13 @@ public class GameActivity extends Activity implements SurfaceHolder.Callback {
             View v = views.get(c.id);
             if (v == null) continue;
             int size = dp(c.sizeDp);
-            v.setX(c.xFrac * Math.max(0, w - size));
+            if (c.type == Control.TYPE_JOYSTICK) {
+                // Keep movement on the far-left side, opposite the right-side camera zone.
+                c.xFrac = 0f;
+                v.setX(0f);
+            } else {
+                v.setX(c.xFrac * Math.max(0, w - size));
+            }
             v.setY(c.yFrac * Math.max(0, h - size));
         }
     }
@@ -363,7 +458,8 @@ public class GameActivity extends Activity implements SurfaceHolder.Callback {
                 dragged = false;
                 return true;
             case MotionEvent.ACTION_MOVE: {
-                float nx = dragX + (e.getRawX() - dragRawX);
+                float nx = c.type == Control.TYPE_JOYSTICK ? 0f
+                        : dragX + (e.getRawX() - dragRawX);
                 float ny = dragY + (e.getRawY() - dragRawY);
                 nx = Math.max(0, Math.min(nx, overlay.getWidth() - v.getWidth()));
                 ny = Math.max(0, Math.min(ny, overlay.getHeight() - v.getHeight()));
@@ -378,7 +474,7 @@ public class GameActivity extends Activity implements SurfaceHolder.Callback {
                 if (dragged) {
                     int free = Math.max(1, overlay.getWidth() - v.getWidth());
                     int freeY = Math.max(1, overlay.getHeight() - v.getHeight());
-                    c.xFrac = v.getX() / free;
+                    c.xFrac = c.type == Control.TYPE_JOYSTICK ? 0f : v.getX() / free;
                     c.yFrac = v.getY() / freeY;
                     saveLayout();
                 } else {
@@ -566,6 +662,7 @@ public class GameActivity extends Activity implements SurfaceHolder.Callback {
         private float knobX;
         private float knobY;
         private boolean kw, ka, ks, kd;
+        private int activePointerId = MotionEvent.INVALID_POINTER_ID;
 
         Joystick(Context context) {
             super(context);
@@ -578,34 +675,59 @@ public class GameActivity extends Activity implements SurfaceHolder.Callback {
             if (d != kd) { setKey(KEY_D, d); kd = d; }
         }
 
+        private void updateStick(MotionEvent e, int pointerIndex) {
+            float cx = getWidth() / 2f;
+            float cy = getHeight() / 2f;
+            float r = Math.min(cx, cy);
+            float dx = e.getX(pointerIndex) - cx;
+            float dy = e.getY(pointerIndex) - cy;
+            float dead = r * 0.25f;
+            apply(dy < -dead, dx < -dead, dy > dead, dx > dead);
+            float len = (float) Math.sqrt(dx * dx + dy * dy);
+            float max = r * 0.62f;
+            if (len > max && len > 0) {
+                dx = dx * max / len;
+                dy = dy * max / len;
+            }
+            knobX = dx;
+            knobY = dy;
+            invalidate();
+        }
+
+        private void releaseStick() {
+            activePointerId = MotionEvent.INVALID_POINTER_ID;
+            apply(false, false, false, false);
+            knobX = 0;
+            knobY = 0;
+            invalidate();
+        }
+
         boolean onStickTouch(MotionEvent e) {
-            switch (e.getActionMasked()) {
+            final int action = e.getActionMasked();
+            final int index = e.getActionIndex();
+            switch (action) {
                 case MotionEvent.ACTION_DOWN:
+                    activePointerId = e.getPointerId(index);
+                    updateStick(e, index);
+                    return true;
+                case MotionEvent.ACTION_POINTER_DOWN:
+                    // A second finger does not steal control from the joystick finger.
+                    return true;
                 case MotionEvent.ACTION_MOVE: {
-                    float cx = getWidth() / 2f;
-                    float cy = getHeight() / 2f;
-                    float r = Math.min(cx, cy);
-                    float dx = e.getX() - cx;
-                    float dy = e.getY() - cy;
-                    float dead = r * 0.25f;
-                    apply(dy < -dead, dx < -dead, dy > dead, dx > dead);
-                    float len = (float) Math.sqrt(dx * dx + dy * dy);
-                    float max = r * 0.62f;
-                    if (len > max && len > 0) {
-                        dx = dx * max / len;
-                        dy = dy * max / len;
-                    }
-                    knobX = dx;
-                    knobY = dy;
-                    invalidate();
+                    int activeIndex = e.findPointerIndex(activePointerId);
+                    if (activeIndex >= 0) updateStick(e, activeIndex);
                     return true;
                 }
+                case MotionEvent.ACTION_POINTER_UP:
+                    if (e.getPointerId(index) == activePointerId) {
+                        // Do not transfer the joystick to another finger (for example,
+                        // the camera finger on the right side of the screen).
+                        releaseStick();
+                    }
+                    return true;
                 case MotionEvent.ACTION_UP:
                 case MotionEvent.ACTION_CANCEL:
-                    apply(false, false, false, false);
-                    knobX = 0;
-                    knobY = 0;
-                    invalidate();
+                    releaseStick();
                     return true;
                 default:
                     return true;
