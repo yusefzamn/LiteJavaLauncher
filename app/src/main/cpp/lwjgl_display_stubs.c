@@ -27,8 +27,6 @@ STUB_BOOL(LinuxEvent, nFilterEvent)
 STUB_VOID(LinuxEvent, nSetWindow)
 STUB_INT(LinuxEvent, nGetFocusMode)
 STUB_INT(LinuxEvent, nGetFocusDetail)
-STUB_LONG(LinuxEvent, nGetClientMessageType)
-STUB_INT(LinuxEvent, nGetClientData)
 STUB_INT(LinuxEvent, nGetClientFormat)
 STUB_INT(LinuxEvent, nGetKeyTime)
 STUB_OBJ(LinuxDisplay, nGetCurrentGammaRamp)
@@ -217,7 +215,6 @@ STUB_VOID(LinuxKeyboard, closeIM)
 STUB_INT(LinuxKeyboard, lookupString)
 STUB_INT(LinuxKeyboard, utf8LookupString)
 STUB_LONG(LinuxKeyboard, toUpper)
-STUB_VOID(LinuxMouse, nSendWarpEvent)
 STUB_VOID(LinuxPbufferPeerInfo, nInitHandle)
 STUB_VOID(LinuxPbufferPeerInfo, nDestroy)
 
@@ -319,6 +316,16 @@ Java_org_lwjgl_opengl_LinuxEvent_nNextEvent(JNIEnv *env, jclass cls, jlong displ
     memcpy(p + EV_STATE, &e.state, sizeof(jint));
     memcpy(p + EV_BUTTON, &e.button, sizeof(jint));
     memcpy(p + EV_SAME_SCREEN, &one, sizeof(jint));
+    if (e.type == 33) {
+        /* XClientMessageEvent: message_type at 40, format at 48, data.l[0..1] at 56 and 64 */
+        jlong atom = e.atom;
+        jint format = 32;
+        jlong dx = e.x, dy = e.y;
+        memcpy(p + 40, &atom, sizeof atom);
+        memcpy(p + 48, &format, sizeof format);
+        memcpy(p + 56, &dx, sizeof dx);
+        memcpy(p + 64, &dy, sizeof dy);
+    }
 }
 
 JNIEXPORT jint JNICALL
@@ -472,6 +479,39 @@ Java_org_lwjgl_opengl_LinuxMouse_nWarpCursor(JNIEnv *env, jclass cls, jlong disp
     q->vx = x;
     q->vy = y;
     q->last_warp_ms = (long long)ts.tv_sec * 1000 + ts.tv_nsec / 1000000;
-    fprintf(stderr, "[litejava-mouse] warp x=%d y=%d\n", (int)x, (int)y);
     pthread_mutex_unlock(&q->lock);
+}
+
+/* Warp notification. LWJGL uses it to reset its last pointer position after a warp; without it
+   the next motion is measured from the old position and the camera jumps back. */
+JNIEXPORT void JNICALL
+Java_org_lwjgl_opengl_LinuxMouse_nSendWarpEvent(JNIEnv *env, jclass cls, jlong display, jlong window, jlong atom, jint x, jint y) {
+    (void)env; (void)cls; (void)display; (void)window;
+    touch_queue_t *q = touch_queue();
+    if (q == NULL) return;
+    pthread_mutex_lock(&q->lock);
+    if (q->count < TOUCH_QUEUE_CAP) {
+        unsigned idx = (q->head + q->count) % TOUCH_QUEUE_CAP;
+        touch_xevent_t *e = &q->ev[idx];
+        e->type = 33;
+        e->x = x;
+        e->y = y;
+        e->button = 0;
+        e->state = 0;
+        e->atom = atom;
+        q->count++;
+    }
+    pthread_mutex_unlock(&q->lock);
+}
+
+JNIEXPORT jlong JNICALL
+Java_org_lwjgl_opengl_LinuxEvent_nGetClientMessageType(JNIEnv *env, jclass cls, jobject buf) {
+    (void)cls;
+    return event_long(env, buf, 40);
+}
+
+JNIEXPORT jint JNICALL
+Java_org_lwjgl_opengl_LinuxEvent_nGetClientData(JNIEnv *env, jclass cls, jobject buf, jint index) {
+    (void)cls;
+    return (jint)event_long(env, buf, 56 + 8 * (size_t)index);
 }

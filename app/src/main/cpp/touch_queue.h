@@ -16,6 +16,7 @@ typedef struct {
     int y;
     int button;  /* 1 for the left (touch) button */
     int state;   /* X11 modifier mask, 0x100 = Button1Mask */
+    long long atom; /* ClientMessage type (warp atom), used only for type 33 */
 } touch_xevent_t;
 
 typedef struct {
