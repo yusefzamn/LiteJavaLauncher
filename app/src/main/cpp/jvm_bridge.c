@@ -309,6 +309,9 @@ JNIEXPORT void JNICALL
 
 
 
+
+
+
 static int g_ptr_x = 0;
 static int g_ptr_y = 0;
 static int g_ptr_mask = 0;
@@ -324,7 +327,8 @@ Java_com_litejava_launcher_jvm_JvmBridge_pushTouch(JNIEnv *env, jclass cls, jint
     (void)env;
     (void)cls;
     fprintf(stderr, "[LiteJavaTouch] kind=%d x=%d y=%d\n", (int)kind, (int)x, (int)y);
-fflush(stderr);
+    fflush(stderr);
+
     __atomic_store_n(&g_ptr_x, (int)x, __ATOMIC_SEQ_CST);
     __atomic_store_n(&g_ptr_y, (int)y, __ATOMIC_SEQ_CST);
     if (kind == 1 || kind == 0) {
@@ -332,7 +336,18 @@ fflush(stderr);
     } else if (kind == 2) {
         __atomic_store_n(&g_ptr_mask, 0, __ATOMIC_SEQ_CST);
     }
+
+    if (kind == 1) {
+        queue_xevent(6, x, y, 0, 0);
+        queue_xevent(4, x, y, 1, 0);
+    } else if (kind == 0) {
+        queue_xevent(6, x, y, 0, 0x100);
+    } else if (kind == 2) {
+        queue_xevent(6, x, y, 0, 0x100);
+        queue_xevent(5, x, y, 1, 0);
     }
+}
+
 if (kind == 1) {
         queue_xevent(6, x, y, 0, 0);       /* move to the touch point first */
         queue_xevent(4, x, y, 1, 0);       /* then press button 1 */
