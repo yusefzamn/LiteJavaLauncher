@@ -163,7 +163,8 @@ public class GameActivity extends Activity implements SurfaceHolder.Callback {
 
         overlay = new FrameLayout(this);
         overlay.setMotionEventSplittingEnabled(true);
-        // Child controls keep their own touch listeners.
+        // Keep empty play areas as touch targets so later fingers can reach controls.
+        overlay.setOnTouchListener((v, e) -> true);
         overlay.addOnLayoutChangeListener((v, l, t, r, b, ol, ot, orr, ob) -> layoutControls());
         root.addView(overlay, new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
