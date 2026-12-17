@@ -124,7 +124,9 @@ static void *jvm_thread(void *unused) {
     opts[0].extraInfo = NULL;
     opts[1].optionString = cp_opt;
     opts[1].extraInfo = NULL;
-    opts[2].optionString = "-Xmx256m";
+    char xmx_opt[32];
+    snprintf(xmx_opt, sizeof xmx_opt, "-Xmx%dm", g_xmx_mb);
+    opts[2].optionString = xmx_opt;
     opts[2].extraInfo = NULL;
     snprintf(lib_opt, sizeof lib_opt, "-Djava.library.path=%s/lib", g_home);
     opts[3].optionString = lib_opt;
@@ -175,6 +177,8 @@ static void *jvm_thread(void *unused) {
     return NULL;
 }
 
+static int g_xmx_mb = 256;  /* set from Java before the VM starts */
+
 static const char *start_once(const char *home, const char *libjvm, const char *classpath,
                               const char *main_cls, const char *args, const char *log) {
     if (g_started) return "JVM مشغّل مسبقاً في هذه الجلسة";
@@ -206,8 +210,10 @@ static const char *start_once(const char *home, const char *libjvm, const char *
 JNIEXPORT jstring JNICALL
 Java_com_litejava_launcher_jvm_JvmBridge_startJvm(JNIEnv *env, jclass clazz, jstring javaHome,
                                                   jstring libjvmPath, jstring classpath,
-                                                  jstring mainClass, jstring args, jstring logPath) {
+                                                  jstring mainClass, jstring args, jstring logPath,
+                                                  jint ramMb) {
     (void)clazz;
+    g_xmx_mb = ramMb < 256 ? 256 : (int)ramMb;
     const char *s_home = (*env)->GetStringUTFChars(env, javaHome, NULL);
     const char *s_lib = (*env)->GetStringUTFChars(env, libjvmPath, NULL);
     const char *s_cp = (*env)->GetStringUTFChars(env, classpath, NULL);

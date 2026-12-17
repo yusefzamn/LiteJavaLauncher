@@ -89,7 +89,7 @@ public class MainActivity extends Activity {
         appendLog("INFO", "تم تشغيل LiteJava Launcher.");
         tvJavaStatus.setText(RuntimeStatus.describe(this));
         loadVersions();
-        if (!javaInstalled()) installJava();
+        installJava();
     }
 
     private void bindViews() {
@@ -231,24 +231,35 @@ public class MainActivity extends Activity {
 
     // ---------- Java runtime ----------
 
-    private File javaMarker() {
-        return new File(getFilesDir(), "LiteJavaLauncherData/runtimes/java" + JAVA_VERSION
+    private File javaMarker(int javaVersion) {
+        return new File(getFilesDir(), "LiteJavaLauncherData/runtimes/java" + javaVersion
                 + "-arm64/.litejava-installed");
     }
 
-    private boolean javaInstalled() {
-        return javaMarker().isFile();
+    private boolean javaInstalled(int javaVersion) {
+        return javaMarker(javaVersion).isFile();
+    }
+
+    /** Java lock per version: Minecraft 1.20.5+ and snapshots need Java 21; older versions use Java 17. */
+    static int javaVersionFor(String versionId) {
+        java.util.regex.Matcher m = java.util.regex.Pattern.compile("^1\\.(\\d+)(?:\\.(\\d+))?").matcher(versionId);
+        if (m.find()) {
+            int minor = Integer.parseInt(m.group(1));
+            int patch = m.group(2) == null ? 0 : Integer.parseInt(m.group(2));
+            return (minor > 20 || (minor == 20 && patch >= 5)) ? 21 : 17;
+        }
+        return 21;   // snapshots such as 24w14a
     }
 
     /** Downloads and verifies Java automatically (no user action needed). */
     private void installJava() {
-        if (busy) return;
+        if (busy || javaInstalled(JAVA_VERSION)) return;
         setBusy(true);
         javaProgress.setIndeterminate(true);
         tvJavaStatus.setText("جارٍ تنزيل Java " + JAVA_VERSION + " ARM64...");
         executor.execute(() -> {
             try {
-                installJavaBlocking();
+                installJavaBlocking(JAVA_VERSION);
                 runOnUiThread(() -> {
                     javaProgress.setIndeterminate(false);
                     javaProgress.setProgress(100);
@@ -267,7 +278,7 @@ public class MainActivity extends Activity {
         });
     }
 
-    private void installJavaBlocking() throws Exception {
+    private void installJavaBlocking(int javaVersion) throws Exception {
         AutoRuntimeInstaller installer = new AutoRuntimeInstaller(getApplicationContext(),
                 new AutoRuntimeInstaller.Listener() {
                     @Override public void onStatus(String message) {
@@ -280,7 +291,7 @@ public class MainActivity extends Activity {
                         });
                     }
                 });
-        installer.installArm64(JAVA_VERSION);
+        installer.installArm64(javaVersion);
     }
 
     private void runDiagnostics() {
@@ -356,9 +367,10 @@ public class MainActivity extends Activity {
         tvPlayStatus.setText("جارٍ التجهيز للإصدار " + choice.id + "...");
         executor.execute(() -> {
             try {
-                if (!javaInstalled()) {
-                    runOnUiThread(() -> tvPlayStatus.setText("تنزيل Java أولاً..."));
-                    installJavaBlocking();
+                final int javaVersion = javaVersionFor(choice.id);
+                if (!javaInstalled(javaVersion)) {
+                    runOnUiThread(() -> tvPlayStatus.setText("تنزيل Java " + javaVersion + " أولاً..."));
+                    installJavaBlocking(javaVersion);
                 }
                 MinecraftInstaller installer = new MinecraftInstaller(getApplicationContext(),
                         new MinecraftInstaller.Listener() {
@@ -380,7 +392,11 @@ public class MainActivity extends Activity {
                     tvPlayStatus.setText("جاهز للتشغيل: " + version);
                     appendLog("INFO", "الإصدار " + version + " جاهز، يتم فتح اللعبة.");
                     setBusy(false);
-                    startActivity(new Intent(this, GameActivity.class));
+                    Intent game = new Intent(this, GameActivity.class);
+                    game.putExtra("version_id", version);
+                    game.putExtra("java_version", javaVersion);
+                    game.putExtra("ram_mb", prefs.getInt(PREF_RAM, 256));
+                    startActivity(game);
                 });
             } catch (Exception e) {
                 runOnUiThread(() -> {

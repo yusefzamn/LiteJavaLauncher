@@ -3,13 +3,8 @@ package com.litejava.launcher;
 import android.app.Activity;
 import android.content.Context;
 import android.graphics.Canvas;
-import android.graphics.Color;
 import android.graphics.Paint;
-import android.graphics.drawable.Drawable;
-import android.graphics.drawable.GradientDrawable;
-import android.graphics.drawable.StateListDrawable;
 import android.os.Bundle;
-import android.util.TypedValue;
 import android.view.Gravity;
 import android.view.MotionEvent;
 import android.view.Surface;
@@ -41,44 +36,17 @@ public class GameActivity extends Activity implements SurfaceHolder.Callback {
     static final int KEY_F3 = 69;
     static final int KEY_F5 = 71;
 
-    /** Visual palette: one accent color, dark translucent surfaces, white labels. */
-    static final int SURFACE = 0x99101418;
-    static final int SURFACE_PRESSED = 0xCC2E3A46;
-    static final int STROKE = 0x33FFFFFF;
-    static final int ACCENT = 0xFF5AA9E6;
-    static final int LABEL = 0xFFF2F5F8;
-
     private boolean jvmStarted;
-    private float density;
+    private String versionId = "";
+    private int javaVersion = 17;
+    private int ramMb = 256;
 
     static void setKey(int keycode, boolean down) {
         JvmBridge.pushKeyCode(keycode, down);
     }
 
-    private int dp(float value) {
-        return Math.round(value * density);
-    }
-
-    /** Rounded or circular surface with a pressed state. */
-    private Drawable surface(boolean oval, float radiusDp) {
-        GradientDrawable normal = new GradientDrawable();
-        GradientDrawable pressed = new GradientDrawable();
-        for (GradientDrawable g : new GradientDrawable[] {normal, pressed}) {
-            g.setShape(oval ? GradientDrawable.OVAL : GradientDrawable.RECTANGLE);
-            if (!oval) g.setCornerRadius(dp(radiusDp));
-            g.setStroke(dp(1), STROKE);
-        }
-        normal.setColor(SURFACE);
-        pressed.setColor(SURFACE_PRESSED);
-        pressed.setStroke(dp(2), ACCENT);
-        StateListDrawable states = new StateListDrawable();
-        states.addState(new int[] {android.R.attr.state_pressed}, pressed);
-        states.addState(new int[] {}, normal);
-        return states;
-    }
-
-    /** Joystick: a ring with a knob. The ring fills the view; touches here never reach the game. */
-    final class Joystick extends View {
+    /** Left stick: pushes W/A/S/D while the knob is pushed in that direction. */
+    static final class Joystick extends View {
         private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
         private float knobX;
         private float knobY;
@@ -106,17 +74,11 @@ public class GameActivity extends Activity implements SurfaceHolder.Callback {
         protected void onDraw(Canvas canvas) {
             float cx = getWidth() / 2f;
             float cy = getHeight() / 2f;
-            float r = Math.min(cx, cy) - dp(2);
-            paint.setStyle(Paint.Style.FILL);
-            paint.setColor(SURFACE);
+            float r = Math.min(cx, cy);
+            paint.setColor(0x55000000);
             canvas.drawCircle(cx, cy, r, paint);
-            paint.setStyle(Paint.Style.STROKE);
-            paint.setStrokeWidth(dp(2));
-            paint.setColor(STROKE);
-            canvas.drawCircle(cx, cy, r, paint);
-            paint.setStyle(Paint.Style.FILL);
-            paint.setColor(knobX != 0 || knobY != 0 ? ACCENT : LABEL);
-            canvas.drawCircle(cx + knobX, cy + knobY, r * 0.38f, paint);
+            paint.setColor(0x88FFFFFF);
+            canvas.drawCircle(cx + knobX, cy + knobY, r * 0.35f, paint);
         }
 
         @Override
@@ -132,7 +94,7 @@ public class GameActivity extends Activity implements SurfaceHolder.Callback {
                     float dead = r * 0.25f;
                     apply(dy < -dead, dx < -dead, dy > dead, dx > dead);
                     float len = (float) Math.sqrt(dx * dx + dy * dy);
-                    float max = r * 0.62f;
+                    float max = r * 0.65f;
                     if (len > max && len > 0) {
                         dx = dx * max / len;
                         dy = dy * max / len;
@@ -152,20 +114,10 @@ public class GameActivity extends Activity implements SurfaceHolder.Callback {
         }
     }
 
-    /** Action button: label + key. Round for primary actions, rounded rectangle for utilities. */
-    private Button makeButton(String label, final int keycode, boolean primary) {
+    private Button makeKeyButton(String label, final int keycode) {
         Button b = new Button(this);
         b.setText(label);
         b.setAllCaps(false);
-        b.setTextColor(LABEL);
-        b.setTextSize(TypedValue.COMPLEX_UNIT_SP, primary ? 14 : 12);
-        b.setPadding(0, 0, 0, 0);
-        b.setBackground(surface(primary, 10));
-        int size = primary ? dp(72) : dp(46);
-        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
-                primary ? size : dp(56), primary ? size : dp(40));
-        lp.setMargins(dp(4), dp(4), dp(4), dp(4));
-        b.setLayoutParams(lp);
         b.setOnTouchListener((v, e) -> {
             switch (e.getActionMasked()) {
                 case MotionEvent.ACTION_DOWN:
@@ -191,7 +143,10 @@ public class GameActivity extends Activity implements SurfaceHolder.Callback {
                 View.SYSTEM_UI_FLAG_FULLSCREEN
                 | View.SYSTEM_UI_FLAG_HIDE_NAVIGATION
                 | View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY);
-        density = getResources().getDisplayMetrics().density;
+        float density = getResources().getDisplayMetrics().density;
+        versionId = getIntent().getStringExtra("version_id");
+        javaVersion = getIntent().getIntExtra("java_version", 17);
+        ramMb = getIntent().getIntExtra("ram_mb", 256);
 
         FrameLayout root = new FrameLayout(this);
         SurfaceView view = new SurfaceView(this);
@@ -223,37 +178,36 @@ public class GameActivity extends Activity implements SurfaceHolder.Callback {
         root.addView(view, new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
 
-        // Bottom-left: movement stick.
+        // Left: movement stick (only its own area consumes touches).
         Joystick stick = new Joystick(this);
-        FrameLayout.LayoutParams stickLp = new FrameLayout.LayoutParams(dp(132), dp(132),
+        int stickSize = (int) (150 * density);
+        FrameLayout.LayoutParams stickLp = new FrameLayout.LayoutParams(stickSize, stickSize,
                 Gravity.BOTTOM | Gravity.START);
-        stickLp.setMargins(dp(20), 0, 0, dp(16));
+        stickLp.setMargins((int) (16 * density), 0, 0, (int) (12 * density));
         root.addView(stick, stickLp);
 
-        // Top-right: utility keys in one row.
-        LinearLayout utilities = new LinearLayout(this);
-        utilities.setOrientation(LinearLayout.HORIZONTAL);
-        utilities.addView(makeButton("Esc", KEY_ESC, false));
-        utilities.addView(makeButton("F3", KEY_F3, false));
-        utilities.addView(makeButton("F5", KEY_F5, false));
-        utilities.addView(makeButton("Inv", KEY_E, false));
-        FrameLayout.LayoutParams utilLp = new FrameLayout.LayoutParams(
-                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT,
-                Gravity.TOP | Gravity.END);
-        utilLp.setMargins(0, dp(10), dp(12), 0);
-        root.addView(utilities, utilLp);
+        // Right: action buttons in two columns.
+        LinearLayout column1 = new LinearLayout(this);
+        column1.setOrientation(LinearLayout.VERTICAL);
+        column1.addView(makeKeyButton("Esc", KEY_ESC));
+        column1.addView(makeKeyButton("F3", KEY_F3));
+        column1.addView(makeKeyButton("F5", KEY_F5));
+        column1.addView(makeKeyButton("Inv", KEY_E));
 
-        // Bottom-right: primary actions, larger and round.
-        LinearLayout primary = new LinearLayout(this);
-        primary.setOrientation(LinearLayout.HORIZONTAL);
-        primary.setGravity(Gravity.CENTER_VERTICAL);
-        primary.addView(makeButton("Sneak", KEY_SHIFT, true));
-        primary.addView(makeButton("Jump", KEY_SPACE, true));
-        FrameLayout.LayoutParams primaryLp = new FrameLayout.LayoutParams(
+        LinearLayout column2 = new LinearLayout(this);
+        column2.setOrientation(LinearLayout.VERTICAL);
+        column2.addView(makeKeyButton("Sneak", KEY_SHIFT));
+        column2.addView(makeKeyButton("Jump", KEY_SPACE));
+
+        LinearLayout buttons = new LinearLayout(this);
+        buttons.setOrientation(LinearLayout.HORIZONTAL);
+        buttons.addView(column1);
+        buttons.addView(column2);
+        FrameLayout.LayoutParams buttonsLp = new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT,
                 Gravity.BOTTOM | Gravity.END);
-        primaryLp.setMargins(0, 0, dp(16), dp(12));
-        root.addView(primary, primaryLp);
+        buttonsLp.setMargins(0, 0, (int) (12 * density), (int) (12 * density));
+        root.addView(buttons, buttonsLp);
 
         setContentView(root);
     }
@@ -265,7 +219,10 @@ public class GameActivity extends Activity implements SurfaceHolder.Callback {
         if (!jvmStarted) {
             jvmStarted = true;
             final android.content.Context app = getApplicationContext();
-            new Thread(() -> JvmBridge.startFromRuntime(app, 17)).start();
+            final String v = versionId == null ? "" : versionId;
+            final int j = javaVersion;
+            final int r = ramMb;
+            new Thread(() -> JvmBridge.startFromRuntime(app, j, v, r)).start();
         }
     }
 

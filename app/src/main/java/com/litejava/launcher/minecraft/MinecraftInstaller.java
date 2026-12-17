@@ -67,13 +67,17 @@ public final class MinecraftInstaller {
         progress("تنزيل ملف اللعبة الأساسي " + version.id + "...");
         download(client.getString("url"), new File(versionDir, version.id + ".jar"), client.optString("sha1", null));
 
-        downloadLibraries(metadata.optJSONArray("libraries"));
+        downloadLibraries(metadata.optJSONArray("libraries"), versionDir);
+        JSONObject lock = new JSONObject();
+        lock.put("id", version.id);
+        lock.put("clientSha1", client.optString("sha1", ""));
+        writeJson(new File(versionDir, "lock.json"), lock.toString());
         downloadAssets(metadata.optJSONObject("assetIndex"));
         progress("اكتمل تنزيل الملفات العامة للإصدار " + version.id + ".");
         return version.id;
     }
 
-    private void downloadLibraries(JSONArray libraries) throws Exception {
+    private void downloadLibraries(JSONArray libraries, File versionDir) throws Exception {
         if (libraries == null) return;
         File libsRoot = new File(gameDir, "libraries");
         for (int i = 0; i < libraries.length(); i++) {
@@ -88,7 +92,13 @@ public final class MinecraftInstaller {
             String url = artifact.optString("url", "");
             if (url.isEmpty()) url = "https://libraries.minecraft.net/" + path;
             progress("مكتبة: " + new File(path).getName());
-            download(url, new File(libsRoot, path), artifact.optString("sha1", null));
+            String sha = artifact.optString("sha1", null);
+            File target = new File(libsRoot, path);
+            // A different version already owns this path with other bytes: keep both, store ours per version.
+            if (target.isFile() && sha != null && !sha.isEmpty() && !sha1(target).equalsIgnoreCase(sha)) {
+                target = new File(versionDir, "libs/" + path);
+            }
+            download(url, target, sha);
         }
     }
 

@@ -51,10 +51,11 @@ public final class JvmBridge {
     }
 
     private static native String startJvm(String javaHome, String libjvmPath, String classpath,
-                                          String mainClass, String args, String logPath);
+                                          String mainClass, String args, String logPath, int ramMb);
 
     /** Runs once per app session and returns a status report for the activity log. */
-    public static synchronized String startFromRuntime(Context context, int javaVersion) {
+    public static synchronized String startFromRuntime(Context context, int javaVersion,
+                                                             String versionId, int ramMb) {
         if (attempted) return "JVM: سبق تشغيله في هذه الجلسة.";
         attempted = true;
         File data = new File(context.getFilesDir(), "LiteJavaLauncherData");
@@ -63,8 +64,8 @@ public final class JvmBridge {
         if (libjvm == null) return "JVM: لم يُعثر على libjvm.so داخل " + root.getName();
         File javaHome = libjvm.getParentFile().getParentFile().getParentFile();
         File gameDir = new File(android.os.Environment.getExternalStorageDirectory(), "LiteJavaLauncher/game");
-        File versionDir = findInstalledVersion(gameDir);
-        if (versionDir == null) return "JVM: لا يوجد إصدار Minecraft منزّل بعد.";
+        File versionDir = new File(new File(gameDir, "versions"), versionId);
+        if (!new File(versionDir, versionId + ".json").isFile()) return "JVM: الإصدار " + versionId + " غير منزّل.";
         File log = new File(android.os.Environment.getExternalStorageDirectory(), "LiteJavaLauncher/jvm.log"); log.getParentFile().mkdirs();
         String previous = tail(log, 8);
         try {
@@ -76,7 +77,7 @@ public final class JvmBridge {
             String classpath = buildClasspath(gameDir, versionDir, meta);
             String args = buildArgs(gameDir, id, meta);
             String status = startJvm(javaHome.getAbsolutePath(), libjvm.getAbsolutePath(),
-                                     classpath, mainClass, args, log.getAbsolutePath());
+                                     classpath, mainClass, args, log.getAbsolutePath(), ramMb);
             Thread.sleep(10000);
             return "JVM: " + status + "\n" + lwjglStatus + "\nالإصدار: " + id
                     + "\n--- سجل الجلسة السابقة ---\n" + previous
@@ -129,7 +130,9 @@ public final class JvmBridge {
             JSONObject downloads = lib.optJSONObject("downloads");
             JSONObject artifact = downloads == null ? null : downloads.optJSONObject("artifact");
             if (artifact == null) continue;
-            File f = new File(libsRoot, artifact.optString("path", ""));
+            String libPath = artifact.optString("path", "");
+            File own = new File(versionDir, "libs/" + libPath);   // per-version copy wins
+            File f = own.isFile() ? own : new File(libsRoot, libPath);
             if (f.isFile()) cp.append(File.pathSeparator).append(f.getAbsolutePath());
         }
         return cp.toString();
