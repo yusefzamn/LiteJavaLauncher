@@ -440,11 +440,12 @@ Java_org_lwjgl_opengl_LinuxKeyboard_keycodeToKeySym(JNIEnv *env, jclass cls, jlo
     return 0;
 }
 
-/* Second path LWJGL may use for keysyms. Same mapping as keycodeToKeySym. */
+/* Second keysym path. Its real argument order is unknown, so every argument is logged
+   and Esc is recognized when any argument carries keycode 9. Remove once the signature is known. */
 JNIEXPORT jlong JNICALL
-Java_org_lwjgl_opengl_LinuxKeyboard_lookupKeysym(JNIEnv *env, jclass cls, jlong display, jint keycode, jint index) {
-    (void)env; (void)cls; (void)display; (void)index;
-    fprintf(stderr, "[litejava-key] lookupKeysym keycode=%d\n", (int)keycode);
-    if (keycode == KEYCODE_ESCAPE) return XK_ESCAPE;
+Java_org_lwjgl_opengl_LinuxKeyboard_lookupKeysym(JNIEnv *env, jclass cls, jlong a, jlong b, jlong c) {
+    (void)env; (void)cls;
+    fprintf(stderr, "[litejava-key] lookupKeysym a=%lld b=%lld c=%lld\n", (long long)a, (long long)b, (long long)c);
+    if ((int)a == KEYCODE_ESCAPE || (int)b == KEYCODE_ESCAPE || (int)c == KEYCODE_ESCAPE) return XK_ESCAPE;
     return 0;
 }
