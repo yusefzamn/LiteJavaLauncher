@@ -7,6 +7,7 @@ import android.content.Intent;
 import android.content.SharedPreferences;
 import android.graphics.Canvas;
 import android.graphics.Paint;
+import android.graphics.Rect;
 import android.graphics.drawable.GradientDrawable;
 import android.graphics.drawable.StateListDrawable;
 import android.net.Uri;
@@ -92,6 +93,48 @@ public class GameActivity extends Activity implements SurfaceHolder.Callback {
         return Math.round(v * density);
     }
 
+    // ---------- Central multitouch routing ----------
+
+    @Override
+    public boolean dispatchTouchEvent(MotionEvent e) {
+        boolean cameraHandled = false;
+
+        if (overlay != null && !editMode) {
+            int[] decorLocation = new int[2];
+            int[] overlayLocation = new int[2];
+
+            getWindow().getDecorView().getLocationOnScreen(decorLocation);
+            overlay.getLocationOnScreen(overlayLocation);
+
+            MotionEvent adjusted = MotionEvent.obtain(e);
+            adjusted.offsetLocation(
+                    decorLocation[0] - overlayLocation[0],
+                    decorLocation[1] - overlayLocation[1]);
+
+            try {
+                cameraHandled = onSurfaceTouch(overlay, adjusted);
+            } finally {
+                adjusted.recycle();
+            }
+        }
+
+        boolean viewHandled = super.dispatchTouchEvent(e);
+        return cameraHandled || viewHandled;
+    }
+
+    private boolean isControlAt(float x, float y) {
+        if (overlay == null) return false;
+
+        Rect rect = new Rect();
+        for (int i = 0; i < overlay.getChildCount(); i++) {
+            View child = overlay.getChildAt(i);
+            if (child.getVisibility() != View.VISIBLE) continue;
+            child.getHitRect(rect);
+            if (rect.contains((int) x, (int) y)) return true;
+        }
+        return false;
+    }
+
     // ---------- Lifecycle ----------
 
     @Override
@@ -114,16 +157,13 @@ public class GameActivity extends Activity implements SurfaceHolder.Callback {
         SurfaceView surface = new SurfaceView(this);
         surface.getHolder().setFixedSize(GAME_WIDTH, GAME_HEIGHT);
         surface.getHolder().addCallback(this);
-        surface.setOnTouchListener((v, e) -> onSurfaceTouch(v, e));
+        // Camera input is handled centrally by Activity.dispatchTouchEvent().
         root.addView(surface, new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
 
         overlay = new FrameLayout(this);
         overlay.setMotionEventSplittingEnabled(true);
-        overlay.setOnTouchListener((v, e) -> {
-            if (editMode) return true;
-            return onSurfaceTouch(v, e);
-        });
+        // Child controls keep their own touch listeners.
         overlay.addOnLayoutChangeListener((v, l, t, r, b, ol, ot, orr, ob) -> layoutControls());
         root.addView(overlay, new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
@@ -191,9 +231,11 @@ public class GameActivity extends Activity implements SurfaceHolder.Callback {
                 Math.round(y * GAME_HEIGHT / Math.max(1, v.getHeight()))));
     }
 
-    private boolean isCameraSide(View v, float x) {
-        // In-world camera control is reserved for the right half. The left half belongs
-        // to movement/joystick; menus remain touchable across the whole screen.
+    private boolean isCameraSide(View v, float x, float y) {
+        // Never capture touches intended for on-screen controls.
+        if (isControlAt(x, y)) return false;
+
+        // In-world camera control is reserved for the right half.
         return !JvmBridge.isGrabbed() || x >= v.getWidth() * 0.50f;
     }
 
@@ -239,7 +281,7 @@ public class GameActivity extends Activity implements SurfaceHolder.Callback {
         final int actionIndex = e.getActionIndex();
 
         if (action == MotionEvent.ACTION_DOWN) {
-            if (isCameraSide(v, e.getX(actionIndex))) {
+            if (isCameraSide(v, e.getX(actionIndex), e.getY(actionIndex))) {
                 beginCameraPointer(v, e, actionIndex);
             }
             return true;
@@ -249,7 +291,7 @@ public class GameActivity extends Activity implements SurfaceHolder.Callback {
             // If the first finger started on the reserved left side, allow a later
             // finger on the right side to become the camera finger.
             if (cameraPointerId == MotionEvent.INVALID_POINTER_ID
-                    && isCameraSide(v, e.getX(actionIndex))) {
+                    && isCameraSide(v, e.getX(actionIndex), e.getY(actionIndex))) {
                 beginCameraPointer(v, e, actionIndex);
             }
             return true;
