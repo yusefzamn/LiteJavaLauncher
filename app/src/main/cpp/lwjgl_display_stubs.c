@@ -207,7 +207,6 @@ STUB_LONG(LinuxKeyboard, getModifierMapping)
 STUB_VOID(LinuxKeyboard, freeModifierMapping)
 STUB_INT(LinuxKeyboard, getMaxKeyPerMod)
 STUB_INT(LinuxKeyboard, lookupModifierMap)
-STUB_LONG(LinuxKeyboard, keycodeToKeySym)
 STUB_LONG(LinuxKeyboard, openIM)
 STUB_LONG(LinuxKeyboard, createIC)
 STUB_VOID(LinuxKeyboard, setupIMEventMask)
@@ -416,4 +415,17 @@ JNIEXPORT jint JNICALL
 Java_org_lwjgl_opengl_LinuxEvent_nGetKeyState(JNIEnv *env, jclass cls, jobject buf) {
     (void)cls;
     return event_int(env, buf, EV_STATE);
+}
+
+/* LWJGL maps keys through X keysyms: keycode -> keysym -> LWJGL key code.
+   Esc is X11 keycode 9 and keysym XK_Escape (0xff1b). Other keys are not
+   produced by this bridge yet, so they map to NoSymbol (0). */
+#define XK_ESCAPE 0xff1b
+#define KEYCODE_ESCAPE 9
+
+JNIEXPORT jlong JNICALL
+Java_org_lwjgl_opengl_LinuxKeyboard_keycodeToKeySym(JNIEnv *env, jclass cls, jlong display, jint keycode, jint index) {
+    (void)env; (void)cls; (void)display; (void)index;
+    if (keycode == KEYCODE_ESCAPE) return XK_ESCAPE;
+    return 0;
 }
