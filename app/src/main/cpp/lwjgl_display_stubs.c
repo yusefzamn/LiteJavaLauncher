@@ -446,34 +446,95 @@ Java_org_lwjgl_opengl_LinuxEvent_nGetKeyAddress(JNIEnv *env, jclass cls, jobject
     return (jlong)(uintptr_t)p;
 }
 
-/* X11 keysym for each X11 keycode we inject. 0 = unknown key. */
+/* Generated from KeyTable: X11 keycode -> X keysym (used by lookupKeysym). */
+static const struct { int kc; long ks; } KEY_SYMS[] = {
+    {9, 0xff1b},  /* Esc */
+    {67, 0xffbe},  /* F1 */
+    {68, 0xffbf},  /* F2 */
+    {69, 0xffc0},  /* F3 */
+    {70, 0xffc1},  /* F4 */
+    {71, 0xffc2},  /* F5 */
+    {72, 0xffc3},  /* F6 */
+    {73, 0xffc4},  /* F7 */
+    {74, 0xffc5},  /* F8 */
+    {75, 0xffc6},  /* F9 */
+    {76, 0xffc7},  /* F10 */
+    {95, 0xffc8},  /* F11 */
+    {96, 0xffc9},  /* F12 */
+    {23, 0xff09},  /* Tab */
+    {36, 0xff0d},  /* Enter */
+    {22, 0xff08},  /* Backspace */
+    {118, 0xff63},  /* Insert */
+    {119, 0xffff},  /* Delete */
+    {114, 0xff53},  /* Right */
+    {113, 0xff51},  /* Left */
+    {116, 0xff54},  /* Down */
+    {111, 0xff52},  /* Up */
+    {112, 0xff55},  /* PageUp */
+    {117, 0xff56},  /* PageDown */
+    {110, 0xff50},  /* Home */
+    {115, 0xff57},  /* End */
+    {66, 0xffe5},  /* CapsLock */
+    {65, 0x20},  /* Space */
+    {50, 0xffe1},  /* Shift */
+    {37, 0xffe3},  /* Ctrl */
+    {64, 0xffe9},  /* Alt */
+    {62, 0xffe2},  /* Shift (يمين) */
+    {105, 0xffe4},  /* Ctrl (يمين) */
+    {108, 0xffea},  /* Alt (يمين) */
+    {10, 0x31},  /* 1 */
+    {11, 0x32},  /* 2 */
+    {12, 0x33},  /* 3 */
+    {13, 0x34},  /* 4 */
+    {14, 0x35},  /* 5 */
+    {15, 0x36},  /* 6 */
+    {16, 0x37},  /* 7 */
+    {17, 0x38},  /* 8 */
+    {18, 0x39},  /* 9 */
+    {19, 0x30},  /* 0 */
+    {24, 0x71},  /* Q */
+    {25, 0x77},  /* W */
+    {26, 0x65},  /* E */
+    {27, 0x72},  /* R */
+    {28, 0x74},  /* T */
+    {29, 0x79},  /* Y */
+    {30, 0x75},  /* U */
+    {31, 0x69},  /* I */
+    {32, 0x6f},  /* O */
+    {33, 0x70},  /* P */
+    {38, 0x61},  /* A */
+    {39, 0x73},  /* S */
+    {40, 0x64},  /* D */
+    {41, 0x66},  /* F */
+    {42, 0x67},  /* G */
+    {43, 0x68},  /* H */
+    {44, 0x6a},  /* J */
+    {45, 0x6b},  /* K */
+    {46, 0x6c},  /* L */
+    {52, 0x7a},  /* Z */
+    {53, 0x78},  /* X */
+    {54, 0x63},  /* C */
+    {55, 0x76},  /* V */
+    {56, 0x62},  /* B */
+    {57, 0x6e},  /* N */
+    {58, 0x6d},  /* M */
+    {20, 0x2d},  /* - */
+    {21, 0x3d},  /* = */
+    {34, 0x5b},  /* [ */
+    {35, 0x5d},  /* ] */
+    {47, 0x3b},  /* ; */
+    {48, 0x27},  /* ' */
+    {59, 0x2c},  /* , */
+    {60, 0x2e},  /* . */
+    {61, 0x2f},  /* / */
+    {51, 0x5c},  /* \ */
+    {49, 0x60},  /* ` */
+};
+
 static jlong keysym_for_keycode(int kc) {
-    switch (kc) {
-        case 9:  return 0xff1b;  /* Escape */
-        case 24: return 0x71;    /* q */
-        case 25: return 0x77;    /* w */
-        case 26: return 0x65;    /* e */
-        case 38: return 0x61;    /* a */
-        case 39: return 0x73;    /* s */
-        case 40: return 0x64;    /* d */
-        case 50: return 0xffe1;  /* Shift_L */
-        case 65: return 0x20;    /* space */
-        case 23: return 0xff09;  /* Tab */
-        case 27: return 0x72;    /* r */
-        case 28: return 0x74;    /* t */
-        case 37: return 0xffe3;  /* Control_L */
-        case 41: return 0x66;    /* f */
-        case 42: return 0x67;    /* g */
-        case 54: return 0x63;    /* c */
-        case 67: return 0xffbe;  /* F1 */
-        case 68: return 0xffbf;  /* F2 */
-        case 69: return 0xffc0;  /* F3 */
-        case 70: return 0xffc1;  /* F4 */
-        case 72: return 0xffc3;  /* F6 */
-        case 71: return 0xffc2;  /* F5 */
-        default: break;
+    for (size_t i = 0; i < sizeof KEY_SYMS / sizeof KEY_SYMS[0]; i++) {
+        if (KEY_SYMS[i].kc == kc) return (jlong)KEY_SYMS[i].ks;
     }
-    if (kc >= 10 && kc <= 18) return 0x31 + (kc - 10);  /* 1..9 hotbar keys */
     return 0;
 }
 

@@ -3,98 +3,60 @@ package com.litejava.launcher;
 import android.app.Activity;
 import android.app.AlertDialog;
 import android.content.Context;
+import android.content.Intent;
 import android.content.SharedPreferences;
 import android.graphics.Canvas;
 import android.graphics.Paint;
 import android.graphics.drawable.GradientDrawable;
 import android.graphics.drawable.StateListDrawable;
+import android.net.Uri;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
 import android.util.TypedValue;
 import android.view.Gravity;
 import android.view.MotionEvent;
-import android.view.Surface;
 import android.view.SurfaceHolder;
 import android.view.SurfaceView;
 import android.view.View;
 import android.view.ViewGroup;
 import android.widget.ArrayAdapter;
 import android.widget.Button;
+import android.widget.CheckBox;
 import android.widget.EditText;
 import android.widget.FrameLayout;
 import android.widget.LinearLayout;
 import android.widget.SeekBar;
 import android.widget.Spinner;
 import android.widget.TextView;
+import android.widget.Toast;
 import com.litejava.launcher.jvm.JvmBridge;
+import java.io.BufferedReader;
+import java.io.InputStreamReader;
+import java.io.OutputStream;
+import java.io.OutputStreamWriter;
 import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
-import org.json.JSONArray;
-import org.json.JSONObject;
+import java.util.Set;
 
-/** Full-screen game: SurfaceView + customizable on-screen controls + touch placing/breaking. */
+/** Full-screen game: SurfaceView, customizable controls (keys, toggle keys, joystick), and settings. */
 public class GameActivity extends Activity implements SurfaceHolder.Callback {
     private static final int GAME_WIDTH = 854;
     private static final int GAME_HEIGHT = 480;
     private static final int LONG_PRESS_MS = 350;
     private static final String PREFS = "launcher_prefs";
-    private static final String PREF_CONTROLS = "controls_v1";
-    private static final String PREF_ACTIONS = "actions_enabled";
-    /** Special control: toggles place/break on screen taps. */
-    private static final int TYPE_KEY = 0;
-    private static final int TYPE_ACTIONS = 1;
+    private static final String PREF_LAYOUT = "layout_v2";
+    private static final int REQ_EXPORT = 301;
+    private static final int REQ_IMPORT = 302;
 
-    /** Keys the user can pick: label and X11 keycode (evdev + 8). */
-    private static final String[] KEY_NAMES = {
-        "Esc", "E (حقيبة)", "Q", "F", "R", "T", "G", "C", "Ctrl", "Shift", "Space", "Tab",
-        "F1", "F2", "F3", "F4", "F5", "F6", "W", "A", "S", "D",
-        "1", "2", "3", "4", "5", "6", "7", "8", "9"
-    };
-    private static final int[] KEY_CODES = {
-        9, 26, 24, 41, 27, 28, 42, 54, 37, 50, 65, 23,
-        67, 68, 69, 70, 71, 72, 25, 38, 39, 40,
-        10, 11, 12, 13, 14, 15, 16, 17, 18
-    };
-
-    /** One customizable button. Position is stored as fractions of the free area (0..1). */
-    static final class Control {
-        String id;
-        String label;
-        int type;
-        int keycode;
-        float xFrac;
-        float yFrac;
-        int sizeDp;
-
-        Control(String id, String label, int type, int keycode, float xFrac, float yFrac, int sizeDp) {
-            this.id = id;
-            this.label = label;
-            this.type = type;
-            this.keycode = keycode;
-            this.xFrac = xFrac;
-            this.yFrac = yFrac;
-            this.sizeDp = sizeDp;
-        }
-
-        JSONObject toJson() throws Exception {
-            JSONObject o = new JSONObject();
-            o.put("id", id).put("label", label).put("type", type).put("keycode", keycode)
-                    .put("x", xFrac).put("y", yFrac).put("size", sizeDp);
-            return o;
-        }
-
-        static Control fromJson(JSONObject o) {
-            return new Control(o.optString("id"), o.optString("label"), o.optInt("type", TYPE_KEY),
-                    o.optInt("keycode", 9), (float) o.optDouble("x", 0.5), (float) o.optDouble("y", 0.5),
-                    o.optInt("size", 56));
-        }
-    }
+    private static final int KEY_W = 25, KEY_A = 38, KEY_S = 39, KEY_D = 40;
 
     private final List<Control> controls = new ArrayList<>();
-    private final Map<String, Button> buttons = new HashMap<>();
+    private final Map<String, View> views = new HashMap<>();
+    private final Set<String> latched = new HashSet<>();   // toggle keys currently held
     private final Handler handler = new Handler(Looper.getMainLooper());
     private SharedPreferences prefs;
     private FrameLayout overlay;
@@ -105,8 +67,9 @@ public class GameActivity extends Activity implements SurfaceHolder.Callback {
     private int javaVersion = 17;
     private int ramMb = 256;
     private float density;
+    private float screenWdp;
+    private float screenHdp;
 
-    // Surface touch state (game pixels for pushTouch, screen pixels for slop).
     private boolean longFired;
     private boolean moved;
     private float downX;
@@ -117,8 +80,8 @@ public class GameActivity extends Activity implements SurfaceHolder.Callback {
         JvmBridge.pushMouseButton(1, true);   // hold left button: break
     };
 
-    static void setKey(int keycode, boolean down) {
-        JvmBridge.pushKeyCode(keycode, down);
+    private static void setKey(int x11, boolean down) {
+        JvmBridge.pushKeyCode(x11, down);
     }
 
     private int dp(float v) {
@@ -134,12 +97,13 @@ public class GameActivity extends Activity implements SurfaceHolder.Callback {
                 View.SYSTEM_UI_FLAG_FULLSCREEN | View.SYSTEM_UI_FLAG_HIDE_NAVIGATION
                 | View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY);
         density = getResources().getDisplayMetrics().density;
+        screenWdp = getResources().getDisplayMetrics().widthPixels / density;
+        screenHdp = getResources().getDisplayMetrics().heightPixels / density;
         versionId = getIntent().getStringExtra("version_id");
         javaVersion = getIntent().getIntExtra("java_version", 17);
         ramMb = getIntent().getIntExtra("ram_mb", 256);
         prefs = getSharedPreferences(PREFS, MODE_PRIVATE);
-        actionsEnabled = prefs.getBoolean(PREF_ACTIONS, true);
-        loadControls();
+        loadLayout();
 
         FrameLayout root = new FrameLayout(this);
         SurfaceView surface = new SurfaceView(this);
@@ -150,21 +114,18 @@ public class GameActivity extends Activity implements SurfaceHolder.Callback {
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
 
         overlay = new FrameLayout(this);
-        // Empty areas pass touches to the game; buttons consume their own touches.
-        overlay.setOnTouchListener((v, e) -> editMode);
+        overlay.setOnTouchListener((v, e) -> editMode);   // empty areas reach the game
         overlay.addOnLayoutChangeListener((v, l, t, r, b, ol, ot, orr, ob) -> layoutControls());
         root.addView(overlay, new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
 
-        // Movement stick, bottom-left (fixed).
-        Joystick stick = new Joystick(this);
-        FrameLayout.LayoutParams stickLp = new FrameLayout.LayoutParams(dp(132), dp(132),
-                Gravity.BOTTOM | Gravity.START);
-        stickLp.setMargins(dp(20), 0, 0, dp(16));
-        root.addView(stick, stickLp);
-
-        // Settings button, top-left (fixed).
-        Button settings = makeSmallButton("⚙");
+        Button settings = new Button(this);
+        settings.setText("⚙");
+        settings.setAllCaps(false);
+        settings.setTextColor(0xFFF2F5F8);
+        settings.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14);
+        settings.setPadding(0, 0, 0, 0);
+        settings.setBackground(surface(false, 10));
         settings.setOnClickListener(v -> openSettings());
         FrameLayout.LayoutParams setLp = new FrameLayout.LayoutParams(dp(44), dp(40),
                 Gravity.TOP | Gravity.START);
@@ -172,7 +133,7 @@ public class GameActivity extends Activity implements SurfaceHolder.Callback {
         overlay.addView(settings, setLp);
 
         setContentView(root);
-        rebuildButtons();
+        rebuildControls();
     }
 
     @Override
@@ -197,7 +158,6 @@ public class GameActivity extends Activity implements SurfaceHolder.Callback {
         JvmBridge.clearSurface();
     }
 
-    /** Back button behaves like Esc in the game. */
     @Override
     public void onBackPressed() {
         JvmBridge.pushKey(true);
@@ -259,63 +219,54 @@ public class GameActivity extends Activity implements SurfaceHolder.Callback {
             JvmBridge.pushMouseButton(1, false);
             longFired = false;
         }
-    }
-
-    // ---------- Controls ----------
-
-    private void loadControls() {
-        controls.clear();
-        String raw = prefs.getString(PREF_CONTROLS, null);
-        try {
-            if (raw != null) {
-                JSONArray arr = new JSONArray(raw);
-                for (int i = 0; i < arr.length(); i++) controls.add(Control.fromJson(arr.getJSONObject(i)));
-                return;
-            }
-        } catch (Exception ignored) {
-            controls.clear();
+        for (Control c : controls) {
+            if (latched.remove(c.id) && c.type == Control.TYPE_KEY) setKey(c.x11, false);
         }
-        controls.addAll(defaultControls());
+        latched.clear();
     }
 
-    private static List<Control> defaultControls() {
-        List<Control> d = new ArrayList<>();
-        d.add(new Control("esc", "Esc", TYPE_KEY, 9, 0.02f, 0.02f, 46));
-        d.add(new Control("f3", "F3", TYPE_KEY, 69, 0.20f, 0.02f, 46));
-        d.add(new Control("f5", "F5", TYPE_KEY, 71, 0.38f, 0.02f, 46));
-        d.add(new Control("inv", "Inv", TYPE_KEY, 26, 0.56f, 0.02f, 46));
-        d.add(new Control("sneak", "Sneak", TYPE_KEY, 50, 0.90f, 0.70f, 60));
-        d.add(new Control("jump", "Jump", TYPE_KEY, 65, 0.92f, 0.90f, 66));
-        d.add(new Control("actions", "بناء/كسر", TYPE_ACTIONS, 0, 0.74f, 0.90f, 60));
-        return d;
+    // ---------- Layout persistence ----------
+
+    private void loadLayout() {
+        controls.clear();
+        String raw = prefs.getString(PREF_LAYOUT, null);
+        if (raw != null) {
+            try {
+                ControlsIo.Result r = ControlsIo.fromJson(raw, screenWdp, screenHdp);
+                controls.addAll(r.controls);
+                actionsEnabled = r.actionsEnabled;
+                return;
+            } catch (Exception ignored) {
+                controls.clear();
+            }
+        }
+        applyDefaults();
     }
 
-    private void saveControls() {
-        JSONArray arr = new JSONArray();
-        try {
-            for (Control c : controls) arr.put(c.toJson());
-        } catch (Exception ignored) { }
-        prefs.edit().putString(PREF_CONTROLS, arr.toString()).apply();
+    private void applyDefaults() {
+        controls.clear();
+        controls.add(new Control("esc", "Esc", Control.TYPE_KEY, 9, false, 0.02f, 0.02f, 46));
+        controls.add(new Control("f3", "F3", Control.TYPE_KEY, 69, false, 0.20f, 0.02f, 46));
+        controls.add(new Control("f5", "F5", Control.TYPE_KEY, 71, false, 0.38f, 0.02f, 46));
+        controls.add(new Control("inv", "Inv", Control.TYPE_KEY, 26, false, 0.56f, 0.02f, 46));
+        controls.add(new Control("sneak", "Sneak", Control.TYPE_KEY, 50, false, 0.90f, 0.70f, 60));
+        controls.add(new Control("jump", "Jump", Control.TYPE_KEY, 65, false, 0.92f, 0.90f, 66));
+        controls.add(new Control("stick", "عصا التحكم", Control.TYPE_JOYSTICK, 0, false, 0.02f, 0.62f, 132));
+        actionsEnabled = true;
     }
 
-    private Button makeSmallButton(String text) {
-        Button b = new Button(this);
-        b.setText(text);
-        b.setAllCaps(false);
-        b.setTextColor(0xFFF2F5F8);
-        b.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
-        b.setPadding(0, 0, 0, 0);
-        b.setBackground(surface(false));
-        return b;
+    private void saveLayout() {
+        prefs.edit().putString(PREF_LAYOUT, ControlsIo.toJson(controls, actionsEnabled)).apply();
     }
 
-    /** Rounded or circular surface with pressed state. */
-    private StateListDrawable surface(boolean oval) {
+    // ---------- Building the controls ----------
+
+    private StateListDrawable surface(boolean oval, float radiusDp) {
         GradientDrawable normal = new GradientDrawable();
         GradientDrawable pressed = new GradientDrawable();
         for (GradientDrawable g : new GradientDrawable[] {normal, pressed}) {
             g.setShape(oval ? GradientDrawable.OVAL : GradientDrawable.RECTANGLE);
-            if (!oval) g.setCornerRadius(dp(10));
+            if (!oval) g.setCornerRadius(dp(radiusDp));
             g.setStroke(dp(1), 0x33FFFFFF);
         }
         normal.setColor(0x99101418);
@@ -327,28 +278,32 @@ public class GameActivity extends Activity implements SurfaceHolder.Callback {
         return states;
     }
 
-    private String labelFor(Control c) {
-        if (c.type == TYPE_ACTIONS) return actionsEnabled ? "بناء/كسر ✓" : "بناء/كسر ✗";
-        return c.label;
-    }
-
-    private void rebuildButtons() {
-        for (Button b : buttons.values()) overlay.removeView(b);
-        buttons.clear();
+    private void rebuildControls() {
+        for (View v : views.values()) overlay.removeView(v);
+        views.clear();
         for (Control c : controls) {
-            Button b = new Button(this);
-            b.setTag(c.id);
-            b.setAllCaps(false);
-            b.setTextColor(0xFFF2F5F8);
-            b.setTextSize(TypedValue.COMPLEX_UNIT_SP, c.type == TYPE_ACTIONS ? 11 : 13);
-            b.setPadding(0, 0, 0, 0);
-            b.setBackground(surface(c.sizeDp >= 60));
-            b.setText(labelFor(c));
-            b.setOnTouchListener((v, e) -> onControlTouch(c, v, e));
-            overlay.addView(b, new FrameLayout.LayoutParams(dp(c.sizeDp), dp(c.sizeDp)));
-            buttons.put(c.id, b);
+            View v;
+            if (c.type == Control.TYPE_JOYSTICK) {
+                v = new Joystick(this);
+            } else {
+                Button b = new Button(this);
+                b.setAllCaps(false);
+                b.setTextColor(0xFFF2F5F8);
+                b.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
+                b.setPadding(0, 0, 0, 0);
+                b.setBackground(surface(c.sizeDp >= 60, 10));
+                b.setText(labelFor(c));
+                v = b;
+            }
+            v.setOnTouchListener((vv, e) -> onControlTouch(c, vv, e));
+            overlay.addView(v, new FrameLayout.LayoutParams(dp(c.sizeDp), dp(c.sizeDp)));
+            views.put(c.id, v);
         }
         layoutControls();
+    }
+
+    private String labelFor(Control c) {
+        return latched.contains(c.id) ? c.name + " ●" : c.name;
     }
 
     private void layoutControls() {
@@ -356,71 +311,41 @@ public class GameActivity extends Activity implements SurfaceHolder.Callback {
         int h = overlay.getHeight();
         if (w <= 0 || h <= 0) return;
         for (Control c : controls) {
-            Button b = buttons.get(c.id);
-            if (b == null) continue;
+            View v = views.get(c.id);
+            if (v == null) continue;
             int size = dp(c.sizeDp);
-            b.setX(c.xFrac * Math.max(0, w - size));
-            b.setY(c.yFrac * Math.max(0, h - size));
+            v.setX(c.xFrac * Math.max(0, w - size));
+            v.setY(c.yFrac * Math.max(0, h - size));
         }
     }
 
-    private float dragStartRawX, dragStartRawY, dragStartX, dragStartY;
+    private float dragRawX;
+    private float dragRawY;
+    private float dragX;
+    private float dragY;
     private boolean dragged;
 
     private boolean onControlTouch(Control c, View v, MotionEvent e) {
-        if (editMode) {
-            switch (e.getActionMasked()) {
-                case MotionEvent.ACTION_DOWN:
-                    dragStartRawX = e.getRawX();
-                    dragStartRawY = e.getRawY();
-                    dragStartX = v.getX();
-                    dragStartY = v.getY();
-                    dragged = false;
-                    return true;
-                case MotionEvent.ACTION_MOVE: {
-                    float nx = dragStartX + (e.getRawX() - dragStartRawX);
-                    float ny = dragStartY + (e.getRawY() - dragStartRawY);
-                    int size = v.getWidth();
-                    nx = Math.max(0, Math.min(nx, overlay.getWidth() - size));
-                    ny = Math.max(0, Math.min(ny, overlay.getHeight() - size));
-                    v.setX(nx);
-                    v.setY(ny);
-                    if (Math.abs(e.getRawX() - dragStartRawX) > dp(6)
-                            || Math.abs(e.getRawY() - dragStartRawY) > dp(6)) dragged = true;
-                    return true;
-                }
-                case MotionEvent.ACTION_UP:
-                    if (dragged) {
-                        int free = Math.max(1, overlay.getWidth() - v.getWidth());
-                        int freeY = Math.max(1, overlay.getHeight() - v.getHeight());
-                        c.xFrac = v.getX() / free;
-                        c.yFrac = v.getY() / freeY;
-                        saveControls();
-                    } else {
-                        openEditor(c);
-                    }
-                    return true;
-                default:
-                    return true;
-            }
-        }
+        if (editMode) return onEditTouch(c, v, e);
+        if (c.type == Control.TYPE_JOYSTICK) return ((Joystick) v).onStickTouch(e);
         switch (e.getActionMasked()) {
             case MotionEvent.ACTION_DOWN:
-                if (c.type == TYPE_ACTIONS) {
-                    actionsEnabled = !actionsEnabled;
-                    prefs.edit().putBoolean(PREF_ACTIONS, actionsEnabled).apply();
-                    for (Control other : controls) {
-                        Button b = buttons.get(other.id);
-                        if (b != null) b.setText(labelFor(other));
+                if (c.toggle) {
+                    if (latched.remove(c.id)) {
+                        setKey(c.x11, false);
+                    } else {
+                        latched.add(c.id);
+                        setKey(c.x11, true);
                     }
+                    ((Button) v).setText(labelFor(c));
                 } else {
-                    setKey(c.keycode, true);
+                    setKey(c.x11, true);
                 }
                 v.setPressed(true);
                 return true;
             case MotionEvent.ACTION_UP:
             case MotionEvent.ACTION_CANCEL:
-                if (c.type != TYPE_ACTIONS) setKey(c.keycode, false);
+                if (!c.toggle) setKey(c.x11, false);
                 v.setPressed(false);
                 return true;
             default:
@@ -428,38 +353,149 @@ public class GameActivity extends Activity implements SurfaceHolder.Callback {
         }
     }
 
-    // ---------- Settings and editor dialogs ----------
+    private boolean onEditTouch(Control c, View v, MotionEvent e) {
+        switch (e.getActionMasked()) {
+            case MotionEvent.ACTION_DOWN:
+                dragRawX = e.getRawX();
+                dragRawY = e.getRawY();
+                dragX = v.getX();
+                dragY = v.getY();
+                dragged = false;
+                return true;
+            case MotionEvent.ACTION_MOVE: {
+                float nx = dragX + (e.getRawX() - dragRawX);
+                float ny = dragY + (e.getRawY() - dragRawY);
+                nx = Math.max(0, Math.min(nx, overlay.getWidth() - v.getWidth()));
+                ny = Math.max(0, Math.min(ny, overlay.getHeight() - v.getHeight()));
+                v.setX(nx);
+                v.setY(ny);
+                if (Math.abs(e.getRawX() - dragRawX) > dp(6) || Math.abs(e.getRawY() - dragRawY) > dp(6)) {
+                    dragged = true;
+                }
+                return true;
+            }
+            case MotionEvent.ACTION_UP:
+                if (dragged) {
+                    int free = Math.max(1, overlay.getWidth() - v.getWidth());
+                    int freeY = Math.max(1, overlay.getHeight() - v.getHeight());
+                    c.xFrac = v.getX() / free;
+                    c.yFrac = v.getY() / freeY;
+                    saveLayout();
+                } else {
+                    openEditor(c, false);
+                }
+                return true;
+            default:
+                return true;
+        }
+    }
+
+    // ---------- Settings ----------
 
     private void openSettings() {
+        boolean stickExists = false;
+        for (Control c : controls) if (c.type == Control.TYPE_JOYSTICK) stickExists = true;
+        final boolean hasStick = stickExists;
         String[] items = {
-            editMode ? "إنهاء تعديل الأزرار" : "تعديل مكان الأزرار",
-            "إضافة زر جديد",
-            "إعادة الأزرار للوضع الافتراضي",
+            "البناء والتكسير بالشاشة: " + (actionsEnabled ? "تشغيل ✓" : "إيقاف ✗"),
+            editMode ? "إنهاء تعديل مكان الأزرار" : "تعديل مكان الأزرار وحجمها",
+            "إضافة زر مفتاح",
+            hasStick ? "عصا التحكم موجودة" : "إضافة عصا التحكم",
+            "حفظ الإعدادات في ملف",
+            "استيراد إعدادات من ملف",
+            "إعادة الضبط الافتراضي",
             "إغلاق"
         };
-        new AlertDialog.Builder(this).setTitle("إعدادات الأزرار")
+        new AlertDialog.Builder(this).setTitle("الإعدادات")
                 .setItems(items, (d, which) -> {
-                    if (which == 0) {
-                        editMode = !editMode;
-                        if (!editMode) saveControls();
-                    } else if (which == 1) {
-                        Control c = new Control("c" + System.currentTimeMillis(), "زر", TYPE_KEY,
-                                9, 0.5f, 0.5f, 56);
-                        openEditor(c, true);
-                    } else if (which == 2) {
-                        controls.clear();
-                        controls.addAll(defaultControls());
-                        saveControls();
-                        rebuildButtons();
+                    switch (which) {
+                        case 0:
+                            actionsEnabled = !actionsEnabled;
+                            saveLayout();
+                            break;
+                        case 1:
+                            editMode = !editMode;
+                            if (!editMode) saveLayout();
+                            break;
+                        case 2:
+                            openEditor(new Control("k" + System.currentTimeMillis(), "زر", Control.TYPE_KEY,
+                                    9, false, 0.5f, 0.5f, 56), true);
+                            break;
+                        case 3:
+                            if (!hasStick) {
+                                controls.add(new Control("stick" + System.currentTimeMillis(), "عصا التحكم",
+                                        Control.TYPE_JOYSTICK, 0, false, 0.5f, 0.5f, 132));
+                                saveLayout();
+                                rebuildControls();
+                            }
+                            break;
+                        case 4:
+                            startFileIo(REQ_EXPORT);
+                            break;
+                        case 5:
+                            startFileIo(REQ_IMPORT);
+                            break;
+                        case 6:
+                            applyDefaults();
+                            saveLayout();
+                            rebuildControls();
+                            break;
+                        default:
+                            break;
                     }
+                    if (which != 4 && which != 5) rebuildControls();
                 }).show();
     }
 
-    /** Edit one button: name, key, size, delete. */
-    private void openEditor(Control c) {
-        openEditor(c, false);
+    private void startFileIo(int requestCode) {
+        Intent intent;
+        if (requestCode == REQ_EXPORT) {
+            intent = new Intent(Intent.ACTION_CREATE_DOCUMENT);
+            intent.addCategory(Intent.CATEGORY_OPENABLE);
+            intent.setType("application/json");
+            intent.putExtra(Intent.EXTRA_TITLE, "MY_CONTROLS.json");
+        } else {
+            intent = new Intent(Intent.ACTION_OPEN_DOCUMENT);
+            intent.addCategory(Intent.CATEGORY_OPENABLE);
+            intent.setType("*/*");
+        }
+        startActivityForResult(intent, requestCode);
     }
 
+    @Override
+    protected void onActivityResult(int requestCode, int resultCode, Intent data) {
+        super.onActivityResult(requestCode, resultCode, data);
+        if (resultCode != RESULT_OK || data == null || data.getData() == null) return;
+        Uri uri = data.getData();
+        try {
+            if (requestCode == REQ_EXPORT) {
+                try (OutputStream out = getContentResolver().openOutputStream(uri)) {
+                    if (out == null) throw new IllegalStateException("تعذر فتح الملف للكتابة");
+                    out.write(ControlsIo.toJson(controls, actionsEnabled).getBytes("UTF-8"));
+                }
+                Toast.makeText(this, "تم حفظ الإعدادات", Toast.LENGTH_LONG).show();
+            } else if (requestCode == REQ_IMPORT) {
+                StringBuilder text = new StringBuilder();
+                try (BufferedReader in = new BufferedReader(
+                        new InputStreamReader(getContentResolver().openInputStream(uri), "UTF-8"))) {
+                    String line;
+                    while ((line = in.readLine()) != null) text.append(line).append('\n');
+                }
+                ControlsIo.Result r = ControlsIo.fromJson(text.toString(), screenWdp, screenHdp);
+                controls.clear();
+                controls.addAll(r.controls);
+                actionsEnabled = r.actionsEnabled;
+                saveLayout();
+                rebuildControls();
+                Toast.makeText(this, "تم استيراد " + r.controls.size() + " عنصر، وتخطي "
+                        + r.skipped + " غير مدعوم", Toast.LENGTH_LONG).show();
+            }
+        } catch (Exception e) {
+            Toast.makeText(this, "فشل: " + e.getMessage(), Toast.LENGTH_LONG).show();
+        }
+    }
+
+    /** Edit one key or joystick: name, key, toggle, size, delete. */
     private void openEditor(final Control c, final boolean isNew) {
         LinearLayout box = new LinearLayout(this);
         box.setOrientation(LinearLayout.VERTICAL);
@@ -467,22 +503,26 @@ public class GameActivity extends Activity implements SurfaceHolder.Callback {
 
         final EditText name = new EditText(this);
         name.setHint("اسم الزر");
-        name.setText(c.label);
-        box.addView(name);
+        name.setText(c.name);
+        if (c.type == Control.TYPE_KEY) box.addView(name);
 
         final Spinner key = new Spinner(this);
-        key.setAdapter(new ArrayAdapter<>(this, android.R.layout.simple_spinner_dropdown_item, KEY_NAMES));
-        for (int i = 0; i < KEY_CODES.length; i++) {
-            if (KEY_CODES[i] == c.keycode) key.setSelection(i);
-        }
-        box.addView(key);
+        key.setAdapter(new ArrayAdapter<>(this, android.R.layout.simple_spinner_dropdown_item, KeyTable.NAMES));
+        int idx = KeyTable.indexOfX11(c.x11);
+        if (idx >= 0) key.setSelection(idx);
+        if (c.type == Control.TYPE_KEY) box.addView(key);
+
+        final CheckBox toggle = new CheckBox(this);
+        toggle.setText("شافعي: يبقى مضغوطاً حتى تضغطه مرة أخرى");
+        toggle.setChecked(c.toggle);
+        if (c.type == Control.TYPE_KEY) box.addView(toggle);
 
         final TextView sizeLabel = new TextView(this);
         sizeLabel.setText("الحجم: " + c.sizeDp + " dp");
         box.addView(sizeLabel);
         final SeekBar size = new SeekBar(this);
-        size.setMax(60);                          // 40..100 dp
-        size.setProgress(Math.max(0, Math.min(60, c.sizeDp - 40)));
+        size.setMax(80);                          // 40..120 dp
+        size.setProgress(Math.max(0, Math.min(80, c.sizeDp - 40)));
         size.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
             @Override public void onProgressChanged(SeekBar s, int p, boolean fromUser) {
                 sizeLabel.setText("الحجم: " + (40 + p) + " dp");
@@ -493,33 +533,34 @@ public class GameActivity extends Activity implements SurfaceHolder.Callback {
         box.addView(size);
 
         AlertDialog.Builder b = new AlertDialog.Builder(this)
-                .setTitle(isNew ? "زر جديد" : "تعديل الزر")
+                .setTitle(isNew ? "زر جديد" : "تعديل " + c.name)
                 .setView(box)
                 .setPositiveButton("حفظ", (d, w) -> {
-                    String text = name.getText().toString().trim();
-                    c.label = text.isEmpty() ? c.label : text;
-                    c.keycode = KEY_CODES[key.getSelectedItemPosition()];
-                    c.sizeDp = 40 + size.getProgress();
-                    if (isNew) {
-                        controls.add(c);
+                    if (c.type == Control.TYPE_KEY) {
+                        String text = name.getText().toString().trim();
+                        if (!text.isEmpty()) c.name = text;
+                        c.x11 = KeyTable.X11[key.getSelectedItemPosition()];
+                        c.toggle = toggle.isChecked();
                     }
-                    saveControls();
-                    rebuildButtons();
+                    c.sizeDp = 40 + size.getProgress();
+                    if (isNew) controls.add(c);
+                    saveLayout();
+                    rebuildControls();
                 })
                 .setNegativeButton("إلغاء", null);
         if (!isNew) {
             b.setNeutralButton("حذف", (d, w) -> {
                 controls.remove(c);
-                saveControls();
-                rebuildButtons();
+                latched.remove(c.id);
+                saveLayout();
+                rebuildControls();
             });
         }
         b.show();
     }
 
-    // ---------- Movement stick ----------
+    // ---------- Joystick: ring with a knob, pushes W/A/S/D ----------
 
-    /** Ring with a knob. Pushes W/A/S/D while pushed in that direction. */
     final class Joystick extends View {
         private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
         private float knobX;
@@ -531,31 +572,13 @@ public class GameActivity extends Activity implements SurfaceHolder.Callback {
         }
 
         private void apply(boolean w, boolean a, boolean s, boolean d) {
-            if (w != kw) { setKey(25, w); kw = w; }
-            if (a != ka) { setKey(38, a); ka = a; }
-            if (s != ks) { setKey(39, s); ks = s; }
-            if (d != kd) { setKey(40, d); kd = d; }
+            if (w != kw) { setKey(KEY_W, w); kw = w; }
+            if (a != ka) { setKey(KEY_A, a); ka = a; }
+            if (s != ks) { setKey(KEY_S, s); ks = s; }
+            if (d != kd) { setKey(KEY_D, d); kd = d; }
         }
 
-        @Override
-        protected void onDraw(Canvas canvas) {
-            float cx = getWidth() / 2f;
-            float cy = getHeight() / 2f;
-            float r = Math.min(cx, cy) - dp(2);
-            paint.setStyle(Paint.Style.FILL);
-            paint.setColor(0x99101418);
-            canvas.drawCircle(cx, cy, r, paint);
-            paint.setStyle(Paint.Style.STROKE);
-            paint.setStrokeWidth(dp(2));
-            paint.setColor(0x33FFFFFF);
-            canvas.drawCircle(cx, cy, r, paint);
-            paint.setStyle(Paint.Style.FILL);
-            paint.setColor(knobX != 0 || knobY != 0 ? 0xFF5AA9E6 : 0xFFF2F5F8);
-            canvas.drawCircle(cx + knobX, cy + knobY, r * 0.38f, paint);
-        }
-
-        @Override
-        public boolean onTouchEvent(MotionEvent e) {
+        boolean onStickTouch(MotionEvent e) {
             switch (e.getActionMasked()) {
                 case MotionEvent.ACTION_DOWN:
                 case MotionEvent.ACTION_MOVE: {
@@ -587,6 +610,23 @@ public class GameActivity extends Activity implements SurfaceHolder.Callback {
                 default:
                     return true;
             }
+        }
+
+        @Override
+        protected void onDraw(Canvas canvas) {
+            float cx = getWidth() / 2f;
+            float cy = getHeight() / 2f;
+            float r = Math.min(cx, cy) - dp(2);
+            paint.setStyle(Paint.Style.FILL);
+            paint.setColor(0x99101418);
+            canvas.drawCircle(cx, cy, r, paint);
+            paint.setStyle(Paint.Style.STROKE);
+            paint.setStrokeWidth(dp(2));
+            paint.setColor(0x33FFFFFF);
+            canvas.drawCircle(cx, cy, r, paint);
+            paint.setStyle(Paint.Style.FILL);
+            paint.setColor(knobX != 0 || knobY != 0 ? 0xFF5AA9E6 : 0xFFF2F5F8);
+            canvas.drawCircle(cx + knobX, cy + knobY, r * 0.38f, paint);
         }
     }
 }
