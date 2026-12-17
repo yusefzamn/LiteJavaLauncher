@@ -1,4 +1,5 @@
 #include <jni.h>
+#include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <time.h>
@@ -294,6 +295,8 @@ Java_org_lwjgl_opengl_LinuxEvent_nNextEvent(JNIEnv *env, jclass cls, jlong displ
     q->head = (q->head + 1) % TOUCH_QUEUE_CAP;
     q->count--;
     pthread_mutex_unlock(&q->lock);
+    if (e.type == 2 || e.type == 3)
+        fprintf(stderr, "[litejava-key] lwjgl nNextEvent type=%d keycode=%d\n", e.type, e.button);
 
     struct timespec ts;
     clock_gettime(CLOCK_MONOTONIC, &ts);
@@ -426,6 +429,7 @@ Java_org_lwjgl_opengl_LinuxEvent_nGetKeyState(JNIEnv *env, jclass cls, jobject b
 JNIEXPORT jlong JNICALL
 Java_org_lwjgl_opengl_LinuxKeyboard_keycodeToKeySym(JNIEnv *env, jclass cls, jlong display, jint keycode, jint index) {
     (void)env; (void)cls; (void)display; (void)index;
+    fprintf(stderr, "[litejava-key] keycodeToKeySym keycode=%d\n", (int)keycode);
     if (keycode == KEYCODE_ESCAPE) return XK_ESCAPE;
     return 0;
 }
