@@ -254,7 +254,7 @@ Java_com_litejava_launcher_jvm_JvmBridge_clearSurface(JNIEnv *env, jclass cls) {
 
 /* ---- Touch input: Android side writes X11-style events, LWJGL reads them ---- */
 
-touch_queue_t g_touch = { PTHREAD_MUTEX_INITIALIZER, 0, 0, {{0, 0, 0, 0, 0}} };
+touch_queue_t g_touch = { PTHREAD_MUTEX_INITIALIZER, 0, 0, {{0, 0, 0, 0, 0}}, 427, 240, 0, 0 };
 
 JNIEXPORT jint JNI_OnLoad(JavaVM *vm, void *reserved) {
     (void)vm;
@@ -265,8 +265,7 @@ JNIEXPORT jint JNI_OnLoad(JavaVM *vm, void *reserved) {
     return JNI_VERSION_1_6;
 }
 
-static void queue_xevent(int type, int x, int y, int button, int state) {
-    pthread_mutex_lock(&g_touch.lock);
+static void queue_xevent_locked(int type, int x, int y, int button, int state) {
     if (g_touch.count < TOUCH_QUEUE_CAP) {
         unsigned idx = (g_touch.head + g_touch.count) % TOUCH_QUEUE_CAP;
         touch_xevent_t *e = &g_touch.ev[idx];
@@ -277,7 +276,19 @@ static void queue_xevent(int type, int x, int y, int button, int state) {
         e->state = state;
         g_touch.count++;
     }
+}
+
+static void queue_xevent(int type, int x, int y, int button, int state) {
+    pthread_mutex_lock(&g_touch.lock);
+    queue_xevent_locked(type, x, y, button, state);
     pthread_mutex_unlock(&g_touch.lock);
+}
+
+static void clamp_virtual_cursor(void) {
+    if (g_touch.vx < 0) g_touch.vx = 0;
+    if (g_touch.vx > 853) g_touch.vx = 853;
+    if (g_touch.vy < 0) g_touch.vy = 0;
+    if (g_touch.vy > 479) g_touch.vy = 479;
 }
 
 /* kind: 0 = move, 1 = finger down, 2 = finger up (or cancel). Coordinates are in game pixels. */
@@ -285,15 +296,24 @@ JNIEXPORT void JNICALL
 Java_com_litejava_launcher_jvm_JvmBridge_pushTouch(JNIEnv *env, jclass cls, jint kind, jint x, jint y) {
     (void)env;
     (void)cls;
-    if (kind == 1) {
-        queue_xevent(6, x, y, 0, 0);       /* move to the touch point first */
-        queue_xevent(4, x, y, 1, 0);       /* then press button 1 */
-    } else if (kind == 0) {
-        queue_xevent(6, x, y, 0, 0x100);   /* drag with button 1 held */
-    } else if (kind == 2) {
-        queue_xevent(6, x, y, 0, 0x100);
-        queue_xevent(5, x, y, 1, 0x100);   /* release button 1 */
+    pthread_mutex_lock(&g_touch.lock);
+    if (kind == 1) {                       /* finger down: press at the current virtual cursor */
+        g_touch.tx = x;
+        g_touch.ty = y;
+        queue_xevent_locked(6, g_touch.vx, g_touch.vy, 0, 0);
+        queue_xevent_locked(4, g_touch.vx, g_touch.vy, 1, 0);
+    } else if (kind == 0) {                /* drag: move the virtual cursor by the finger delta */
+        g_touch.vx += x - g_touch.tx;
+        g_touch.vy += y - g_touch.ty;
+        clamp_virtual_cursor();
+        g_touch.tx = x;
+        g_touch.ty = y;
+        queue_xevent_locked(6, g_touch.vx, g_touch.vy, 0, 0x100);
+    } else if (kind == 2) {                /* finger up: release at the virtual cursor */
+        queue_xevent_locked(6, g_touch.vx, g_touch.vy, 0, 0x100);
+        queue_xevent_locked(5, g_touch.vx, g_touch.vy, 1, 0x100);
     }
+    pthread_mutex_unlock(&g_touch.lock);
 }
 
 /* Android back button -> Esc. X11 keycode 9 is Esc (evdev 1 + 8). */

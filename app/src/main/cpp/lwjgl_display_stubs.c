@@ -218,7 +218,6 @@ STUB_INT(LinuxKeyboard, lookupString)
 STUB_INT(LinuxKeyboard, utf8LookupString)
 STUB_LONG(LinuxKeyboard, toUpper)
 STUB_VOID(LinuxMouse, nSendWarpEvent)
-STUB_VOID(LinuxMouse, nWarpCursor)
 STUB_VOID(LinuxPbufferPeerInfo, nInitHandle)
 STUB_VOID(LinuxPbufferPeerInfo, nDestroy)
 
@@ -458,4 +457,26 @@ Java_org_lwjgl_opengl_LinuxKeyboard_lookupKeysym(JNIEnv *env, jclass cls, jlong 
     fprintf(stderr, "[litejava-key] lookupKeysym keycode=%d index=%d\n", (int)keycode, (int)index);
     if (keycode == KEYCODE_ESCAPE) return XK_ESCAPE;
     return 0;
+}
+
+/* XWarpPointer equivalent: move the virtual cursor and report a motion event at the new position. */
+JNIEXPORT void JNICALL
+Java_org_lwjgl_opengl_LinuxMouse_nWarpCursor(JNIEnv *env, jclass cls, jlong display, jlong window, jint x, jint y) {
+    (void)env; (void)cls; (void)display; (void)window;
+    touch_queue_t *q = touch_queue();
+    if (q == NULL) return;
+    pthread_mutex_lock(&q->lock);
+    q->vx = x;
+    q->vy = y;
+    if (q->count < TOUCH_QUEUE_CAP) {
+        unsigned idx = (q->head + q->count) % TOUCH_QUEUE_CAP;
+        touch_xevent_t *e = &q->ev[idx];
+        e->type = 6;
+        e->x = x;
+        e->y = y;
+        e->button = 0;
+        e->state = 0;
+        q->count++;
+    }
+    pthread_mutex_unlock(&q->lock);
 }

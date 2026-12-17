@@ -23,6 +23,12 @@ typedef struct {
     unsigned head;
     unsigned count;
     touch_xevent_t ev[TOUCH_QUEUE_CAP];
+    /* Virtual mouse cursor (game pixels). LWJGL grabs the mouse and warps it to the center,
+       so a drag must move this cursor by the finger's delta, not jump to the finger position. */
+    int vx;
+    int vy;
+    int tx;   /* last touch point */
+    int ty;
 } touch_queue_t;
 
 #endif
