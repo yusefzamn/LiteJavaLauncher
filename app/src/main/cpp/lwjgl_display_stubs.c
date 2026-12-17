@@ -217,7 +217,6 @@ STUB_VOID(LinuxKeyboard, destroyIC)
 STUB_VOID(LinuxKeyboard, closeIM)
 STUB_INT(LinuxKeyboard, lookupString)
 STUB_INT(LinuxKeyboard, utf8LookupString)
-STUB_LONG(LinuxKeyboard, lookupKeysym)
 STUB_LONG(LinuxKeyboard, toUpper)
 STUB_VOID(LinuxMouse, nSendWarpEvent)
 STUB_VOID(LinuxMouse, nWarpCursor)
@@ -437,6 +436,15 @@ JNIEXPORT jlong JNICALL
 Java_org_lwjgl_opengl_LinuxKeyboard_keycodeToKeySym(JNIEnv *env, jclass cls, jlong display, jint keycode, jint index) {
     (void)env; (void)cls; (void)display; (void)index;
     fprintf(stderr, "[litejava-key] keycodeToKeySym keycode=%d\n", (int)keycode);
+    if (keycode == KEYCODE_ESCAPE) return XK_ESCAPE;
+    return 0;
+}
+
+/* Second path LWJGL may use for keysyms. Same mapping as keycodeToKeySym. */
+JNIEXPORT jlong JNICALL
+Java_org_lwjgl_opengl_LinuxKeyboard_lookupKeysym(JNIEnv *env, jclass cls, jlong display, jint keycode, jint index) {
+    (void)env; (void)cls; (void)display; (void)index;
+    fprintf(stderr, "[litejava-key] lookupKeysym keycode=%d\n", (int)keycode);
     if (keycode == KEYCODE_ESCAPE) return XK_ESCAPE;
     return 0;
 }
