@@ -513,13 +513,7 @@ public class GameActivity extends Activity implements SurfaceHolder.Callback {
             View v = views.get(c.id);
             if (v == null) continue;
             int size = dp(c.sizeDp);
-            if (c.type == Control.TYPE_JOYSTICK) {
-                // Keep movement on the far-left side, opposite the right-side camera zone.
-                c.xFrac = 0f;
-                v.setX(0f);
-            } else {
-                v.setX(c.xFrac * Math.max(0, w - size));
-            }
+            v.setX(c.xFrac * Math.max(0, w - size));
             v.setY(c.yFrac * Math.max(0, h - size));
         }
     }
@@ -568,8 +562,7 @@ public class GameActivity extends Activity implements SurfaceHolder.Callback {
                 dragged = false;
                 return true;
             case MotionEvent.ACTION_MOVE: {
-                float nx = c.type == Control.TYPE_JOYSTICK ? 0f
-                        : dragX + (e.getRawX() - dragRawX);
+                float nx = dragX + (e.getRawX() - dragRawX);
                 float ny = dragY + (e.getRawY() - dragRawY);
                 nx = Math.max(0, Math.min(nx, overlay.getWidth() - v.getWidth()));
                 ny = Math.max(0, Math.min(ny, overlay.getHeight() - v.getHeight()));
@@ -584,7 +577,7 @@ public class GameActivity extends Activity implements SurfaceHolder.Callback {
                 if (dragged) {
                     int free = Math.max(1, overlay.getWidth() - v.getWidth());
                     int freeY = Math.max(1, overlay.getHeight() - v.getHeight());
-                    c.xFrac = c.type == Control.TYPE_JOYSTICK ? 0f : v.getX() / free;
+                    c.xFrac = v.getX() / free;
                     c.yFrac = v.getY() / freeY;
                     saveLayout();
                 } else {
