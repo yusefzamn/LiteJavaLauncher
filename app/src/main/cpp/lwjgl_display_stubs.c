@@ -458,7 +458,18 @@ static jlong keysym_for_keycode(int kc) {
         case 40: return 0x64;    /* d */
         case 50: return 0xffe1;  /* Shift_L */
         case 65: return 0x20;    /* space */
+        case 23: return 0xff09;  /* Tab */
+        case 27: return 0x72;    /* r */
+        case 28: return 0x74;    /* t */
+        case 37: return 0xffe3;  /* Control_L */
+        case 41: return 0x66;    /* f */
+        case 42: return 0x67;    /* g */
+        case 54: return 0x63;    /* c */
+        case 67: return 0xffbe;  /* F1 */
+        case 68: return 0xffbf;  /* F2 */
         case 69: return 0xffc0;  /* F3 */
+        case 70: return 0xffc1;  /* F4 */
+        case 72: return 0xffc3;  /* F6 */
         case 71: return 0xffc2;  /* F5 */
         default: break;
     }

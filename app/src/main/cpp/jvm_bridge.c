@@ -318,7 +318,7 @@ Java_com_litejava_launcher_jvm_JvmBridge_pushTouch(JNIEnv *env, jclass cls, jint
         g_touch.tx = x;
         g_touch.ty = y;
         queue_xevent_locked(6, g_touch.vx, g_touch.vy, 0, 0);
-        queue_xevent_locked(4, g_touch.vx, g_touch.vy, 1, 0);
+        if (!grabbed) queue_xevent_locked(4, g_touch.vx, g_touch.vy, 1, 0);  /* in game, Java sends the button */
     } else if (kind == 0) {
         if (grabbed) {
             g_touch.vx += x - g_touch.tx;
@@ -333,7 +333,7 @@ Java_com_litejava_launcher_jvm_JvmBridge_pushTouch(JNIEnv *env, jclass cls, jint
         queue_xevent_locked(6, g_touch.vx, g_touch.vy, 0, 0x100);
     } else if (kind == 2) {
         queue_xevent_locked(6, g_touch.vx, g_touch.vy, 0, 0x100);
-        queue_xevent_locked(5, g_touch.vx, g_touch.vy, 1, 0x100);
+        if (!grabbed) queue_xevent_locked(5, g_touch.vx, g_touch.vy, 1, 0x100);
     }
     pthread_mutex_unlock(&g_touch.lock);
 }
@@ -365,4 +365,29 @@ Java_com_litejava_launcher_jvm_JvmBridge_pushKeyCode(JNIEnv *env, jclass cls, ji
         queue_xevent(9, 0, 0, 0, 0);   /* FocusIn so LWJGL accepts keyboard events */
     }
     queue_xevent(down ? 2 : 3, 0, 0, (int)keycode, 0);
+}
+
+/* Mouse button at the virtual cursor: button 1 = left (break), 3 = right (place). */
+JNIEXPORT void JNICALL
+Java_com_litejava_launcher_jvm_JvmBridge_pushMouseButton(JNIEnv *env, jclass cls, jint button, jboolean down) {
+    (void)env;
+    (void)cls;
+    pthread_mutex_lock(&g_touch.lock);
+    queue_xevent_locked(down ? 4 : 5, g_touch.vx, g_touch.vy, (int)button, 0);
+    pthread_mutex_unlock(&g_touch.lock);
+}
+
+JNIEXPORT jboolean JNICALL
+Java_com_litejava_launcher_jvm_JvmBridge_isGrabbed(JNIEnv *env, jclass cls) {
+    (void)env;
+    (void)cls;
+    return g_touch.grabbed ? JNI_TRUE : JNI_FALSE;
+}
+
+/* Tell LWJGL the window has focus. Without it Minecraft pauses at world start (the "Game Menu"). */
+JNIEXPORT void JNICALL
+Java_com_litejava_launcher_jvm_JvmBridge_pushFocusIn(JNIEnv *env, jclass cls) {
+    (void)env;
+    (void)cls;
+    queue_xevent(9, 0, 0, 0, 0);
 }

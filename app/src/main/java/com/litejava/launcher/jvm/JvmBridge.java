@@ -25,6 +25,12 @@ public final class JvmBridge {
     public static native void pushKey(boolean down);
     /** Sends any X11 keycode (evdev + 8) press (down = true) or release to the game. */
     public static native void pushKeyCode(int keycode, boolean down);
+    /** Mouse button at the crosshair/cursor: 1 = left (break), 3 = right (place). */
+    public static native void pushMouseButton(int button, boolean down);
+    /** True while LWJGL has the mouse grabbed (in game, not in menus). */
+    public static native boolean isGrabbed();
+    /** Sends a FocusIn event so the game does not auto-pause at start. */
+    public static native void pushFocusIn();
     static {
         System.loadLibrary("litejava");
     }
@@ -57,6 +63,7 @@ public final class JvmBridge {
     public static synchronized String startFromRuntime(Context context, int javaVersion,
                                                              String versionId, int ramMb) {
         if (attempted) return "JVM: سبق تشغيله في هذه الجلسة.";
+        pushFocusIn();
         attempted = true;
         File data = new File(context.getFilesDir(), "LiteJavaLauncherData");
         File root = new File(data, "runtimes/java" + javaVersion + "-arm64");
