@@ -11,6 +11,9 @@
 #include <unistd.h>
 #include "touch_queue.h"
 
+
+static int g_xmx_mb = 256;  /* heap size in MB, set from Java before the VM starts */
+
 typedef jint (*CreateVM_t)(JavaVM **, void **, void *);
 
 static int g_started = 0;
@@ -177,7 +180,6 @@ static void *jvm_thread(void *unused) {
     return NULL;
 }
 
-static int g_xmx_mb = 256;  /* set from Java before the VM starts */
 
 static const char *start_once(const char *home, const char *libjvm, const char *classpath,
                               const char *main_cls, const char *args, const char *log) {
