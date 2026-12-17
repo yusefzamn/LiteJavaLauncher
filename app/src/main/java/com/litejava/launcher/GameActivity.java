@@ -61,6 +61,8 @@ public class GameActivity extends Activity implements SurfaceHolder.Callback {
     private final Handler handler = new Handler(Looper.getMainLooper());
     private SharedPreferences prefs;
     private FrameLayout overlay;
+    private EditorOverlay editorOverlay;
+    private Control selectedControl;
     private boolean editMode;
     private boolean actionsEnabled = true;
     private boolean jvmStarted;
@@ -230,6 +232,12 @@ public class GameActivity extends Activity implements SurfaceHolder.Callback {
         overlay.setOnTouchListener((v, e) -> true);
         overlay.addOnLayoutChangeListener((v, l, t, r, b, ol, ot, orr, ob) -> layoutControls());
         root.addView(overlay, new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+
+        editorOverlay = new EditorOverlay(this);
+        editorOverlay.setClickable(false);
+        editorOverlay.setFocusable(false);
+        overlay.addView(editorOverlay, new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
 
         Button settings = new Button(this);
@@ -478,6 +486,8 @@ public class GameActivity extends Activity implements SurfaceHolder.Callback {
     }
 
     private void rebuildControls() {
+        selectedControl = null;
+        if (editorOverlay != null) editorOverlay.invalidate();
         for (View v : views.values()) overlay.removeView(v);
         views.clear();
         for (Control c : controls) {
@@ -499,6 +509,7 @@ public class GameActivity extends Activity implements SurfaceHolder.Callback {
             views.put(c.id, v);
         }
         layoutControls();
+        if (editorOverlay != null) editorOverlay.bringToFront();
     }
 
     private String labelFor(Control c) {
@@ -561,6 +572,8 @@ public class GameActivity extends Activity implements SurfaceHolder.Callback {
     private boolean onEditTouch(Control c, View v, MotionEvent e) {
         switch (e.getActionMasked()) {
             case MotionEvent.ACTION_DOWN:
+                selectedControl = c;
+                if (editorOverlay != null) editorOverlay.invalidate();
                 dragRawX = e.getRawX();
                 dragRawY = e.getRawY();
                 dragX = v.getX();
@@ -575,6 +588,7 @@ public class GameActivity extends Activity implements SurfaceHolder.Callback {
                 ny = Math.max(0, Math.min(ny, overlay.getHeight() - v.getHeight()));
                 v.setX(nx);
                 v.setY(ny);
+                if (editorOverlay != null) editorOverlay.invalidate();
                 if (Math.abs(e.getRawX() - dragRawX) > dp(6) || Math.abs(e.getRawY() - dragRawY) > dp(6)) {
                     dragged = true;
                 }
@@ -590,6 +604,10 @@ public class GameActivity extends Activity implements SurfaceHolder.Callback {
                 } else {
                     openEditor(c, false);
                 }
+                if (editorOverlay != null) editorOverlay.invalidate();
+                return true;
+            case MotionEvent.ACTION_CANCEL:
+                if (editorOverlay != null) editorOverlay.invalidate();
                 return true;
             default:
                 return true;
@@ -763,6 +781,61 @@ public class GameActivity extends Activity implements SurfaceHolder.Callback {
             });
         }
         b.show();
+    }
+
+    // ---------- HUD editor selection overlay ----------
+
+    final class EditorOverlay extends View {
+        private final Paint framePaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final Paint handlePaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+
+        EditorOverlay(Context context) {
+            super(context);
+            setWillNotDraw(false);
+
+            framePaint.setStyle(Paint.Style.STROKE);
+            framePaint.setStrokeWidth(dp(2));
+            framePaint.setColor(0xFF42A5F5);
+
+            handlePaint.setStyle(Paint.Style.FILL);
+            handlePaint.setColor(0xFFFFFFFF);
+        }
+
+        @Override
+        protected void onDraw(Canvas canvas) {
+            super.onDraw(canvas);
+
+            if (!editMode || selectedControl == null) return;
+
+            View target = views.get(selectedControl.id);
+            if (target == null || target.getVisibility() != View.VISIBLE) return;
+
+            float left = target.getX();
+            float top = target.getY();
+            float right = left + target.getWidth();
+            float bottom = top + target.getHeight();
+            float half = dp(6);
+
+            canvas.drawRect(left, top, right, bottom, framePaint);
+
+            canvas.drawRect(left - half, top - half,
+                    left + half, top + half, framePaint);
+            canvas.drawRect(right - half, top - half,
+                    right + half, top + half, framePaint);
+            canvas.drawRect(left - half, bottom - half,
+                    left + half, bottom + half, framePaint);
+            canvas.drawRect(right - half, bottom - half,
+                    right + half, bottom + half, framePaint);
+
+            canvas.drawRect(left - half / 2, top - half / 2,
+                    left + half / 2, top + half / 2, handlePaint);
+            canvas.drawRect(right - half / 2, top - half / 2,
+                    right + half / 2, top + half / 2, handlePaint);
+            canvas.drawRect(left - half / 2, bottom - half / 2,
+                    left + half / 2, bottom + half / 2, handlePaint);
+            canvas.drawRect(right - half / 2, bottom - half / 2,
+                    right + half / 2, bottom + half / 2, handlePaint);
+        }
     }
 
     // ---------- Joystick: ring with a knob, pushes W/A/S/D ----------
