@@ -302,16 +302,6 @@ static void queue_xevent(int type, int x, int y, int button, int state) {
 }
 
 /* kind: 0 = move, 1 = finger down, 2 = finger up (or cancel). Coordinates are in game pixels. */
-JNIEXPORT void JNICALL
-
-
-
-
-
-
-
-
-
 static int g_ptr_x = 0;
 static int g_ptr_y = 0;
 static int g_ptr_mask = 0;
@@ -348,15 +338,6 @@ Java_com_litejava_launcher_jvm_JvmBridge_pushTouch(JNIEnv *env, jclass cls, jint
     }
 }
 
-if (kind == 1) {
-        queue_xevent(6, x, y, 0, 0);       /* move to the touch point first */
-        queue_xevent(4, x, y, 1, 0);       /* then press button 1 */
-    } else if (kind == 0) {
-        queue_xevent(6, x, y, 0, 0x100);   /* drag with button 1 held */
-        queue_xevent(6, x, y, 0, 0x100);
-        queue_xevent(5, x, y, 1, 0x100);   /* release button 1 */
-    }
-}
 
 /* Android back button -> Esc. X11 keycode 9 is Esc (evdev 1 + 8). */
 #define KEYCODE_ESCAPE 9
