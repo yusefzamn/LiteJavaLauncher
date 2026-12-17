@@ -254,7 +254,7 @@ Java_com_litejava_launcher_jvm_JvmBridge_clearSurface(JNIEnv *env, jclass cls) {
 
 /* ---- Touch input: Android side writes X11-style events, LWJGL reads them ---- */
 
-touch_queue_t g_touch = { PTHREAD_MUTEX_INITIALIZER, 0, 0, {{0, 0, 0, 0, 0}}, 427, 240, 0, 0 };
+touch_queue_t g_touch = { PTHREAD_MUTEX_INITIALIZER, 0, 0, {{0, 0, 0, 0, 0}}, 427, 240, 0, 0, 0 };
 
 JNIEXPORT jint JNI_OnLoad(JavaVM *vm, void *reserved) {
     (void)vm;
@@ -292,24 +292,44 @@ static void clamp_virtual_cursor(void) {
 }
 
 /* kind: 0 = move, 1 = finger down, 2 = finger up (or cancel). Coordinates are in game pixels. */
+static long long monotonic_ms(void) {
+    struct timespec ts;
+    clock_gettime(CLOCK_MONOTONIC, &ts);
+    return (long long)ts.tv_sec * 1000 + ts.tv_nsec / 1000000;
+}
+
+/* In menus the mouse is free: touches are absolute, so buttons get tapped where the finger is.
+   In game the mouse is grabbed (LWJGL keeps warping it): touches are relative to the virtual cursor. */
 JNIEXPORT void JNICALL
 Java_com_litejava_launcher_jvm_JvmBridge_pushTouch(JNIEnv *env, jclass cls, jint kind, jint x, jint y) {
     (void)env;
     (void)cls;
     pthread_mutex_lock(&g_touch.lock);
-    if (kind == 1) {                       /* finger down: press at the current virtual cursor */
+    long long now = monotonic_ms();
+    int grabbed = g_touch.last_warp_ms != 0 && now - g_touch.last_warp_ms < 1500;
+    if (kind == 1) {
+        if (!grabbed) {
+            g_touch.vx = x;
+            g_touch.vy = y;
+            clamp_virtual_cursor();
+        }
         g_touch.tx = x;
         g_touch.ty = y;
         queue_xevent_locked(6, g_touch.vx, g_touch.vy, 0, 0);
         queue_xevent_locked(4, g_touch.vx, g_touch.vy, 1, 0);
-    } else if (kind == 0) {                /* drag: move the virtual cursor by the finger delta */
-        g_touch.vx += x - g_touch.tx;
-        g_touch.vy += y - g_touch.ty;
+    } else if (kind == 0) {
+        if (grabbed) {
+            g_touch.vx += x - g_touch.tx;
+            g_touch.vy += y - g_touch.ty;
+        } else {
+            g_touch.vx = x;
+            g_touch.vy = y;
+        }
         clamp_virtual_cursor();
         g_touch.tx = x;
         g_touch.ty = y;
         queue_xevent_locked(6, g_touch.vx, g_touch.vy, 0, 0x100);
-    } else if (kind == 2) {                /* finger up: release at the virtual cursor */
+    } else if (kind == 2) {
         queue_xevent_locked(6, g_touch.vx, g_touch.vy, 0, 0x100);
         queue_xevent_locked(5, g_touch.vx, g_touch.vy, 1, 0x100);
     }

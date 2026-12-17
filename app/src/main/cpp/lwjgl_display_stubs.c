@@ -459,24 +459,18 @@ Java_org_lwjgl_opengl_LinuxKeyboard_lookupKeysym(JNIEnv *env, jclass cls, jlong 
     return 0;
 }
 
-/* XWarpPointer equivalent: move the virtual cursor and report a motion event at the new position. */
+/* LWJGL warps the pointer to the center while the mouse is grabbed. Only move the virtual cursor
+   and remember the time. No motion event is reported: LWJGL would count it as movement and bounce the camera. */
 JNIEXPORT void JNICALL
 Java_org_lwjgl_opengl_LinuxMouse_nWarpCursor(JNIEnv *env, jclass cls, jlong display, jlong window, jint x, jint y) {
     (void)env; (void)cls; (void)display; (void)window;
     touch_queue_t *q = touch_queue();
     if (q == NULL) return;
+    struct timespec ts;
+    clock_gettime(CLOCK_MONOTONIC, &ts);
     pthread_mutex_lock(&q->lock);
     q->vx = x;
     q->vy = y;
-    if (q->count < TOUCH_QUEUE_CAP) {
-        unsigned idx = (q->head + q->count) % TOUCH_QUEUE_CAP;
-        touch_xevent_t *e = &q->ev[idx];
-        e->type = 6;
-        e->x = x;
-        e->y = y;
-        e->button = 0;
-        e->state = 0;
-        q->count++;
-    }
+    q->last_warp_ms = (long long)ts.tv_sec * 1000 + ts.tv_nsec / 1000000;
     pthread_mutex_unlock(&q->lock);
 }
