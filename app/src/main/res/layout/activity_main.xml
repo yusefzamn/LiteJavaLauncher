@@ -18,7 +18,7 @@
         <ImageView
             android:id="@+id/ivHero"
             android:layout_width="match_parent"
-            android:layout_height="170dp"
+            android:layout_height="150dp"
             android:scaleType="centerCrop"
             android:contentDescription="Minecraft" />
 
@@ -47,12 +47,36 @@
             android:orientation="vertical">
 
             <TextView
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:text="الجهاز"
+                android:textColor="#E6EDF3"
+                android:textSize="16sp"
+                android:textStyle="bold" />
+
+            <TextView
                 android:id="@+id/tvDeviceInfo"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
+                android:layout_marginTop="0dp"
                 android:text=""
+                android:textColor="#E6EDF3"
+                android:textSize="13sp" />
+            <TextView
+                android:id="@+id/tvJavaStatus"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="10dp"
+                android:text="جارٍ الفحص..."
                 android:textColor="#8B949E"
                 android:textSize="13sp" />
+            <ProgressBar
+                android:id="@+id/javaProgress"
+                style="?android:attr/progressBarStyleHorizontal"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="8dp"
+                android:visibility="gone" />
 
         </LinearLayout>
 
@@ -63,174 +87,61 @@
             android:background="@drawable/bg_card"
             android:orientation="vertical">
 
-        <TextView
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:text="إعدادات الأداء"
-            android:textColor="#E6EDF3"
-            android:textSize="15sp" android:textStyle="bold" />
-
             <TextView
-                android:id="@+id/tvConfigSummary"
-                android:layout_width="match_parent"
+                android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:text=""
-                android:textColor="#8B949E"
-                android:textSize="13sp" android:layout_marginTop="6dp" />
-
-            <Button
-                android:id="@+id/btnWeakPreset"
-                android:layout_width="match_parent"
-                android:layout_height="52dp"
-                android:layout_marginTop="10dp"
-                android:background="@drawable/bg_btn_primary"
-                android:text="تفعيل وضع UltraLite"
-                android:textAllCaps="false"
-                android:textColor="#0E1117"
-                android:textStyle="bold"
-                android:textSize="15sp" />
-
-            <Button
-                android:id="@+id/btnBalancedPreset"
-                android:layout_width="match_parent"
-                android:layout_height="46dp"
-                android:layout_marginTop="10dp"
-                android:background="@drawable/bg_btn_secondary"
-                android:text="تفعيل الوضع المتوازن"
-                android:textAllCaps="false"
+                android:text="اللعب"
                 android:textColor="#E6EDF3"
-                android:textStyle="bold"
-                android:textSize="15sp" />
-
-            <TextView
-                android:id="@+id/tvRuntimeStatus"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:text=""
-                android:textColor="#6E7681"
-                android:textSize="12sp" android:layout_marginTop="8dp" />
-
-        </LinearLayout>
-
-        <LinearLayout
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="12dp"
-            android:background="@drawable/bg_card"
-            android:orientation="vertical">
-
-        <TextView
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:text="إصدار Minecraft"
-            android:textColor="#E6EDF3"
-            android:textSize="15sp" android:textStyle="bold" />
+                android:textSize="16sp"
+                android:textStyle="bold" />
 
             <AutoCompleteTextView
                 android:id="@+id/versionPicker"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:layout_marginTop="8dp"
-                android:hint="تحميل قائمة الإصدارات..."
+                android:hint="اختر إصدار Minecraft"
                 android:textColor="#E6EDF3"
                 android:textColorHint="#6E7681"
                 android:background="@drawable/bg_btn_secondary"
                 android:padding="12dp" />
-
             <Button
                 android:id="@+id/btnRefreshVersions"
                 android:layout_width="match_parent"
                 android:layout_height="46dp"
-                android:layout_marginTop="10dp"
+                android:layout_marginTop="8dp"
                 android:background="@drawable/bg_btn_secondary"
-                android:text="تحديث قائمة جميع الإصدارات"
+                android:text="تحديث قائمة الإصدارات"
                 android:textAllCaps="false"
                 android:textColor="#E6EDF3"
                 android:textStyle="bold"
                 android:textSize="15sp" />
-
             <Button
-                android:id="@+id/btnInstallSelected"
+                android:id="@+id/btnPlay"
                 android:layout_width="match_parent"
-                android:layout_height="52dp"
-                android:layout_marginTop="10dp"
+                android:layout_height="54dp"
+                android:layout_marginTop="12dp"
                 android:background="@drawable/bg_btn_primary"
-                android:text="تنزيل الإصدار المحدد"
+                android:text="تشغيل"
                 android:textAllCaps="false"
                 android:textColor="#0E1117"
                 android:textStyle="bold"
                 android:textSize="15sp" />
-
-            <TextView
-                android:id="@+id/tvDownloadProgress"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:text="جاهز للتنزيل"
-                android:textColor="#8B949E"
-                android:textSize="12sp" android:layout_marginTop="8dp" />
-
             <ProgressBar
-                android:id="@+id/downloadProgress"
+                android:id="@+id/playProgress"
                 style="?android:attr/progressBarStyleHorizontal"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:layout_marginTop="6dp" />
-
-        </LinearLayout>
-
-        <LinearLayout
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="12dp"
-            android:background="@drawable/bg_card"
-            android:orientation="vertical">
-
-        <TextView
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:text="Java Runtime تلقائياً (ARM64)"
-            android:textColor="#E6EDF3"
-            android:textSize="15sp" android:textStyle="bold" />
-
-            <Spinner
-                android:id="@+id/javaVersionPicker"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="8dp" />
-
-            <Button
-                android:id="@+id/btnAutoInstallJava"
-                android:layout_width="match_parent"
-                android:layout_height="46dp"
-                android:layout_marginTop="10dp"
-                android:background="@drawable/bg_btn_secondary"
-                android:text="تنزيل وتثبيت Java تلقائياً"
-                android:textAllCaps="false"
-                android:textColor="#E6EDF3"
-                android:textStyle="bold"
-                android:textSize="15sp" />
-
+                android:layout_marginTop="8dp"
+                android:visibility="gone" />
             <TextView
-                android:id="@+id/tvAutoRuntimeStatus"
+                android:id="@+id/tvPlayStatus"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:text="لم يتم تجهيز Java تلقائياً بعد"
+                android:layout_marginTop="8dp"
+                android:text=""
                 android:textColor="#8B949E"
-                android:textSize="12sp" android:layout_marginTop="8dp" />
-
-            <ProgressBar
-                android:id="@+id/autoRuntimeProgress"
-                style="?android:attr/progressBarStyleHorizontal"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="6dp" />
-
-            <TextView
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:text="ملاحظة: هذه المرحلة تنزّل Java وتتحقق من سلامته وتفك ضغطه. تكامل محرك LWJGL وRenderer وتشغيل JVM ما زال مرحلة لاحقة."
-                android:textColor="#6E7681"
-                android:textSize="11sp" android:layout_marginTop="6dp" />
+                android:textSize="12sp" />
 
         </LinearLayout>
 
@@ -241,79 +152,68 @@
             android:background="@drawable/bg_card"
             android:orientation="vertical">
 
-        <TextView
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:text="ملفات المكونات من الجهاز"
-            android:textColor="#E6EDF3"
-            android:textSize="15sp" android:textStyle="bold" />
+            <TextView
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:text="الأداء"
+                android:textColor="#E6EDF3"
+                android:textSize="16sp"
+                android:textStyle="bold" />
 
             <TextView
-                android:id="@+id/tvJavaFile"
+                android:id="@+id/tvRamValue"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:text="Java Runtime: لم يتم اختيار ملف"
+                android:layout_marginTop="8dp"
+                android:text="حد الذاكرة للعبة: 256 MB"
                 android:textColor="#E6EDF3"
-                android:textSize="13sp" android:layout_marginTop="10dp" />
-
-            <Button
-                android:id="@+id/btnPickJava"
+                android:textSize="14sp" />
+            <SeekBar
+                android:id="@+id/seekRam"
                 android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="4dp" />
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="6dp"
+                android:orientation="horizontal">
+            <Button
+                android:id="@+id/btnWeakPreset"
+                android:layout_width="0dp"
                 android:layout_height="46dp"
-                android:layout_marginTop="10dp"
+                android:layout_marginTop="0dp"
+                android:layout_weight="1"
                 android:background="@drawable/bg_btn_secondary"
-                android:text="اختيار ملف Java Runtime (ZIP / TAR)"
+                android:text="UltraLite"
                 android:textAllCaps="false"
                 android:textColor="#E6EDF3"
                 android:textStyle="bold"
                 android:textSize="15sp" />
-
-            <TextView
-                android:id="@+id/tvLwjglFile"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:text="LWJGL: لم يتم اختيار ملف"
-                android:textColor="#E6EDF3"
-                android:textSize="13sp" android:layout_marginTop="10dp" />
-
+                <View
+                    android:layout_width="8dp"
+                    android:layout_height="1dp" />
             <Button
-                android:id="@+id/btnPickLwjgl"
-                android:layout_width="match_parent"
+                android:id="@+id/btnBalancedPreset"
+                android:layout_width="0dp"
                 android:layout_height="46dp"
-                android:layout_marginTop="10dp"
+                android:layout_marginTop="0dp"
+                android:layout_weight="1"
                 android:background="@drawable/bg_btn_secondary"
-                android:text="اختيار ملف LWJGL (JAR / ZIP)"
+                android:text="متوازن"
                 android:textAllCaps="false"
                 android:textColor="#E6EDF3"
                 android:textStyle="bold"
                 android:textSize="15sp" />
-
+            </LinearLayout>
             <TextView
-                android:id="@+id/tvRendererFile"
+                android:id="@+id/tvConfigSummary"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:text="Renderer: لم يتم اختيار ملف"
-                android:textColor="#E6EDF3"
-                android:textSize="13sp" android:layout_marginTop="10dp" />
-
-            <Button
-                android:id="@+id/btnPickRenderer"
-                android:layout_width="match_parent"
-                android:layout_height="46dp"
                 android:layout_marginTop="10dp"
-                android:background="@drawable/bg_btn_secondary"
-                android:text="اختيار Renderer (SO / ZIP)"
-                android:textAllCaps="false"
-                android:textColor="#E6EDF3"
-                android:textStyle="bold"
-                android:textSize="15sp" />
-
-            <TextView
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:text="تنبيه: اختيار الملفات يحفظ مراجعها فقط. لا يتم تحميلها أو تشغيلها تلقائياً؛ يجب التحقق من توافقها ودمجها مع محرك Android."
-                android:textColor="#E3B341"
-                android:textSize="11sp" android:layout_marginTop="10dp" />
+                android:text=""
+                android:textColor="#8B949E"
+                android:textSize="12sp" />
 
         </LinearLayout>
 
@@ -324,12 +224,13 @@
             android:background="@drawable/bg_card"
             android:orientation="vertical">
 
-        <TextView
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:text="حساب اللاعب"
-            android:textColor="#E6EDF3"
-            android:textSize="15sp" android:textStyle="bold" />
+            <TextView
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:text="الحساب"
+                android:textColor="#E6EDF3"
+                android:textSize="16sp"
+                android:textStyle="bold" />
 
             <Spinner
                 android:id="@+id/accountModePicker"
@@ -342,19 +243,12 @@
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:layout_marginTop="8dp"
-                android:hint="اسم اللاعب المحلي (حتى 16 حرفاً)"
+                android:hint="اسم اللاعب (حتى 16 حرفاً)"
+                android:maxLength="16"
                 android:textColor="#E6EDF3"
                 android:textColorHint="#6E7681"
                 android:background="@drawable/bg_btn_secondary"
-                android:padding="12dp"
-                android:maxLength="16" />
-
-            <TextView
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:text="هذا الاختيار يحفظ اسم اللاعب محلياً فقط. لا يمنح ترخيص Minecraft ولا يتجاوز فحص الملكية أو مصادقة الخدمات."
-                android:textColor="#6E7681"
-                android:textSize="11sp" android:layout_marginTop="8dp" />
+                android:padding="12dp" />
 
         </LinearLayout>
 
@@ -365,55 +259,79 @@
             android:background="@drawable/bg_card"
             android:orientation="vertical">
 
-            <Button
-                android:id="@+id/btnPlay"
-                android:layout_width="match_parent"
-                android:layout_height="52dp"
-                android:layout_marginTop="0dp"
-                android:background="@drawable/bg_btn_primary"
-                android:text="فحص جاهزية محرك التشغيل"
-                android:textAllCaps="false"
-                android:textColor="#0E1117"
-                android:textStyle="bold"
-                android:textSize="15sp" />
-
-        </LinearLayout>
-
-        <LinearLayout
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="12dp"
-            android:background="@drawable/bg_card"
-            android:orientation="vertical">
-
-        <TextView
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:text="سجل النشاط"
-            android:textColor="#E6EDF3"
-            android:textSize="15sp" android:textStyle="bold" />
-
             <TextView
-                android:id="@+id/tvLogs"
-                android:layout_width="match_parent"
+                android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
+                android:text="السجل"
+                android:textColor="#E6EDF3"
+                android:textSize="16sp"
+                android:textStyle="bold" />
+
+            <ScrollView
+                android:layout_width="match_parent"
+                android:layout_height="200dp"
                 android:layout_marginTop="8dp"
-                android:text="جاهز."
-                android:textColor="#8B949E"
-                android:textSize="12sp"
-                android:fontFamily="monospace" />
+                android:background="#0A0D12">
 
-            <Button
-                android:id="@+id/btnExportLogs"
+                <TextView
+                    android:id="@+id/tvLogs"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:padding="8dp"
+                    android:text="جاهز."
+                    android:textColor="#8B949E"
+                    android:textSize="11sp"
+                    android:fontFamily="monospace" />
+            </ScrollView>
+
+            <LinearLayout
                 android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="6dp"
+                android:orientation="horizontal">
+            <Button
+                android:id="@+id/btnDiagnostics"
+                android:layout_width="0dp"
                 android:layout_height="46dp"
-                android:layout_marginTop="10dp"
+                android:layout_marginTop="0dp"
+                android:layout_weight="1"
                 android:background="@drawable/bg_btn_secondary"
-                android:text="تصدير سجل الأعطال"
+                android:text="فحص Java"
                 android:textAllCaps="false"
                 android:textColor="#E6EDF3"
                 android:textStyle="bold"
                 android:textSize="15sp" />
+                <View
+                    android:layout_width="8dp"
+                    android:layout_height="1dp" />
+            <Button
+                android:id="@+id/btnExportLogs"
+                android:layout_width="0dp"
+                android:layout_height="46dp"
+                android:layout_marginTop="0dp"
+                android:layout_weight="1"
+                android:background="@drawable/bg_btn_secondary"
+                android:text="تصدير"
+                android:textAllCaps="false"
+                android:textColor="#E6EDF3"
+                android:textStyle="bold"
+                android:textSize="15sp" />
+                <View
+                    android:layout_width="8dp"
+                    android:layout_height="1dp" />
+            <Button
+                android:id="@+id/btnClearLogs"
+                android:layout_width="0dp"
+                android:layout_height="46dp"
+                android:layout_marginTop="0dp"
+                android:layout_weight="1"
+                android:background="@drawable/bg_btn_secondary"
+                android:text="مسح"
+                android:textAllCaps="false"
+                android:textColor="#E6EDF3"
+                android:textStyle="bold"
+                android:textSize="15sp" />
+            </LinearLayout>
 
         </LinearLayout>
 
