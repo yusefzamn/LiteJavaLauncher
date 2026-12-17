@@ -337,7 +337,6 @@ JNIEXPORT void JNICALL
 Java_com_litejava_launcher_jvm_JvmBridge_pushKey(JNIEnv *env, jclass cls, jboolean down) {
     (void)env;
     (void)cls;
-    fprintf(stderr, "[litejava-key] android pushKey down=%d\n", (int)down);
     /* LWJGL ignores keys until the display has focus. Send one FocusIn (type 9) first. */
     static int focus_sent = 0;
     if (!focus_sent) {

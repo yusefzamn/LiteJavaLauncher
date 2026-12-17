@@ -120,7 +120,6 @@ STUB_LONG(LinuxPeerInfo, nGetDisplay)
 STUB_LONG(LinuxPeerInfo, nGetDrawable)
 STUB_LONG(LinuxContextImplementation, getGLXContext)
 STUB_LONG(LinuxContextImplementation, getDisplay)
-STUB_VOID(LinuxContextImplementation, nSetSwapInterval)
 STUB_VOID(GLContext, resetNativeStubs)
 
 JNIEXPORT jint JNICALL
@@ -291,11 +290,7 @@ Java_org_lwjgl_opengl_LinuxEvent_nNextEvent(JNIEnv *env, jclass cls, jlong displ
         /* XFocusChangeEvent: mode (offset 40) = NotifyNormal (0), detail (offset 44) = NotifyNonlinear (3) */
         jint detail = 3;
         memcpy(p + 44, &detail, sizeof(jint));
-        fprintf(stderr, "[litejava-key] lwjgl nNextEvent FocusIn\n");
     }
-    if (e.type == 2 || e.type == 3)
-        fprintf(stderr, "[litejava-key] lwjgl nNextEvent type=%d keycode=%d\n", e.type, e.button);
-
     struct timespec ts;
     clock_gettime(CLOCK_MONOTONIC, &ts);
     jlong now_ms = (jlong)ts.tv_sec * 1000 + ts.tv_nsec / 1000000;
@@ -438,7 +433,6 @@ Java_org_lwjgl_opengl_LinuxEvent_nGetKeyState(JNIEnv *env, jclass cls, jobject b
 JNIEXPORT jlong JNICALL
 Java_org_lwjgl_opengl_LinuxKeyboard_keycodeToKeySym(JNIEnv *env, jclass cls, jlong display, jint keycode, jint index) {
     (void)env; (void)cls; (void)display; (void)index;
-    fprintf(stderr, "[litejava-key] keycodeToKeySym keycode=%d\n", (int)keycode);
     if (keycode == KEYCODE_ESCAPE) return XK_ESCAPE;
     return 0;
 }
@@ -464,6 +458,7 @@ static jlong keysym_for_keycode(int kc) {
         case 40: return 0x64;    /* d */
         case 50: return 0xffe1;  /* Shift_L */
         case 65: return 0x20;    /* space */
+        case 69: return 0xffc0;  /* F3 */
         case 71: return 0xffc2;  /* F5 */
         default: break;
     }

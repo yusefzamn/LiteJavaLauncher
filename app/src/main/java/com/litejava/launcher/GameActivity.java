@@ -33,6 +33,7 @@ public class GameActivity extends Activity implements SurfaceHolder.Callback {
     static final int KEY_D = 40;
     static final int KEY_SHIFT = 50;
     static final int KEY_SPACE = 65;
+    static final int KEY_F3 = 69;
     static final int KEY_F5 = 71;
 
     private boolean jvmStarted;
@@ -183,6 +184,7 @@ public class GameActivity extends Activity implements SurfaceHolder.Callback {
         LinearLayout column1 = new LinearLayout(this);
         column1.setOrientation(LinearLayout.VERTICAL);
         column1.addView(makeKeyButton("Esc", KEY_ESC));
+        column1.addView(makeKeyButton("F3", KEY_F3));
         column1.addView(makeKeyButton("F5", KEY_F5));
         column1.addView(makeKeyButton("Inv", KEY_E));
 

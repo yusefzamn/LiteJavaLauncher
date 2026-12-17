@@ -243,3 +243,11 @@ static void log_egl_surface(ANativeWindow *win, EGLSurface s) {
             ANativeWindow_getWidth(win), ANativeWindow_getHeight(win), (void *)s, (unsigned)eglGetError());
     fflush(stderr);
 }
+
+/* LWJGL calls this for Display.setVSyncEnabled. Vsync on a slow GPU halves the frame rate
+   and repeats frames, so the game can run uncapped unless vsync is requested. */
+JNIEXPORT void JNICALL
+Java_org_lwjgl_opengl_LinuxContextImplementation_nSetSwapInterval(JNIEnv *env, jclass cls, jint interval) {
+    (void)env; (void)cls;
+    if (g_dpy != EGL_NO_DISPLAY) eglSwapInterval(g_dpy, interval);
+}
