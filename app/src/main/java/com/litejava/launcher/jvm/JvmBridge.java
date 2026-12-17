@@ -23,6 +23,8 @@ public final class JvmBridge {
     public static native void pushTouch(int kind, int x, int y);
     /** Sends an Esc key press (down = true) or release (down = false) to the game. */
     public static native void pushKey(boolean down);
+    /** Sends any X11 keycode (evdev + 8) press (down = true) or release to the game. */
+    public static native void pushKeyCode(int keycode, boolean down);
     static {
         System.loadLibrary("litejava");
     }

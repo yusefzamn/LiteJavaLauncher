@@ -346,3 +346,16 @@ Java_com_litejava_launcher_jvm_JvmBridge_pushKey(JNIEnv *env, jclass cls, jboole
     }
     queue_xevent(down ? 2 : 3, 0, 0, KEYCODE_ESCAPE, 0);  /* KeyPress = 2, KeyRelease = 3 */
 }
+
+/* Generic key press/release for on-screen controls. keycode is an X11 keycode (evdev + 8). */
+JNIEXPORT void JNICALL
+Java_com_litejava_launcher_jvm_JvmBridge_pushKeyCode(JNIEnv *env, jclass cls, jint keycode, jboolean down) {
+    (void)env;
+    (void)cls;
+    static int focus_sent_keys = 0;
+    if (!focus_sent_keys) {
+        focus_sent_keys = 1;
+        queue_xevent(9, 0, 0, 0, 0);   /* FocusIn so LWJGL accepts keyboard events */
+    }
+    queue_xevent(down ? 2 : 3, 0, 0, (int)keycode, 0);
+}
