@@ -30,7 +30,6 @@ STUB_INT(LinuxEvent, nGetFocusDetail)
 STUB_LONG(LinuxEvent, nGetClientMessageType)
 STUB_INT(LinuxEvent, nGetClientData)
 STUB_INT(LinuxEvent, nGetClientFormat)
-STUB_LONG(LinuxEvent, nGetKeyAddress)
 STUB_INT(LinuxEvent, nGetKeyTime)
 STUB_OBJ(LinuxDisplay, nGetCurrentGammaRamp)
 STUB_BOOL(LinuxDisplay, nIsNetWMFullscreenSupported)
@@ -440,12 +439,23 @@ Java_org_lwjgl_opengl_LinuxKeyboard_keycodeToKeySym(JNIEnv *env, jclass cls, jlo
     return 0;
 }
 
-/* Second keysym path. Its real argument order is unknown, so every argument is logged
-   and Esc is recognized when any argument carries keycode 9. Remove once the signature is known. */
+/* LinuxEvent.getKeyAddress() must return the address of the X event struct, because
+   LinuxKeyboard.lookupKeysym(address, index) reads the keycode from that struct. */
 JNIEXPORT jlong JNICALL
-Java_org_lwjgl_opengl_LinuxKeyboard_lookupKeysym(JNIEnv *env, jclass cls, jlong a, jlong b, jlong c) {
+Java_org_lwjgl_opengl_LinuxEvent_nGetKeyAddress(JNIEnv *env, jclass cls, jobject buf) {
+    (void)cls;
+    unsigned char *p = event_ptr(env, buf);
+    return (jlong)(uintptr_t)p;
+}
+
+/* keyAddress points at the event struct; the keycode is at offset 84 (XKeyEvent.keycode). */
+JNIEXPORT jlong JNICALL
+Java_org_lwjgl_opengl_LinuxKeyboard_lookupKeysym(JNIEnv *env, jclass cls, jlong keyAddress, jint index) {
     (void)env; (void)cls;
-    fprintf(stderr, "[litejava-key] lookupKeysym a=%lld b=%lld c=%lld\n", (long long)a, (long long)b, (long long)c);
-    if ((int)a == KEYCODE_ESCAPE || (int)b == KEYCODE_ESCAPE || (int)c == KEYCODE_ESCAPE) return XK_ESCAPE;
+    if (keyAddress == 0) return 0;
+    jint keycode = 0;
+    memcpy(&keycode, (unsigned char *)(uintptr_t)keyAddress + EV_KEYCODE, sizeof keycode);
+    fprintf(stderr, "[litejava-key] lookupKeysym keycode=%d index=%d\n", (int)keycode, (int)index);
+    if (keycode == KEYCODE_ESCAPE) return XK_ESCAPE;
     return 0;
 }
