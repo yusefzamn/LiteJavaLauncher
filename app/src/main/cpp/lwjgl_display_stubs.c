@@ -480,3 +480,78 @@ Java_org_lwjgl_opengl_LinuxKeyboard_lookupKeysym(JNIEnv *env, jclass cls, jlong 
     memcpy(&keycode, (unsigned char *)(uintptr_t)keyAddress + EV_KEYCODE, sizeof keycode);
     return keysym_for_keycode((int)keycode);
 }
+
+/* LWJGL warps the pointer to the center while the mouse is grabbed. Only move the virtual cursor
+   and remember the time. No motion event is reported: LWJGL would count it as movement and bounce the camera. */
+JNIEXPORT void JNICALL
+Java_org_lwjgl_opengl_LinuxMouse_nWarpCursor(JNIEnv *env, jclass cls, jlong display, jlong window, jint x, jint y) {
+    (void)env; (void)cls; (void)display; (void)window;
+    touch_queue_t *q = touch_queue();
+    if (q == NULL) return;
+    struct timespec ts;
+    clock_gettime(CLOCK_MONOTONIC, &ts);
+    pthread_mutex_lock(&q->lock);
+    q->vx = x;
+    q->vy = y;
+    q->last_warp_ms = (long long)ts.tv_sec * 1000 + ts.tv_nsec / 1000000;
+    pthread_mutex_unlock(&q->lock);
+}
+
+/* Warp notification. LWJGL uses it to reset its last pointer position after a warp; without it
+   the next motion is measured from the old position and the camera jumps back. */
+JNIEXPORT void JNICALL
+Java_org_lwjgl_opengl_LinuxMouse_nSendWarpEvent(JNIEnv *env, jclass cls, jlong display, jlong window, jlong atom, jint x, jint y) {
+    (void)env; (void)cls; (void)display; (void)window;
+    touch_queue_t *q = touch_queue();
+    if (q == NULL) return;
+    pthread_mutex_lock(&q->lock);
+    if (q->count < TOUCH_QUEUE_CAP) {
+        unsigned idx = (q->head + q->count) % TOUCH_QUEUE_CAP;
+        touch_xevent_t *e = &q->ev[idx];
+        e->type = 33;
+        e->x = x;
+        e->y = y;
+        e->button = 0;
+        e->state = 0;
+        e->atom = atom;
+        q->count++;
+    }
+    pthread_mutex_unlock(&q->lock);
+}
+
+JNIEXPORT jlong JNICALL
+Java_org_lwjgl_opengl_LinuxEvent_nGetClientMessageType(JNIEnv *env, jclass cls, jobject buf) {
+    (void)cls;
+    return event_long(env, buf, 40);
+}
+
+JNIEXPORT jint JNICALL
+Java_org_lwjgl_opengl_LinuxEvent_nGetClientData(JNIEnv *env, jclass cls, jobject buf, jint index) {
+    (void)cls;
+    return (jint)event_long(env, buf, 56 + 8 * (size_t)index);
+}
+
+/* LWJGL grabs the pointer when the game takes the mouse and releases it in menus. */
+JNIEXPORT jint JNICALL
+Java_org_lwjgl_opengl_LinuxDisplay_nGrabPointer(JNIEnv *env, jclass cls) {
+    (void)env; (void)cls;
+    touch_queue_t *q = touch_queue();
+    if (q) {
+        pthread_mutex_lock(&q->lock);
+        q->grabbed = 1;
+        pthread_mutex_unlock(&q->lock);
+    }
+    return 0; /* GrabSuccess */
+}
+
+JNIEXPORT jint JNICALL
+Java_org_lwjgl_opengl_LinuxDisplay_nUngrabPointer(JNIEnv *env, jclass cls) {
+    (void)env; (void)cls;
+    touch_queue_t *q = touch_queue();
+    if (q) {
+        pthread_mutex_lock(&q->lock);
+        q->grabbed = 0;
+        pthread_mutex_unlock(&q->lock);
+    }
+    return 0;
+}
