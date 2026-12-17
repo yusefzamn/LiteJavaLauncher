@@ -43,9 +43,7 @@ STUB_VOID(LinuxDisplay, closeDisplay)
 STUB_INT(LinuxDisplay, nGetDefaultScreen)
 STUB_INT(LinuxDisplay, nUngrabKeyboard)
 STUB_INT(LinuxDisplay, nGrabKeyboard)
-STUB_INT(LinuxDisplay, nGrabPointer)
 STUB_VOID(LinuxDisplay, nSetViewPort)
-STUB_INT(LinuxDisplay, nUngrabPointer)
 STUB_VOID(LinuxDisplay, nDefineCursor)
 STUB_LONG(LinuxDisplay, nCreateWindow)
 STUB_LONG(LinuxDisplay, getRootWindow)
@@ -514,4 +512,29 @@ JNIEXPORT jint JNICALL
 Java_org_lwjgl_opengl_LinuxEvent_nGetClientData(JNIEnv *env, jclass cls, jobject buf, jint index) {
     (void)cls;
     return (jint)event_long(env, buf, 56 + 8 * (size_t)index);
+}
+
+/* LWJGL grabs the pointer when the game takes the mouse and releases it in menus. */
+JNIEXPORT jint JNICALL
+Java_org_lwjgl_opengl_LinuxDisplay_nGrabPointer(JNIEnv *env, jclass cls) {
+    (void)env; (void)cls;
+    touch_queue_t *q = touch_queue();
+    if (q) {
+        pthread_mutex_lock(&q->lock);
+        q->grabbed = 1;
+        pthread_mutex_unlock(&q->lock);
+    }
+    return 0; /* GrabSuccess */
+}
+
+JNIEXPORT jint JNICALL
+Java_org_lwjgl_opengl_LinuxDisplay_nUngrabPointer(JNIEnv *env, jclass cls) {
+    (void)env; (void)cls;
+    touch_queue_t *q = touch_queue();
+    if (q) {
+        pthread_mutex_lock(&q->lock);
+        q->grabbed = 0;
+        pthread_mutex_unlock(&q->lock);
+    }
+    return 0;
 }

@@ -32,6 +32,8 @@ typedef struct {
     int ty;
     /* Monotonic time (ms) of the last LWJGL warp. Recent warps mean the mouse is grabbed (in game). */
     long long last_warp_ms;
+    /* 1 while LWJGL has the pointer grabbed (in game), 0 when released (menus). Set by nGrabPointer/nUngrabPointer. */
+    int grabbed;
 } touch_queue_t;
 
 #endif
