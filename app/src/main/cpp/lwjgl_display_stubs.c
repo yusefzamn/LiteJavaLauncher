@@ -472,5 +472,6 @@ Java_org_lwjgl_opengl_LinuxMouse_nWarpCursor(JNIEnv *env, jclass cls, jlong disp
     q->vx = x;
     q->vy = y;
     q->last_warp_ms = (long long)ts.tv_sec * 1000 + ts.tv_nsec / 1000000;
+    fprintf(stderr, "[litejava-mouse] warp x=%d y=%d\n", (int)x, (int)y);
     pthread_mutex_unlock(&q->lock);
 }

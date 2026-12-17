@@ -333,6 +333,7 @@ Java_com_litejava_launcher_jvm_JvmBridge_pushTouch(JNIEnv *env, jclass cls, jint
         queue_xevent_locked(6, g_touch.vx, g_touch.vy, 0, 0x100);
         queue_xevent_locked(5, g_touch.vx, g_touch.vy, 1, 0x100);
     }
+    fprintf(stderr, "[litejava-mouse] touch kind=%d x=%d y=%d grabbed=%d vx=%d vy=%d\n", (int)kind, (int)x, (int)y, grabbed, g_touch.vx, g_touch.vy);
     pthread_mutex_unlock(&g_touch.lock);
 }
 
