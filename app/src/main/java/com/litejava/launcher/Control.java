@@ -4,6 +4,8 @@ package com.litejava.launcher;
 final class Control {
     static final int TYPE_KEY = 0;
     static final int TYPE_JOYSTICK = 1;
+    static final int TYPE_MOUSE_LEFT = 2;
+    static final int TYPE_MOUSE_RIGHT = 3;
 
     String id;
     String name;
@@ -14,6 +16,7 @@ final class Control {
     float yFrac;
     int sizeDp;
     float opacity = 1.0f;
+    boolean circular;
 
     Control(String id, String name, int type, int x11, boolean toggle, float xFrac, float yFrac, int sizeDp) {
         this(id, name, type, x11, toggle, xFrac, yFrac, sizeDp, 1.0f);
@@ -29,9 +32,12 @@ final class Control {
         this.yFrac = yFrac;
         this.sizeDp = sizeDp;
         this.opacity = Math.max(0.10f, Math.min(1.0f, opacity));
+        this.circular = sizeDp >= 60;
     }
 
     Control copy() {
-        return new Control(id, name, type, x11, toggle, xFrac, yFrac, sizeDp, opacity);
+        Control copy = new Control(id, name, type, x11, toggle, xFrac, yFrac, sizeDp, opacity);
+        copy.circular = circular;
+        return copy;
     }
 }

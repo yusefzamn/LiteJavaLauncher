@@ -28,7 +28,9 @@ final class ControlsIo {
             for (Control c : controls) {
                 JSONObject o = new JSONObject();
                 boolean joy = c.type == Control.TYPE_JOYSTICK;
-                int glfw = joy ? 0 : glfwFor(c.x11);
+                boolean mouseLeft = c.type == Control.TYPE_MOUSE_LEFT;
+                boolean mouseRight = c.type == Control.TYPE_MOUSE_RIGHT;
+                int glfw = (joy || mouseLeft || mouseRight) ? 0 : glfwFor(c.x11);
                 JSONArray codes = new JSONArray().put(glfw).put(0).put(0).put(0);
                 o.put("name", c.name)
                         .put("keycodes", codes)
@@ -40,14 +42,15 @@ final class ControlsIo {
                         .put("isSwipeable", false)
                         .put("passThruEnabled", false)
                         .put("opacity", c.opacity)
-                        .put("cornerRadius", joy ? c.sizeDp / 2.0 : 30.0)
+                        .put("cornerRadius", (joy || c.circular) ? c.sizeDp / 2.0 : 0.0)
                         .put("bgColor", 1291845632)
                         .put("strokeColor", -1)
                         .put("strokeWidth", 0)
                         .put("dynamicX", fraction(c.xFrac) + " * (${screen_width} - ${width})")
                         .put("dynamicY", fraction(c.yFrac) + " * (${screen_height} - ${height})")
                         .put("litejava_id", c.id)
-                        .put("litejava_type", joy ? "joystick" : "key");
+                        .put("litejava_type", joy ? "joystick" : mouseLeft ? "mouse_left" : mouseRight ? "mouse_right" : "key")
+                        .put("litejava_shape", c.circular ? "circle" : "square");
                 list.put(o);
             }
             JSONObject root = new JSONObject();
@@ -78,7 +81,10 @@ final class ControlsIo {
         for (int i = 0; i < list.length(); i++) {
             JSONObject o = list.getJSONObject(i);
             String name = o.optString("name", "");
-            boolean joy = "joystick".equals(o.optString("litejava_type", ""));
+            String liteType = o.optString("litejava_type", "");
+            boolean joy = "joystick".equals(liteType);
+            boolean mouseLeft = "mouse_left".equals(liteType);
+            boolean mouseRight = "mouse_right".equals(liteType);
             float w = (float) o.optDouble("width", 56);
             float h = (float) o.optDouble("height", w);
             int sizeDp = Math.round(joy ? w : Math.max(w, h));
@@ -104,6 +110,14 @@ final class ControlsIo {
                         clamp(xf), clamp(yf), sizeDp, clampOpacity((float) o.optDouble("opacity", 1.0))));
                 continue;
             }
+            if (mouseLeft || mouseRight) {
+                Control mouse = new Control(id, mouseLeft ? "تكسير" : "بناء",
+                        mouseLeft ? Control.TYPE_MOUSE_LEFT : Control.TYPE_MOUSE_RIGHT, 0, false,
+                        clamp(xf), clamp(yf), sizeDp, (float) o.optDouble("opacity", 1.0));
+                mouse.circular = "circle".equals(o.optString("litejava_shape", sizeDp >= 60 ? "circle" : "square"));
+                r.controls.add(mouse);
+                continue;
+            }
             int glfw = o.optJSONArray("keycodes") == null ? 0 : o.getJSONArray("keycodes").optInt(0, 0);
             int idx = KeyTable.indexOfGlfw(glfw);
             if (idx < 0 || name.isEmpty()) {         // mouse, popups, unknown keys are not supported yet
@@ -111,8 +125,10 @@ final class ControlsIo {
                 continue;
             }
             int x11 = KeyTable.X11[idx];
-            r.controls.add(new Control(id, name, Control.TYPE_KEY, x11, o.optBoolean("isToggle", false),
-                    clamp(xf), clamp(yf), sizeDp, clampOpacity((float) o.optDouble("opacity", 1.0))));
+            Control keyControl = new Control(id, name, Control.TYPE_KEY, x11, o.optBoolean("isToggle", false),
+                    clamp(xf), clamp(yf), sizeDp, clampOpacity((float) o.optDouble("opacity", 1.0)));
+            keyControl.circular = "circle".equals(o.optString("litejava_shape", sizeDp >= 60 ? "circle" : "square"));
+            r.controls.add(keyControl);
         }
         return r;
     }

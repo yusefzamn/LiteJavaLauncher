@@ -267,6 +267,7 @@ public class GameActivity extends Activity implements SurfaceHolder.Callback {
 
         setContentView(root);
         rebuildControls();
+        ensureInventoryFrame();
     }
 
     @Override
@@ -543,7 +544,7 @@ public class GameActivity extends Activity implements SurfaceHolder.Callback {
                 b.setTextColor(0xFFF2F5F8);
                 b.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
                 b.setPadding(0, 0, 0, 0);
-                b.setBackground(surface(c.sizeDp >= 60, 10));
+                b.setBackground(surface(c.circular, 10));
                 b.setText(labelFor(c));
                 applyButtonIcon(b, c);
                 v = b;
@@ -618,6 +619,11 @@ public class GameActivity extends Activity implements SurfaceHolder.Callback {
     private FrameLayout editorRoot;
     private LinearLayout editorProperties;
     private TextView editorSelectedTitle;
+    private View inventoryFrame;
+    private float inventoryX = 0.28f, inventoryY = 0.90f, inventoryWidth = 0.43f, inventoryHeight = 0.075f;
+    private float inventoryOpacity = 0.55f;
+    private boolean inventoryDragging;
+    private float inventoryDownX, inventoryDownY, inventoryStartX, inventoryStartY;
     private Control pendingEditorControl;
     private float resizeStartTouchX;
     private float resizeStartTouchY;
@@ -635,6 +641,12 @@ public class GameActivity extends Activity implements SurfaceHolder.Callback {
     private boolean onControlTouch(Control c, View v, MotionEvent e) {
         if (editMode) return onEditTouch(c, v, e);
         if (c.type == Control.TYPE_JOYSTICK) return true;
+        if (c.type == Control.TYPE_MOUSE_LEFT || c.type == Control.TYPE_MOUSE_RIGHT) {
+            int button = c.type == Control.TYPE_MOUSE_LEFT ? 1 : 3;
+            if (e.getActionMasked() == MotionEvent.ACTION_DOWN) { JvmBridge.pushMouseButton(button, true); v.setPressed(true); return true; }
+            if (e.getActionMasked() == MotionEvent.ACTION_UP || e.getActionMasked() == MotionEvent.ACTION_CANCEL) { JvmBridge.pushMouseButton(button, false); v.setPressed(false); return true; }
+            return true;
+        }
         switch (e.getActionMasked()) {
             case MotionEvent.ACTION_DOWN:
                 if (c.toggle) {
@@ -664,6 +676,7 @@ public class GameActivity extends Activity implements SurfaceHolder.Callback {
         switch (e.getActionMasked()) {
             case MotionEvent.ACTION_DOWN:
                 selectedControlId = c.id;
+                showEditorPanelForSelection();
                 if (selectionOverlay != null) selectionOverlay.invalidate();
                 refreshEditorProperties();
                 handler.removeCallbacks(editorLongPress);
@@ -701,6 +714,7 @@ public class GameActivity extends Activity implements SurfaceHolder.Callback {
                     c.xFrac = Math.max(0f, Math.min(1f, v.getX() / free));
                     c.yFrac = Math.max(0f, Math.min(1f, v.getY() / freeY));
                     saveLayout();
+                    showEditorPanelForSelection();
                     refreshEditorProperties();
                 }
                 return true;
@@ -723,7 +737,9 @@ public class GameActivity extends Activity implements SurfaceHolder.Callback {
 
         SelectionOverlay(Context context) {
             super(context);
-            setClickable(false);
+            // Must be clickable so its empty-area tap handler can dismiss the side panel.
+            // It returns false for normal control-body touches, preserving drag handling.
+            setClickable(true);
             setFocusable(false);
             framePaint.setStyle(Paint.Style.STROKE);
             framePaint.setStrokeWidth(dp(2));
@@ -795,11 +811,26 @@ public class GameActivity extends Activity implements SurfaceHolder.Callback {
             if (action == MotionEvent.ACTION_DOWN) {
                 Control c = selectedControl();
                 View target = selectedView();
-                if (c == null || target == null) return false;
+                if (c == null || target == null) {
+                    if (editorRoot != null && editorRoot.getChildCount() > 0) {
+                        View panel = editorRoot.getChildAt(0);
+                        if (panel.getVisibility() == View.VISIBLE) panel.setVisibility(View.GONE);
+                    }
+                    return false;
+                }
                 float hx = handleX(c, target);
                 float hy = handleY(c, target);
                 float hit = dp(22);
                 if (Math.abs(e.getX() - hx) > hit || Math.abs(e.getY() - hy) > hit) {
+                    if (editorRoot != null && editorRoot.getChildCount() > 0) {
+                        View panel = editorRoot.getChildAt(0);
+                        float px = e.getX(), py = e.getY();
+                        if (panel.getVisibility() == View.VISIBLE
+                                && (px < panel.getX() || px > panel.getX() + panel.getWidth()
+                                || py < panel.getY() || py > panel.getY() + panel.getHeight())) {
+                            panel.setVisibility(View.GONE);
+                        }
+                    }
                     return false; // Let the actual control receive body-drag touches.
                 }
                 resizingControl = c;
@@ -819,11 +850,11 @@ public class GameActivity extends Activity implements SurfaceHolder.Callback {
                 float dy = e.getY() - resizeStartTouchY;
                 int nextSize = resizeStartSizeDp + Math.round(((dx + dy) * 0.5f) / density);
                 nextSize = Math.max(10, Math.min(1000, nextSize));
-                boolean wasOval = resizingControl.sizeDp >= 60;
+                boolean wasOval = resizingControl.circular;
                 resizingControl.sizeDp = nextSize;
-                if (resizingControl.type == Control.TYPE_KEY && wasOval != (nextSize >= 60)
+                if (resizingControl.type == Control.TYPE_KEY && wasOval != resizingControl.circular
                         && resizingView instanceof Button) {
-                    ((Button) resizingView).setBackground(surface(nextSize >= 60, 10));
+                    ((Button) resizingView).setBackground(surface(resizingControl.circular, 10));
                 }
 
                 int px = dp(nextSize);
@@ -917,13 +948,17 @@ public class GameActivity extends Activity implements SurfaceHolder.Callback {
 
         editorRoot = new FrameLayout(this);
         editorRoot.setBackgroundColor(0x00000000);
+        editorRoot.setClickable(false);
+        Control initialSelected = findSelectedControl();
+        boolean panelOnLeft = initialSelected == null || initialSelected.xFrac >= 0.5f;
         FrameLayout.LayoutParams panelLp = new FrameLayout.LayoutParams(dp(238),
-                ViewGroup.LayoutParams.MATCH_PARENT, Gravity.TOP | Gravity.START);
+                ViewGroup.LayoutParams.MATCH_PARENT, Gravity.TOP | (panelOnLeft ? Gravity.START : Gravity.END));
         LinearLayout panel = new LinearLayout(this);
         panel.setOrientation(LinearLayout.VERTICAL);
         panel.setPadding(dp(10), dp(10), dp(10), dp(10));
         panel.setBackground(editorCard(0xFF101827, 0xFF26374D));
         panel.setClickable(true);
+        panel.setOnClickListener(v -> { });
         editorRoot.addView(panel, panelLp);
 
         // Left panel header and item list.
@@ -954,6 +989,7 @@ public class GameActivity extends Activity implements SurfaceHolder.Callback {
             itemList.addView(row, rowLp);
             row.setOnClickListener(v -> {
                 selectedControlId = item.id;
+                showEditorPanelForSelection();
                 selectionOverlay.invalidate();
                 refreshEditorProperties();
             });
@@ -962,20 +998,8 @@ public class GameActivity extends Activity implements SurfaceHolder.Callback {
         LinearLayout actions = new LinearLayout(this);
         actions.setGravity(Gravity.CENTER);
         panel.addView(actions, new LinearLayout.LayoutParams(-1, dp(44)));
-        addCompactEditorButton(actions, "+ زر", () -> {
-            recordUndo();
-            Control added = new Control("k" + System.currentTimeMillis(), "زر جديد", Control.TYPE_KEY,
-                    9, false, 0.72f, 0.52f, 56);
-            controls.add(added);
-            selectedControlId = added.id;
-            saveLayout();
-            rebuildControls();
-            reopenEditorPanel();
-        });
-        addCompactEditorButton(actions, "خصائص", () -> {
-            Control selected = findSelectedControl();
-            if (selected != null) openEditor(selected, false);
-        });
+        addCompactEditorButton(actions, "+ زر", this::showAddControlDialog);
+        addCompactEditorButton(actions, "إطار الإنفنتوري", this::showInventoryFrameProperties);
         addCompactEditorButton(actions, "حذف", () -> {
             Control selected = findSelectedControl();
             if (selected == null || selected.type == Control.TYPE_JOYSTICK) {
@@ -1019,31 +1043,7 @@ public class GameActivity extends Activity implements SurfaceHolder.Callback {
         addCompactEditorButton(presetTools, "القوالب", this::showHudPresets);
         addCompactEditorButton(presetTools, "تم", this::closeHudEditor);
 
-        // Toolbar along the top edge of the live preview, like the supplied reference.
-        LinearLayout toolbar = new LinearLayout(this);
-        toolbar.setGravity(Gravity.CENTER_VERTICAL | Gravity.RIGHT);
-        toolbar.setPadding(dp(8), dp(4), dp(8), dp(4));
-        toolbar.setBackground(editorCard(0xEE111B2A, 0xFF26374D));
-        toolbar.setClickable(true);
-        FrameLayout.LayoutParams toolbarLp = new FrameLayout.LayoutParams(-1, dp(48),
-                Gravity.TOP | Gravity.END);
-        toolbarLp.leftMargin = dp(246);
-        toolbarLp.rightMargin = dp(8);
-        toolbarLp.topMargin = dp(6);
-        editorRoot.addView(toolbar, toolbarLp);
-        addCompactEditorButton(toolbar, "Bedrock / Java", this::showHudPresets);
-        addCompactEditorButton(toolbar, "＋", () -> {
-            recordUndo();
-            Control added = new Control("k" + System.currentTimeMillis(), "زر جديد", Control.TYPE_KEY,
-                    9, false, 0.72f, 0.52f, 56);
-            controls.add(added);
-            selectedControlId = added.id;
-            saveLayout();
-            rebuildControls();
-            reopenEditorPanel();
-        });
-        addCompactEditorButton(toolbar, "JSON", () -> startFileIo(REQ_EXPORT));
-
+        // The old JSON / add / preset toolbar was removed; all editing actions live in the side panel.
         TextView hint = editorText("اسحب أي زر في المعاينة لتغيير مكانه", 12, 0xFFFFFFFF, true);
         hint.setGravity(Gravity.CENTER);
         hint.setBackground(editorCard(0xAA17283D, 0x553FFFFF));
@@ -1052,7 +1052,19 @@ public class GameActivity extends Activity implements SurfaceHolder.Callback {
         hintLp.topMargin = dp(62);
         editorRoot.addView(hint, hintLp);
         overlay.addView(editorRoot, new FrameLayout.LayoutParams(-1, -1));
+        ensureInventoryFrame();
         refreshEditorProperties();
+    }
+
+    private void showEditorPanelForSelection() {
+        if (editorRoot == null || editorRoot.getChildCount() == 0) return;
+        View panel = editorRoot.getChildAt(0);
+        Control selected = findSelectedControl();
+        FrameLayout.LayoutParams lp = (FrameLayout.LayoutParams) panel.getLayoutParams();
+        lp.gravity = Gravity.TOP | (selected == null || selected.xFrac >= 0.5f ? Gravity.START : Gravity.END);
+        panel.setLayoutParams(lp);
+        panel.setVisibility(View.VISIBLE);
+        panel.bringToFront();
     }
 
     private TextView editorText(String value, int size, int color, boolean bold) {
@@ -1100,6 +1112,21 @@ public class GameActivity extends Activity implements SurfaceHolder.Callback {
             return;
         }
         if (editorSelectedTitle != null) editorSelectedTitle.setText("العنصر المحدد: " + c.name);
+        if (c.type == Control.TYPE_KEY || c.type == Control.TYPE_MOUSE_LEFT || c.type == Control.TYPE_MOUSE_RIGHT) {
+            LinearLayout shapeRow = new LinearLayout(this);
+            shapeRow.setGravity(Gravity.CENTER);
+            editorProperties.addView(shapeRow, new LinearLayout.LayoutParams(-1, dp(38)));
+            addCompactEditorButton(shapeRow, "دائري", () -> {
+                recordUndo(); c.circular = true; View v = views.get(c.id);
+                if (v instanceof Button) ((Button) v).setBackground(surface(true, 10));
+                saveLayout(); refreshEditorProperties();
+            });
+            addCompactEditorButton(shapeRow, "مربع", () -> {
+                recordUndo(); c.circular = false; View v = views.get(c.id);
+                if (v instanceof Button) ((Button) v).setBackground(surface(false, 10));
+                saveLayout(); refreshEditorProperties();
+            });
+        }
         addEditorSlider("الحجم", c.sizeDp - 10, 990, progress -> {
             c.sizeDp = progress + 10;
             View v = views.get(c.id);
@@ -1147,6 +1174,7 @@ public class GameActivity extends Activity implements SurfaceHolder.Callback {
         pendingEditorControl = null;
         selectedControlId = null;
         editMode = false;
+        if (inventoryFrame != null) { inventoryFrame.setVisibility(View.VISIBLE); inventoryFrame.setAlpha(inventoryOpacity); inventoryFrame.setOnTouchListener(null); }
         saveLayout();
         rebuildControls();
     }
@@ -1160,6 +1188,90 @@ public class GameActivity extends Activity implements SurfaceHolder.Callback {
         lp.setMargins(dp(3), 0, dp(3), 0);
         parent.addView(button, lp);
         button.setOnClickListener(v -> action.run());
+    }
+
+    private void showAddControlDialog() {
+        final String[] choices = {"زر لوحة مفاتيح", "زر الماوس الأيسر - تكسير", "زر الماوس الأيمن - بناء"};
+        new AlertDialog.Builder(this).setTitle("إضافة عنصر").setItems(choices, (d, which) -> {
+            recordUndo();
+            String id = "k" + System.currentTimeMillis();
+            Control added;
+            if (which == 1) added = new Control(id, "تكسير", Control.TYPE_MOUSE_LEFT, 0, false, 0.78f, 0.68f, 58);
+            else if (which == 2) added = new Control(id, "بناء", Control.TYPE_MOUSE_RIGHT, 0, false, 0.86f, 0.68f, 58);
+            else added = new Control(id, "زر جديد", Control.TYPE_KEY, 9, false, 0.72f, 0.52f, 56);
+            controls.add(added); selectedControlId = added.id; saveLayout(); rebuildControls(); reopenEditorPanel();
+        }).setNegativeButton("إلغاء", null).show();
+    }
+
+    private void showInventoryFrameProperties() {
+        LinearLayout box = new LinearLayout(this); box.setOrientation(LinearLayout.VERTICAL);
+        box.setPadding(dp(18), dp(8), dp(18), dp(8));
+        TextView widthLabel = editorText("العرض: " + Math.round(inventoryWidth * 100) + "%", 12, 0xFFEAF2FA, false); box.addView(widthLabel);
+        SeekBar width = new SeekBar(this); width.setMax(70); width.setProgress(Math.max(10, Math.round(inventoryWidth * 100) - 10)); box.addView(width);
+        TextView heightLabel = editorText("الارتفاع: " + Math.round(inventoryHeight * 100) + "%", 12, 0xFFEAF2FA, false); box.addView(heightLabel);
+        SeekBar height = new SeekBar(this); height.setMax(20); height.setProgress(Math.max(1, Math.round(inventoryHeight * 100) - 3)); box.addView(height);
+        TextView alphaLabel = editorText("شفافية اللعب: " + Math.round(inventoryOpacity * 100) + "%", 12, 0xFFEAF2FA, false); box.addView(alphaLabel);
+        SeekBar alpha = new SeekBar(this); alpha.setMax(100); alpha.setProgress(Math.round(inventoryOpacity * 100)); box.addView(alpha);
+        width.setOnSeekBarChangeListener(simpleSeek((v) -> { inventoryWidth = (v + 10) / 100f; widthLabel.setText("العرض: " + (v + 10) + "%"); }));
+        height.setOnSeekBarChangeListener(simpleSeek((v) -> { inventoryHeight = (v + 3) / 100f; heightLabel.setText("الارتفاع: " + (v + 3) + "%"); }));
+        alpha.setOnSeekBarChangeListener(simpleSeek((v) -> { inventoryOpacity = Math.max(0.05f, v / 100f); alphaLabel.setText("شفافية اللعب: " + v + "%"); if (inventoryFrame != null && !editMode) inventoryFrame.setAlpha(inventoryOpacity); }));
+        new AlertDialog.Builder(this).setTitle("إطار الإنفنتوري") .setView(box).setPositiveButton("حفظ", (d,w) -> {
+            prefs.edit().putFloat("hud_inventory_width",inventoryWidth).putFloat("hud_inventory_height",inventoryHeight).putFloat("hud_inventory_opacity",inventoryOpacity).apply();
+            if (inventoryFrame != null) { FrameLayout.LayoutParams lp=(FrameLayout.LayoutParams)inventoryFrame.getLayoutParams(); lp.width=Math.max(dp(100),Math.round(overlay.getWidth()*inventoryWidth)); lp.height=Math.max(dp(24),Math.round(overlay.getHeight()*inventoryHeight)); inventoryFrame.setLayoutParams(lp); inventoryFrame.setAlpha(1f); }
+        }).setNegativeButton("إلغاء", null).show();
+    }
+
+    private interface SeekChanged { void changed(int value); }
+    private SeekBar.OnSeekBarChangeListener simpleSeek(SeekChanged changed) {
+        return new SeekBar.OnSeekBarChangeListener() { public void onProgressChanged(SeekBar b,int v,boolean f){ if(f) changed.changed(v); } public void onStartTrackingTouch(SeekBar b){} public void onStopTrackingTouch(SeekBar b){} };
+    }
+
+    private void ensureInventoryFrame() {
+        if (inventoryFrame == null) {
+            inventoryFrame = new View(this) {
+                private final Paint p = new Paint(Paint.ANTI_ALIAS_FLAG);
+                @Override protected void onDraw(Canvas canvas) {
+                    super.onDraw(canvas);
+                    float w = getWidth(), h = getHeight();
+                    p.setStyle(Paint.Style.FILL); p.setColor(0x44000000); canvas.drawRoundRect(0,0,w,h,dp(5),dp(5),p);
+                    p.setStyle(Paint.Style.STROKE); p.setStrokeWidth(dp(2)); p.setColor(0x99FFFFFF); canvas.drawRoundRect(dp(1),dp(1),w-dp(1),h-dp(1),dp(5),dp(5),p);
+                    p.setStrokeWidth(dp(1)); for (int i=1;i<9;i++) canvas.drawLine(w*i/9f,dp(3),w*i/9f,h-dp(3),p);
+                }
+            };
+            overlay.addView(inventoryFrame);
+            inventoryX=prefs.getFloat("hud_inventory_x",0.28f); inventoryY=prefs.getFloat("hud_inventory_y",0.90f);
+            inventoryWidth=prefs.getFloat("hud_inventory_width",0.43f); inventoryHeight=prefs.getFloat("hud_inventory_height",0.075f);
+            inventoryOpacity=prefs.getFloat("hud_inventory_opacity",0.28f);
+            inventoryFrame.post(() -> {
+                int w=Math.max(dp(100),Math.round(overlay.getWidth()*inventoryWidth));
+                int h=Math.max(dp(24),Math.round(overlay.getHeight()*inventoryHeight));
+                FrameLayout.LayoutParams lp=new FrameLayout.LayoutParams(w,h); inventoryFrame.setLayoutParams(lp);
+                inventoryFrame.setX(inventoryX*Math.max(1,overlay.getWidth()-w));
+                inventoryFrame.setY(Math.min(overlay.getHeight()-h,inventoryY*Math.max(1,overlay.getHeight()-h)));
+            });
+        }
+        inventoryFrame.setVisibility(View.VISIBLE);
+        inventoryFrame.setAlpha(editMode ? 1f : inventoryOpacity);
+        inventoryFrame.setOnTouchListener((v,e) -> {
+            if (!editMode) return false;
+            if (e.getActionMasked()==MotionEvent.ACTION_DOWN) {
+                inventoryDragging=true; inventoryDownX=e.getRawX(); inventoryDownY=e.getRawY();
+                inventoryStartX=v.getX(); inventoryStartY=v.getY(); recordUndo(); return true;
+            }
+            if (e.getActionMasked()==MotionEvent.ACTION_MOVE && inventoryDragging) {
+                float nx=inventoryStartX+e.getRawX()-inventoryDownX, ny=inventoryStartY+e.getRawY()-inventoryDownY;
+                v.setX(Math.max(0,Math.min(nx,overlay.getWidth()-v.getWidth())));
+                v.setY(Math.max(0,Math.min(ny,overlay.getHeight()-v.getHeight()))); return true;
+            }
+            if (e.getActionMasked()==MotionEvent.ACTION_UP || e.getActionMasked()==MotionEvent.ACTION_CANCEL) {
+                inventoryDragging=false;
+                inventoryX=v.getX()/Math.max(1f,overlay.getWidth()-v.getWidth());
+                inventoryY=v.getY()/Math.max(1f,overlay.getHeight()-v.getHeight());
+                prefs.edit().putFloat("hud_inventory_x",inventoryX).putFloat("hud_inventory_y",inventoryY).apply();
+                return true;
+            }
+            return true;
+        });
     }
 
     private void showHudPresets() {
