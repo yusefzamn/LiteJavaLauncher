@@ -287,9 +287,42 @@ public class GameActivity extends Activity implements SurfaceHolder.Callback {
     }
 
     @Override
+    protected void onResume() {
+        super.onResume();
+        handler.removeCallbacks(hudVisibilityUpdater);
+        handler.post(hudVisibilityUpdater);
+    }
+
+    @Override
     protected void onPause() {
+        handler.removeCallbacks(hudVisibilityUpdater);
         super.onPause();
         releaseAll();
+    }
+
+    private final Runnable hudVisibilityUpdater = new Runnable() {
+        @Override
+        public void run() {
+            updateHudVisibility();
+            handler.postDelayed(this, 250);
+        }
+    };
+
+    private void updateHudVisibility() {
+        if (overlay == null) return;
+
+        boolean visible = editMode || JvmBridge.isGrabbed();
+
+        for (Control c : controls) {
+            View v = views.get(c.id);
+            if (v != null) {
+                v.setVisibility(visible ? View.VISIBLE : View.GONE);
+            }
+        }
+
+        if (inventoryFrame != null) {
+            inventoryFrame.setVisibility(visible ? View.VISIBLE : View.GONE);
+        }
     }
 
     // ---------- Surface touch: tap = place, long press = break, drag = camera ----------
@@ -578,6 +611,7 @@ public class GameActivity extends Activity implements SurfaceHolder.Callback {
         }
         selectionOverlay.setVisibility(editMode ? View.VISIBLE : View.GONE);
         layoutControls();
+        updateHudVisibility();
         selectionOverlay.invalidate();
         if (editorRoot != null) editorRoot.bringToFront();
     }
@@ -1093,7 +1127,7 @@ public class GameActivity extends Activity implements SurfaceHolder.Callback {
         LinearLayout itemList = new LinearLayout(this);
         itemList.setOrientation(LinearLayout.VERTICAL);
         itemScroll.addView(itemList);
-        panel.addView(itemScroll, new LinearLayout.LayoutParams(-1, 0, 1f));
+        panel.addView(itemScroll, new LinearLayout.LayoutParams(-1, dp(115)));
         for (Control c : new ArrayList<>(controls)) {
             final Control item = c;
             Button row = new Button(this);
@@ -1145,9 +1179,12 @@ public class GameActivity extends Activity implements SurfaceHolder.Callback {
         editorSelectedTitle = editorText("اختر عنصرًا", 13, 0xFFF1F5FA, true);
         editorSelectedTitle.setGravity(Gravity.RIGHT | Gravity.CENTER_VERTICAL);
         panel.addView(editorSelectedTitle, new LinearLayout.LayoutParams(-1, dp(32)));
+        ScrollView propertiesScroll = new ScrollView(this);
+        propertiesScroll.setFillViewport(false);
         editorProperties = new LinearLayout(this);
         editorProperties.setOrientation(LinearLayout.VERTICAL);
-        panel.addView(editorProperties, new LinearLayout.LayoutParams(-1, dp(340)));
+        propertiesScroll.addView(editorProperties);
+        panel.addView(propertiesScroll, new LinearLayout.LayoutParams(-1, 0, 1f));
 
         LinearLayout bottomTools = new LinearLayout(this);
         bottomTools.setGravity(Gravity.CENTER);
@@ -1562,7 +1599,8 @@ public class GameActivity extends Activity implements SurfaceHolder.Callback {
             });
         }
 
-        inventoryFrame.setVisibility(View.VISIBLE);
+        inventoryFrame.setVisibility(
+                editMode || JvmBridge.isGrabbed() ? View.VISIBLE : View.GONE);
         inventoryFrame.setAlpha(editMode ? 1f : inventoryOpacity);
         inventoryFrame.setOnTouchListener((view, event) -> {
             int action = event.getActionMasked();
