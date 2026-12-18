@@ -1182,9 +1182,10 @@ public class GameActivity extends Activity implements SurfaceHolder.Callback {
         pendingEditorControl = null;
         selectedControlId = null;
         editMode = false;
-        if (inventoryFrame != null) { inventoryFrame.setVisibility(View.VISIBLE); inventoryFrame.setAlpha(inventoryOpacity); inventoryFrame.setOnTouchListener(null); }
+        if (inventoryFrame != null) { inventoryFrame.setVisibility(View.VISIBLE); inventoryFrame.setAlpha(inventoryOpacity); }
         saveLayout();
         rebuildControls();
+        ensureInventoryFrame();
     }
 
     private void addCompactEditorButton(LinearLayout parent, String text, Runnable action) {
