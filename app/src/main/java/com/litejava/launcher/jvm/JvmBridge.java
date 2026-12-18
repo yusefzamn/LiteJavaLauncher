@@ -27,6 +27,8 @@ public final class JvmBridge {
     public static native void pushKeyCode(int keycode, boolean down);
     /** Mouse button at the crosshair/cursor: 1 = left (break), 3 = right (place). */
     public static native void pushMouseButton(int button, boolean down);
+    /** Moves the virtual mouse cursor by a relative delta without changing touch-pointer state. */
+    public static native void pushMouseMove(int dx, int dy);
     /** True while LWJGL has the mouse grabbed (in game, not in menus). */
     public static native boolean isGrabbed();
     /** Sends a FocusIn event so the game does not auto-pause at start. */

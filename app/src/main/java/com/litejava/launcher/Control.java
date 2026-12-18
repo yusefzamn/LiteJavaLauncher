@@ -11,7 +11,8 @@ final class Control {
     String name;
     int type;
     int x11;          // X11 keycode sent to the game (keys only)
-    boolean toggle;   // "شافعي": press once to hold, press again to release
+    boolean toggle;   // press once to hold, press again to release
+    boolean dragAim;  // move the aim while this mouse button is held
     float xFrac;
     float yFrac;
     int sizeDp;
@@ -38,6 +39,7 @@ final class Control {
     Control copy() {
         Control copy = new Control(id, name, type, x11, toggle, xFrac, yFrac, sizeDp, opacity);
         copy.circular = circular;
+        copy.dragAim = dragAim;
         return copy;
     }
 }

@@ -50,7 +50,8 @@ final class ControlsIo {
                         .put("dynamicY", fraction(c.yFrac) + " * (${screen_height} - ${height})")
                         .put("litejava_id", c.id)
                         .put("litejava_type", joy ? "joystick" : mouseLeft ? "mouse_left" : mouseRight ? "mouse_right" : "key")
-                        .put("litejava_shape", c.circular ? "circle" : "square");
+                        .put("litejava_shape", c.circular ? "circle" : "square")
+                        .put("litejava_drag_aim", c.dragAim);
                 list.put(o);
             }
             JSONObject root = new JSONObject();
@@ -112,8 +113,10 @@ final class ControlsIo {
             }
             if (mouseLeft || mouseRight) {
                 Control mouse = new Control(id, mouseLeft ? "تكسير" : "بناء",
-                        mouseLeft ? Control.TYPE_MOUSE_LEFT : Control.TYPE_MOUSE_RIGHT, 0, false,
-                        clamp(xf), clamp(yf), sizeDp, (float) o.optDouble("opacity", 1.0));
+                        mouseLeft ? Control.TYPE_MOUSE_LEFT : Control.TYPE_MOUSE_RIGHT, 0,
+                        o.optBoolean("isToggle", false), clamp(xf), clamp(yf), sizeDp,
+                        (float) o.optDouble("opacity", 1.0));
+                mouse.dragAim = o.optBoolean("litejava_drag_aim", false);
                 mouse.circular = "circle".equals(o.optString("litejava_shape", sizeDp >= 60 ? "circle" : "square"));
                 r.controls.add(mouse);
                 continue;

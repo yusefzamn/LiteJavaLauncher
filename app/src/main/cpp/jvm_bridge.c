@@ -377,6 +377,18 @@ Java_com_litejava_launcher_jvm_JvmBridge_pushMouseButton(JNIEnv *env, jclass cls
     pthread_mutex_unlock(&g_touch.lock);
 }
 
+JNIEXPORT void JNICALL
+Java_com_litejava_launcher_jvm_JvmBridge_pushMouseMove(JNIEnv *env, jclass cls, jint dx, jint dy) {
+    (void)env;
+    (void)cls;
+    pthread_mutex_lock(&g_touch.lock);
+    g_touch.vx += (int)dx;
+    g_touch.vy += (int)dy;
+    clamp_virtual_cursor();
+    queue_xevent_locked(6, g_touch.vx, g_touch.vy, 0, 0x100);
+    pthread_mutex_unlock(&g_touch.lock);
+}
+
 JNIEXPORT jboolean JNICALL
 Java_com_litejava_launcher_jvm_JvmBridge_isGrabbed(JNIEnv *env, jclass cls) {
     (void)env;

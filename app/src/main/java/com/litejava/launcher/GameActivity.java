@@ -65,7 +65,8 @@ public class GameActivity extends Activity implements SurfaceHolder.Callback {
 
     private final List<Control> controls = new ArrayList<>();
     private final Map<String, View> views = new HashMap<>();
-    private final Set<String> latched = new HashSet<>();   // toggle keys currently held
+    private final Set<String> latched = new HashSet<>();   // toggle keys and mouse buttons currently held
+    private final Map<String, float[]> mouseDragPoints = new HashMap<>();
     private final Handler handler = new Handler(Looper.getMainLooper());
     private SharedPreferences prefs;
     private FrameLayout overlay;
@@ -423,8 +424,18 @@ public class GameActivity extends Activity implements SurfaceHolder.Callback {
         cameraPointerId = MotionEvent.INVALID_POINTER_ID;
         joystickPointerId = MotionEvent.INVALID_POINTER_ID;
         for (Control c : controls) {
-            if (latched.remove(c.id) && c.type == Control.TYPE_KEY) setKey(c.x11, false);
+            if (c.type == Control.TYPE_KEY) {
+                if (latched.remove(c.id)) setKey(c.x11, false);
+            } else if (c.type == Control.TYPE_MOUSE_LEFT || c.type == Control.TYPE_MOUSE_RIGHT) {
+                latched.remove(c.id);
+                JvmBridge.pushMouseButton(c.type == Control.TYPE_MOUSE_LEFT ? 1 : 3, false);
+            }
+            mouseDragPoints.remove(c.id);
             View controlView = views.get(c.id);
+            if (controlView != null) {
+                controlView.setPressed(false);
+                if (controlView instanceof Button) ((Button) controlView).setText(labelFor(c));
+            }
             if (c.type == Control.TYPE_JOYSTICK && controlView instanceof Joystick) {
                 ((Joystick) controlView).releaseStick();
             }
@@ -651,8 +662,51 @@ public class GameActivity extends Activity implements SurfaceHolder.Callback {
         if (c.type == Control.TYPE_JOYSTICK) return true;
         if (c.type == Control.TYPE_MOUSE_LEFT || c.type == Control.TYPE_MOUSE_RIGHT) {
             int button = c.type == Control.TYPE_MOUSE_LEFT ? 1 : 3;
-            if (e.getActionMasked() == MotionEvent.ACTION_DOWN) { JvmBridge.pushMouseButton(button, true); v.setPressed(true); return true; }
-            if (e.getActionMasked() == MotionEvent.ACTION_UP || e.getActionMasked() == MotionEvent.ACTION_CANCEL) { JvmBridge.pushMouseButton(button, false); v.setPressed(false); return true; }
+            int action = e.getActionMasked();
+
+            if (action == MotionEvent.ACTION_DOWN) {
+                mouseDragPoints.put(c.id, new float[] {e.getX(), e.getY()});
+                if (c.toggle) {
+                    if (latched.remove(c.id)) {
+                        JvmBridge.pushMouseButton(button, false);
+                    } else {
+                        latched.add(c.id);
+                        JvmBridge.pushMouseButton(button, true);
+                    }
+                    if (v instanceof Button) ((Button) v).setText(labelFor(c));
+                    v.setPressed(latched.contains(c.id));
+                } else {
+                    JvmBridge.pushMouseButton(button, true);
+                    v.setPressed(true);
+                }
+                return true;
+            }
+
+            if (action == MotionEvent.ACTION_MOVE) {
+                float[] last = mouseDragPoints.get(c.id);
+                boolean held = c.toggle ? latched.contains(c.id) : v.isPressed();
+                if (c.dragAim && held && last != null && overlay != null
+                        && overlay.getWidth() > 0 && overlay.getHeight() > 0) {
+                    float dx = e.getX() - last[0];
+                    float dy = e.getY() - last[1];
+                    int gameDx = Math.round(dx * GAME_WIDTH / overlay.getWidth());
+                    int gameDy = Math.round(dy * GAME_HEIGHT / overlay.getHeight());
+                    if (gameDx != 0 || gameDy != 0) JvmBridge.pushMouseMove(gameDx, gameDy);
+                }
+                mouseDragPoints.put(c.id, new float[] {e.getX(), e.getY()});
+                return true;
+            }
+
+            if (action == MotionEvent.ACTION_UP || action == MotionEvent.ACTION_CANCEL) {
+                mouseDragPoints.remove(c.id);
+                if (!c.toggle) {
+                    JvmBridge.pushMouseButton(button, false);
+                    v.setPressed(false);
+                } else {
+                    v.setPressed(latched.contains(c.id));
+                }
+                return true;
+            }
             return true;
         }
         switch (e.getActionMasked()) {
@@ -977,6 +1031,18 @@ public class GameActivity extends Activity implements SurfaceHolder.Callback {
         sub.setGravity(Gravity.RIGHT | Gravity.CENTER_VERTICAL);
         panel.addView(sub, new LinearLayout.LayoutParams(-1, dp(30)));
 
+        CheckBox gestures = new CheckBox(this);
+        gestures.setText("إيماءات التكسير والبناء من الشاشة");
+        gestures.setTextColor(0xFFEAF2FA);
+        gestures.setChecked(actionsEnabled);
+        panel.addView(gestures, new LinearLayout.LayoutParams(-1, dp(42)));
+        gestures.setOnCheckedChangeListener((button, checked) -> {
+            if (actionsEnabled == checked) return;
+            recordUndo();
+            actionsEnabled = checked;
+            saveLayout();
+        });
+
         ScrollView itemScroll = new ScrollView(this);
         LinearLayout itemList = new LinearLayout(this);
         itemList.setOrientation(LinearLayout.VERTICAL);
@@ -1015,8 +1081,12 @@ public class GameActivity extends Activity implements SurfaceHolder.Callback {
                 return;
             }
             recordUndo();
-            controls.remove(selected);
             latched.remove(selected.id);
+            if (selected.type == Control.TYPE_MOUSE_LEFT || selected.type == Control.TYPE_MOUSE_RIGHT) {
+                JvmBridge.pushMouseButton(selected.type == Control.TYPE_MOUSE_LEFT ? 1 : 3, false);
+            }
+            mouseDragPoints.remove(selected.id);
+            controls.remove(selected);
             selectedControlId = controls.isEmpty() ? null : controls.get(0).id;
             saveLayout();
             rebuildControls();
@@ -1031,7 +1101,7 @@ public class GameActivity extends Activity implements SurfaceHolder.Callback {
         panel.addView(editorSelectedTitle, new LinearLayout.LayoutParams(-1, dp(32)));
         editorProperties = new LinearLayout(this);
         editorProperties.setOrientation(LinearLayout.VERTICAL);
-        panel.addView(editorProperties, new LinearLayout.LayoutParams(-1, dp(250)));
+        panel.addView(editorProperties, new LinearLayout.LayoutParams(-1, dp(340)));
 
         LinearLayout bottomTools = new LinearLayout(this);
         bottomTools.setGravity(Gravity.CENTER);
@@ -1135,6 +1205,39 @@ public class GameActivity extends Activity implements SurfaceHolder.Callback {
                 saveLayout(); refreshEditorProperties();
             });
         }
+        if (c.type == Control.TYPE_MOUSE_LEFT || c.type == Control.TYPE_MOUSE_RIGHT) {
+            CheckBox mouseToggle = new CheckBox(this);
+            mouseToggle.setText("تبديل الضغط: ضغطة للتثبيت وضغطة للتحرير");
+            mouseToggle.setTextColor(0xFFEAF2FA);
+            mouseToggle.setChecked(c.toggle);
+            editorProperties.addView(mouseToggle);
+            mouseToggle.setOnCheckedChangeListener((button, checked) -> {
+                if (c.toggle == checked) return;
+                recordUndo();
+                View controlView = views.get(c.id);
+                if (latched.remove(c.id) || (controlView != null && controlView.isPressed())) {
+                    JvmBridge.pushMouseButton(c.type == Control.TYPE_MOUSE_LEFT ? 1 : 3, false);
+                }
+                mouseDragPoints.remove(c.id);
+                if (controlView != null) controlView.setPressed(false);
+                c.toggle = checked;
+                saveLayout();
+                if (controlView instanceof Button) ((Button) controlView).setText(labelFor(c));
+            });
+
+            CheckBox dragAim = new CheckBox(this);
+            dragAim.setText("تحريك التصويب أثناء استمرار الضغط");
+            dragAim.setTextColor(0xFFEAF2FA);
+            dragAim.setChecked(c.dragAim);
+            editorProperties.addView(dragAim);
+            dragAim.setOnCheckedChangeListener((button, checked) -> {
+                if (c.dragAim == checked) return;
+                recordUndo();
+                c.dragAim = checked;
+                saveLayout();
+            });
+        }
+
         addEditorSlider("الحجم", c.sizeDp - 10, 990, progress -> {
             c.sizeDp = progress + 10;
             View v = views.get(c.id);
@@ -1568,6 +1671,17 @@ public class GameActivity extends Activity implements SurfaceHolder.Callback {
         toggle.setChecked(c.toggle);
         if (c.type == Control.TYPE_KEY) box.addView(toggle);
 
+        final CheckBox mouseToggle = new CheckBox(this);
+        mouseToggle.setText("تبديل الضغط: يظل زر الماوس مضغوطًا حتى تضغط مرة أخرى");
+        mouseToggle.setChecked(c.toggle);
+        final CheckBox dragAim = new CheckBox(this);
+        dragAim.setText("تحريك التصويب أثناء استمرار الضغط");
+        dragAim.setChecked(c.dragAim);
+        if (c.type == Control.TYPE_MOUSE_LEFT || c.type == Control.TYPE_MOUSE_RIGHT) {
+            box.addView(mouseToggle);
+            box.addView(dragAim);
+        }
+
         TextView sizeLabel = new TextView(this);
         sizeLabel.setText("الحجم: " + c.sizeDp + " dp");
         sizeLabel.setTextColor(0xFFEAF2FC);
@@ -1614,6 +1728,17 @@ public class GameActivity extends Activity implements SurfaceHolder.Callback {
                         if (!value.isEmpty()) c.name = value;
                         c.x11 = KeyTable.X11[key.getSelectedItemPosition()];
                         c.toggle = toggle.isChecked();
+                    } else if (c.type == Control.TYPE_MOUSE_LEFT || c.type == Control.TYPE_MOUSE_RIGHT) {
+                        if (c.toggle != mouseToggle.isChecked()) {
+                            View controlView = views.get(c.id);
+                            if (latched.remove(c.id) || (controlView != null && controlView.isPressed())) {
+                                JvmBridge.pushMouseButton(c.type == Control.TYPE_MOUSE_LEFT ? 1 : 3, false);
+                            }
+                            mouseDragPoints.remove(c.id);
+                            if (controlView != null) controlView.setPressed(false);
+                        }
+                        c.toggle = mouseToggle.isChecked();
+                        c.dragAim = dragAim.isChecked();
                     }
                     if (isNew) controls.add(c);
                     saveLayout();
@@ -1623,8 +1748,12 @@ public class GameActivity extends Activity implements SurfaceHolder.Callback {
         if (!isNew) {
             builder.setNeutralButton("حذف العنصر", (d, which) -> {
                 recordUndo();
-                controls.remove(c);
                 latched.remove(c.id);
+                if (c.type == Control.TYPE_MOUSE_LEFT || c.type == Control.TYPE_MOUSE_RIGHT) {
+                    JvmBridge.pushMouseButton(c.type == Control.TYPE_MOUSE_LEFT ? 1 : 3, false);
+                }
+                mouseDragPoints.remove(c.id);
+                controls.remove(c);
                 if (c.id.equals(selectedControlId)) selectedControlId = null;
                 saveLayout();
                 rebuildControls();
