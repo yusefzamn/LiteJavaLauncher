@@ -1,5 +1,7 @@
 package com.litejava.launcher.jvm;
 
+import com.litejava.launcher.minecraft.LibraryResolver;
+
 import android.content.Context;
 import java.io.BufferedReader;
 import java.io.File;
@@ -130,59 +132,221 @@ public final class JvmBridge {
     private static String buildClasspath(File gameDir, File versionDir, JSONObject meta) throws Exception {
         StringBuilder cp = new StringBuilder();
         cp.append(new File(versionDir, versionDir.getName() + ".jar").getAbsolutePath());
+
         JSONArray libs = meta.optJSONArray("libraries");
         if (libs == null) return cp.toString();
+
         File libsRoot = new File(gameDir, "libraries");
+
         for (int i = 0; i < libs.length(); i++) {
             JSONObject lib = libs.getJSONObject(i);
             if (!allowedRule(lib.optJSONArray("rules"))) continue;
-            JSONObject downloads = lib.optJSONObject("downloads");
-            JSONObject artifact = downloads == null ? null : downloads.optJSONObject("artifact");
+
+            LibraryResolver.Artifact artifact = LibraryResolver.resolve(lib);
             if (artifact == null) continue;
-            String libPath = artifact.optString("path", "");
-            File own = new File(versionDir, "libs/" + libPath);   // per-version copy wins
-            File f = own.isFile() ? own : new File(libsRoot, libPath);
-            if (f.isFile()) cp.append(File.pathSeparator).append(f.getAbsolutePath());
+
+            String path = artifact.path;
+            File global = new File(libsRoot, path);
+            File own = new File(versionDir, "libs/" + path);
+            String sha = artifact.sha1;
+            File selected = null;
+
+            if (sha == null || sha.isEmpty()) {
+                if (own.isFile()) selected = own;
+                else if (global.isFile()) selected = global;
+            } else {
+                if (own.isFile() && sha1File(own).equalsIgnoreCase(sha)) {
+                    selected = own;
+                } else if (global.isFile() && sha1File(global).equalsIgnoreCase(sha)) {
+                    selected = global;
+                }
+            }
+
+            if (selected != null) {
+                File root = selected.equals(own) ? versionDir : libsRoot;
+                String rootPath = root.getCanonicalPath() + File.separator;
+                if (!selected.getCanonicalPath().startsWith(rootPath)) {
+                    throw new IllegalStateException("مسار مكتبة خارج مجلدها: " + path);
+                }
+                cp.append(File.pathSeparator).append(selected.getAbsolutePath());
+            }
         }
         return cp.toString();
     }
 
-    private static boolean allowedRule(JSONArray rules) throws Exception {
-        if (rules == null) return true;
+    private static String sha1File(File file) throws Exception {
+        java.security.MessageDigest digest = java.security.MessageDigest.getInstance("SHA-1");
+        try (InputStream in = new FileInputStream(file)) {
+            byte[] buffer = new byte[32768];
+            int n;
+            while ((n = in.read(buffer)) != -1) digest.update(buffer, 0, n);
+        }
+        StringBuilder result = new StringBuilder();
+        for (byte b : digest.digest()) result.append(String.format(java.util.Locale.ROOT, "%02x", b & 0xff));
+        return result.toString();
+    }
+
+    private static boolean allowedRule(JSONArray rules) {
+        return LibraryResolver.allowed(rules);
+    }
+
+    private static String buildArgs(File gameDir, String versionId, JSONObject meta) throws Exception {
+        JSONObject assetIndex = meta.optJSONObject("assetIndex");
+        String assetsId = assetIndex == null ? "legacy" : assetIndex.optString("id", "legacy");
+
+        java.util.Map<String, String> values = new java.util.HashMap<>();
+        values.put("auth_player_name", "LiteJava");
+        values.put("version_name", versionId);
+        values.put("game_directory", gameDir.getAbsolutePath());
+        values.put("assets_root", new File(gameDir, "assets").getAbsolutePath());
+        values.put("assets_index_name", assetsId);
+        values.put("auth_uuid", "00000000000000000000000000000000");
+        values.put("auth_access_token", "0");
+        values.put("auth_session", "token:0:00000000000000000000000000000000");
+        values.put("clientid", "");
+        values.put("auth_xuid", "");
+        values.put("user_type", "legacy");
+        values.put("version_type", meta.optString("type", "release"));
+        values.put("resolution_width", "854");
+        values.put("resolution_height", "480");
+
+        List<String> result = new ArrayList<>();
+        JSONArray modern = meta.optJSONObject("arguments") == null
+                ? null : meta.getJSONObject("arguments").optJSONArray("game");
+
+        if (modern != null) {
+            for (int i = 0; i < modern.length(); i++) {
+                Object item = modern.get(i);
+                if (item instanceof String) {
+                    result.add(expandArgument((String) item, values));
+                } else if (item instanceof JSONObject) {
+                    JSONObject entry = (JSONObject) item;
+                    if (!argumentRulesAllow(entry.optJSONArray("rules"))) continue;
+
+                    Object value = entry.opt("value");
+                    if (value instanceof String) {
+                        result.add(expandArgument((String) value, values));
+                    } else if (value instanceof JSONArray) {
+                        JSONArray alternatives = (JSONArray) value;
+                        for (int j = 0; j < alternatives.length(); j++) {
+                            if (alternatives.get(j) instanceof String) {
+                                result.add(expandArgument(alternatives.getString(j), values));
+                            }
+                        }
+                    }
+                }
+            }
+        } else {
+            String legacy = meta.optString("minecraftArguments", "");
+            result.addAll(splitLegacyArguments(legacy));
+            for (int i = 0; i < result.size(); i++) {
+                result.set(i, expandArgument(result.get(i), values));
+            }
+        }
+
+        StringBuilder out = new StringBuilder();
+        for (String arg : result) {
+            if (arg.indexOf('\n') >= 0 || arg.indexOf('\r') >= 0) {
+                throw new IllegalArgumentException("وسيط تشغيل يحتوي على سطر جديد");
+            }
+            if (out.length() > 0) out.append('\n');
+            out.append(arg);
+        }
+        return out.toString();
+    }
+
+    private static String expandArgument(String arg, java.util.Map<String, String> values) {
+        String result = arg;
+        for (java.util.Map.Entry<String, String> entry : values.entrySet()) {
+            result = result.replace("${" + entry.getKey() + "}", entry.getValue());
+        }
+        return result;
+    }
+
+    private static String normalizeArch(String arch) {
+        String value = arch == null ? "" : arch.trim().toLowerCase(java.util.Locale.ROOT);
+
+        if (value.equals("aarch64") || value.equals("arm64") || value.equals("armv8-a")) {
+            return "aarch64";
+        }
+        if (value.equals("amd64") || value.equals("x86_64") || value.equals("x64")) {
+            return "x86_64";
+        }
+        if (value.equals("x86") || value.matches("i[3-6]86")) {
+            return "x86";
+        }
+        if (value.equals("arm") || value.equals("arm32") || value.equals("armv7l")) {
+            return "arm";
+        }
+        return value;
+    }
+
+    private static boolean argumentRulesAllow(JSONArray rules) {
+        if (rules == null || rules.length() == 0) return true;
+
         boolean allowed = false;
         for (int i = 0; i < rules.length(); i++) {
-            JSONObject r = rules.optJSONObject(i);
-            if (r == null) continue;
-            boolean match = !r.has("features");
-            if (r.has("os")) {
-                String name = r.getJSONObject("os").optString("name", "");
-                match = match && (name.isEmpty() || name.equals("linux"));
+            JSONObject rule = rules.optJSONObject(i);
+            if (rule == null) continue;
+
+            boolean matches = true;
+            JSONObject os = rule.optJSONObject("os");
+            if (os != null) {
+                String name = os.optString("name", "");
+                if (!name.isEmpty() && !"linux".equals(name)) matches = false;
+
+                String arch = os.optString("arch", "");
+                if (!arch.isEmpty()) {
+                    String current = System.getProperty("os.arch", "");
+                    if (!normalizeArch(current).equals(normalizeArch(arch))) matches = false;
+                }
             }
-            if (match) allowed = "allow".equals(r.optString("action", "allow"));
+
+            JSONObject features = rule.optJSONObject("features");
+            if (features != null) {
+                java.util.Iterator<String> keys = features.keys();
+                while (keys.hasNext()) {
+                    String key = keys.next();
+                    if (features.optBoolean(key, false)) matches = false;
+                }
+            }
+
+            if (matches) {
+                allowed = "allow".equals(rule.optString("action", "allow"));
+            }
         }
         return allowed;
     }
 
-    private static String buildArgs(File gameDir, String versionId, JSONObject meta) {
-        JSONObject ai = meta.optJSONObject("assetIndex");
-        String assetIndex = ai == null ? "legacy" : ai.optString("id", "legacy");
-        String[] a = {
-            "--username", "LiteJava",
-            "--version", versionId,
-            "--gameDir", gameDir.getAbsolutePath(),
-            "--assetsDir", new File(gameDir, "assets").getAbsolutePath(),
-            "--assetIndex", assetIndex,
-            "--uuid", "00000000000000000000000000000000",
-            "--accessToken", "0",
-            "--userType", "legacy",
-            "--versionType", meta.optString("type", "release")
-        };
-        StringBuilder sb = new StringBuilder();
-        for (int i = 0; i < a.length; i++) {
-            if (i > 0) sb.append('\n');
-            sb.append(a[i]);
+    private static List<String> splitLegacyArguments(String input) {
+        List<String> result = new ArrayList<>();
+        StringBuilder token = new StringBuilder();
+        boolean quoted = false;
+        boolean escaped = false;
+
+        for (int i = 0; i < input.length(); i++) {
+            char c = input.charAt(i);
+
+            if (escaped) {
+                token.append(c);
+                escaped = false;
+            } else if (c == '\\' && quoted) {
+                escaped = true;
+            } else if (c == '"') {
+                quoted = !quoted;
+            } else if (Character.isWhitespace(c) && !quoted) {
+                if (token.length() > 0) {
+                    result.add(token.toString());
+                    token.setLength(0);
+                }
+            } else {
+                token.append(c);
+            }
         }
-        return sb.toString();
+
+        if (escaped) token.append('\\');
+        if (token.length() > 0) result.add(token.toString());
+        return result;
     }
 
     private static String readAll(File f) throws Exception {

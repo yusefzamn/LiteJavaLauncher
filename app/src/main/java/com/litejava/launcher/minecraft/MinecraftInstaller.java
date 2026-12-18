@@ -82,23 +82,31 @@ public final class MinecraftInstaller {
         File libsRoot = new File(gameDir, "libraries");
         for (int i = 0; i < libraries.length(); i++) {
             JSONObject lib = libraries.getJSONObject(i);
-            if (!allowed(lib.optJSONArray("rules"))) continue;
-            JSONObject downloads = lib.optJSONObject("downloads");
-            if (downloads == null) continue;
-            JSONObject artifact = downloads.optJSONObject("artifact");
+            if (!LibraryResolver.allowed(lib.optJSONArray("rules"))) continue;
+
+            LibraryResolver.Artifact artifact = LibraryResolver.resolve(lib);
             if (artifact == null) continue;
-            String path = artifact.optString("path", "");
-            if (path.isEmpty()) continue;
-            String url = artifact.optString("url", "");
-            if (url.isEmpty()) url = "https://libraries.minecraft.net/" + path;
-            progress("مكتبة: " + new File(path).getName());
-            String sha = artifact.optString("sha1", null);
-            File target = new File(libsRoot, path);
-            // A different version already owns this path with other bytes: keep both, store ours per version.
-            if (target.isFile() && sha != null && !sha.isEmpty() && !sha1(target).equalsIgnoreCase(sha)) {
-                target = new File(versionDir, "libs/" + path);
+
+            String path = artifact.path;
+            File globalTarget = new File(libsRoot, path);
+            File versionTarget = new File(versionDir, "libs/" + path);
+            File target = globalTarget;
+
+            String sha = artifact.sha1;
+            if (globalTarget.isFile() && sha != null && !sha.isEmpty()
+                    && !sha1(globalTarget).equalsIgnoreCase(sha)) {
+                target = versionTarget;
             }
-            download(url, target, sha);
+
+            // Keep every resolved library inside its intended directory.
+            File root = target.equals(versionTarget) ? versionDir : libsRoot;
+            String canonicalRoot = root.getCanonicalPath() + File.separator;
+            if (!target.getCanonicalPath().startsWith(canonicalRoot)) {
+                throw new IOException("مسار مكتبة خارج مجلد التثبيت: " + path);
+            }
+
+            progress("مكتبة: " + new File(path).getName());
+            download(artifact.url, target, sha);
         }
     }
 
@@ -132,22 +140,7 @@ public final class MinecraftInstaller {
     }
 
     private boolean allowed(JSONArray rules) {
-        if (rules == null || rules.length() == 0) return true;
-        boolean result = false;
-        for (int i = 0; i < rules.length(); i++) {
-            JSONObject rule = rules.optJSONObject(i);
-            if (rule == null) continue;
-            JSONObject os = rule.optJSONObject("os");
-            boolean matches = true;
-            if (os != null) {
-                String name = os.optString("name", "");
-                if (!name.isEmpty() && !"linux".equals(name)) matches = false;
-                String arch = os.optString("arch", "");
-                if (!arch.isEmpty() && !System.getProperty("os.arch", "").contains(arch)) matches = false;
-            }
-            if (matches) result = "allow".equals(rule.optString("action"));
-        }
-        return result;
+        return LibraryResolver.allowed(rules);
     }
 
     private JSONObject getJson(String url) throws Exception {
