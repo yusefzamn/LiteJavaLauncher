@@ -2,6 +2,7 @@ package com.litejava.launcher;
 
 import android.app.Activity;
 import android.app.AlertDialog;
+import android.app.Dialog;
 import android.content.Context;
 import android.content.Intent;
 import android.content.SharedPreferences;
@@ -28,6 +29,7 @@ import android.widget.EditText;
 import android.widget.FrameLayout;
 import android.widget.LinearLayout;
 import android.widget.Spinner;
+import android.widget.ScrollView;
 import android.widget.TextView;
 import android.widget.Toast;
 import com.litejava.launcher.jvm.JvmBridge;
@@ -667,12 +669,12 @@ public class GameActivity extends Activity implements SurfaceHolder.Callback {
 
         private float handleX(Control c, View target) {
             float margin = dp(13);
-            return Math.max(margin, Math.min(target.getX() + dp(c.sizeDp) + margin, getWidth() - margin));
+            return Math.max(margin, Math.min(target.getX() + dp(c.sizeDp), getWidth() - margin));
         }
 
         private float handleY(Control c, View target) {
             float margin = dp(13);
-            return Math.max(margin, Math.min(target.getY() + dp(c.sizeDp) + margin, getHeight() - margin));
+            return Math.max(margin, Math.min(target.getY() + dp(c.sizeDp), getHeight() - margin));
         }
 
         @Override
@@ -777,68 +779,167 @@ public class GameActivity extends Activity implements SurfaceHolder.Callback {
 
     // ---------- Settings ----------
 
+    private GradientDrawable editorCard(int color, int stroke) {
+        GradientDrawable bg = new GradientDrawable();
+        bg.setColor(color);
+        bg.setCornerRadius(dp(12));
+        bg.setStroke(dp(1), stroke);
+        return bg;
+    }
+
+    private View editorMenuItem(String title, String subtitle, Dialog dialog, Runnable action) {
+        LinearLayout item = new LinearLayout(this);
+        item.setOrientation(LinearLayout.VERTICAL);
+        item.setGravity(Gravity.CENTER_VERTICAL);
+        item.setPadding(dp(15), dp(9), dp(15), dp(9));
+        item.setBackground(editorCard(0xFF202B3A, 0xFF35485E));
+        item.setMinimumHeight(dp(58));
+
+        TextView heading = new TextView(this);
+        heading.setText(title);
+        heading.setTextColor(0xFFF2F6FC);
+        heading.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15);
+        heading.setGravity(Gravity.RIGHT);
+        heading.setTypeface(null, android.graphics.Typeface.BOLD);
+        item.addView(heading, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+
+        if (subtitle != null && !subtitle.isEmpty()) {
+            TextView detail = new TextView(this);
+            detail.setText(subtitle);
+            detail.setTextColor(0xFF9EADBF);
+            detail.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11);
+            detail.setGravity(Gravity.RIGHT);
+            LinearLayout.LayoutParams detailLp = new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            detailLp.topMargin = dp(3);
+            item.addView(detail, detailLp);
+        }
+        item.setOnClickListener(v -> {
+            dialog.dismiss();
+            action.run();
+        });
+        return item;
+    }
+
     private void openSettings() {
         boolean stickExists = false;
         for (Control c : controls) if (c.type == Control.TYPE_JOYSTICK) stickExists = true;
         final boolean hasStick = stickExists;
-        String[] items = {
-            "البناء والتكسير بالشاشة: " + (actionsEnabled ? "تشغيل ✓" : "إيقاف ✗"),
-            editMode ? "إنهاء تعديل مكان الأزرار" : "تعديل مكان الأزرار وحجمها",
-            "إضافة زر مفتاح",
-            hasStick ? "عصا التحكم موجودة" : "إضافة عصا التحكم",
-            "حفظ الإعدادات في ملف",
-            "استيراد إعدادات من ملف",
-            "إعادة الضبط الافتراضي",
-            "إغلاق"
-        };
-        new AlertDialog.Builder(this).setTitle("الإعدادات")
-                .setItems(items, (d, which) -> {
-                    switch (which) {
-                        case 0:
-                            actionsEnabled = !actionsEnabled;
-                            saveLayout();
-                            break;
-                        case 1:
-                            editMode = !editMode;
-                            if (!editMode) {
-                                handler.removeCallbacks(editorLongPress);
-                                pendingEditorControl = null;
-                                selectedControlId = null;
-                                saveLayout();
-                            }
-                            if (selectionOverlay != null) {
-                                selectionOverlay.setVisibility(editMode ? View.VISIBLE : View.GONE);
-                                selectionOverlay.invalidate();
-                            }
-                            break;
-                        case 2:
-                            openEditor(new Control("k" + System.currentTimeMillis(), "زر", Control.TYPE_KEY,
-                                    9, false, 0.5f, 0.5f, 56), true);
-                            break;
-                        case 3:
-                            if (!hasStick) {
-                                controls.add(new Control("stick" + System.currentTimeMillis(), "عصا التحكم",
-                                        Control.TYPE_JOYSTICK, 0, false, 0.5f, 0.5f, 132));
-                                saveLayout();
-                                rebuildControls();
-                            }
-                            break;
-                        case 4:
-                            startFileIo(REQ_EXPORT);
-                            break;
-                        case 5:
-                            startFileIo(REQ_IMPORT);
-                            break;
-                        case 6:
-                            applyDefaults();
-                            saveLayout();
-                            rebuildControls();
-                            break;
-                        default:
-                            break;
+
+        Dialog dialog = new Dialog(this);
+        LinearLayout panel = new LinearLayout(this);
+        panel.setOrientation(LinearLayout.VERTICAL);
+        panel.setPadding(dp(18), dp(16), dp(18), dp(16));
+        panel.setBackground(editorCard(0xFF111A27, 0xFF3C526B));
+
+        TextView title = new TextView(this);
+        title.setText("محرر أزرار اللعب");
+        title.setTextColor(0xFFF5F8FC);
+        title.setTextSize(TypedValue.COMPLEX_UNIT_SP, 21);
+        title.setTypeface(null, android.graphics.Typeface.BOLD);
+        title.setGravity(Gravity.RIGHT);
+        panel.addView(title, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+
+        TextView hint = new TextView(this);
+        hint.setText("خصص أماكن الأزرار وأحجامها وتحكمات اللعبة");
+        hint.setTextColor(0xFF9EADBF);
+        hint.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
+        hint.setGravity(Gravity.RIGHT);
+        LinearLayout.LayoutParams hintLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        hintLp.topMargin = dp(4);
+        hintLp.bottomMargin = dp(14);
+        panel.addView(hint, hintLp);
+
+        ScrollView scroll = new ScrollView(this);
+        LinearLayout actions = new LinearLayout(this);
+        actions.setOrientation(LinearLayout.VERTICAL);
+        scroll.addView(actions);
+        panel.addView(scroll, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, dp(390)));
+
+        addEditorAction(actions, editorMenuItem(
+                "تعديل أماكن وأحجام الأزرار", "اسحب الزر لتحريكه واسحب المقبض لتغيير حجمه", dialog,
+                () -> {
+                    editMode = !editMode;
+                    if (!editMode) {
+                        handler.removeCallbacks(editorLongPress);
+                        pendingEditorControl = null;
+                        selectedControlId = null;
+                        saveLayout();
                     }
-                    if (which != 4 && which != 5) rebuildControls();
-                }).show();
+                    rebuildControls();
+                }));
+        addEditorAction(actions, editorMenuItem(
+                actionsEnabled ? "إيقاف البناء والتكسير باللمس" : "تشغيل البناء والتكسير باللمس",
+                "تفعيل أو تعطيل ضغط الشاشة داخل اللعبة", dialog, () -> {
+                    actionsEnabled = !actionsEnabled;
+                    saveLayout();
+                    openSettings();
+                }));
+        addEditorAction(actions, editorMenuItem("إضافة زر مفتاح", "إضافة زر جديد وتحديد وظيفته", dialog, () ->
+                openEditor(new Control("k" + System.currentTimeMillis(), "زر", Control.TYPE_KEY,
+                        9, false, 0.5f, 0.5f, 56), true)));
+        if (!hasStick) {
+            addEditorAction(actions, editorMenuItem("إضافة عصا تحكم", "إضافة عصا الحركة إلى الشاشة", dialog, () -> {
+                controls.add(new Control("stick" + System.currentTimeMillis(), "عصا التحكم",
+                        Control.TYPE_JOYSTICK, 0, false, 0.5f, 0.5f, 132));
+                saveLayout();
+                rebuildControls();
+            }));
+        } else {
+            addEditorAction(actions, editorMenuItem("عصا التحكم موجودة", "يمكنك تحديدها وتغيير حجمها ومكانها", dialog, () -> {
+                for (Control c : controls) if (c.type == Control.TYPE_JOYSTICK) {
+                    selectedControlId = c.id;
+                    break;
+                }
+                editMode = true;
+                rebuildControls();
+            }));
+        }
+        addEditorAction(actions, editorMenuItem("حفظ الإعدادات في ملف", "تصدير نسخة JSON من توزيع الأزرار", dialog,
+                () -> startFileIo(REQ_EXPORT)));
+        addEditorAction(actions, editorMenuItem("استيراد إعدادات من ملف", "تحميل توزيع محفوظ سابقًا", dialog,
+                () -> startFileIo(REQ_IMPORT)));
+        addEditorAction(actions, editorMenuItem("إعادة الضبط الافتراضي", "استعادة أماكن وأحجام الأزرار الأصلية", dialog, () -> {
+            applyDefaults();
+            selectedControlId = null;
+            saveLayout();
+            rebuildControls();
+        }));
+
+        TextView close = new TextView(this);
+        close.setText("إغلاق");
+        close.setTextColor(0xFF70BFFF);
+        close.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14);
+        close.setGravity(Gravity.CENTER);
+        close.setPadding(0, dp(12), 0, dp(2));
+        close.setOnClickListener(v -> dialog.dismiss());
+        panel.addView(close, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+
+        dialog.setContentView(panel);
+        android.view.Window window = dialog.getWindow();
+        if (window != null) {
+            window.setBackgroundDrawableResource(android.R.color.transparent);
+            window.setLayout((int) (getResources().getDisplayMetrics().widthPixels * 0.82f),
+                    ViewGroup.LayoutParams.WRAP_CONTENT);
+        }
+        dialog.show();
+        if (dialog.getWindow() != null) {
+            dialog.getWindow().setBackgroundDrawableResource(android.R.color.transparent);
+            dialog.getWindow().setLayout((int) (getResources().getDisplayMetrics().widthPixels * 0.82f),
+                    ViewGroup.LayoutParams.WRAP_CONTENT);
+        }
+    }
+
+    private void addEditorAction(LinearLayout parent, View item) {
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        lp.bottomMargin = dp(8);
+        parent.addView(item, lp);
     }
 
     private void startFileIo(int requestCode) {
