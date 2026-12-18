@@ -287,42 +287,9 @@ public class GameActivity extends Activity implements SurfaceHolder.Callback {
     }
 
     @Override
-    protected void onResume() {
-        super.onResume();
-        handler.removeCallbacks(hudVisibilityUpdater);
-        handler.post(hudVisibilityUpdater);
-    }
-
-    @Override
     protected void onPause() {
-        handler.removeCallbacks(hudVisibilityUpdater);
         super.onPause();
         releaseAll();
-    }
-
-    private final Runnable hudVisibilityUpdater = new Runnable() {
-        @Override
-        public void run() {
-            updateHudVisibility();
-            handler.postDelayed(this, 250);
-        }
-    };
-
-    private void updateHudVisibility() {
-        if (overlay == null) return;
-
-        boolean visible = editMode || JvmBridge.isGrabbed();
-
-        for (Control c : controls) {
-            View v = views.get(c.id);
-            if (v != null) {
-                v.setVisibility(visible ? View.VISIBLE : View.GONE);
-            }
-        }
-
-        if (inventoryFrame != null) {
-            inventoryFrame.setVisibility(visible ? View.VISIBLE : View.GONE);
-        }
     }
 
     // ---------- Surface touch: tap = place, long press = break, drag = camera ----------
@@ -611,7 +578,6 @@ public class GameActivity extends Activity implements SurfaceHolder.Callback {
         }
         selectionOverlay.setVisibility(editMode ? View.VISIBLE : View.GONE);
         layoutControls();
-        updateHudVisibility();
         selectionOverlay.invalidate();
         if (editorRoot != null) editorRoot.bringToFront();
     }
@@ -663,6 +629,7 @@ public class GameActivity extends Activity implements SurfaceHolder.Callback {
     private String selectedControlId;
     private SelectionOverlay selectionOverlay;
     private FrameLayout editorRoot;
+    private TextView editorPanelReopenButton;
     private LinearLayout editorProperties;
     private TextView editorSelectedTitle;
     private View inventoryFrame;
@@ -934,7 +901,12 @@ public class GameActivity extends Activity implements SurfaceHolder.Callback {
                 if (c == null || target == null) {
                     if (editorRoot != null && editorRoot.getChildCount() > 0) {
                         View panel = editorRoot.getChildAt(0);
-                        if (panel.getVisibility() == View.VISIBLE) panel.setVisibility(View.GONE);
+                        if (panel.getVisibility() == View.VISIBLE) {
+                            panel.setVisibility(View.GONE);
+                            if (editorPanelReopenButton != null) {
+                                editorPanelReopenButton.setVisibility(View.VISIBLE);
+                            }
+                        }
                     }
                     return false;
                 }
@@ -949,6 +921,9 @@ public class GameActivity extends Activity implements SurfaceHolder.Callback {
                                 && (px < panel.getX() || px > panel.getX() + panel.getWidth()
                                 || py < panel.getY() || py > panel.getY() + panel.getHeight())) {
                             panel.setVisibility(View.GONE);
+                            if (editorPanelReopenButton != null) {
+                                editorPanelReopenButton.setVisibility(View.VISIBLE);
+                            }
                         }
                     }
                     return false; // Let the actual control receive body-drag touches.
@@ -1091,7 +1066,7 @@ public class GameActivity extends Activity implements SurfaceHolder.Callback {
     private void openHudEditor() {
         if (editorRoot != null) {
             editorRoot.setVisibility(View.VISIBLE);
-            editorRoot.bringToFront();
+            showEditorPanelForSelection();
             return;
         }
         editMode = true;
@@ -1115,10 +1090,37 @@ public class GameActivity extends Activity implements SurfaceHolder.Callback {
         panel.setOnClickListener(v -> { });
         editorRoot.addView(panel, panelLp);
 
+        editorPanelReopenButton = editorText("إظهار القائمة", 12, 0xFFFFFFFF, true);
+        editorPanelReopenButton.setGravity(Gravity.CENTER);
+        editorPanelReopenButton.setBackground(editorCard(0xFF174D50, 0xFF21B58A));
+        editorPanelReopenButton.setVisibility(View.GONE);
+        FrameLayout.LayoutParams reopenLp = new FrameLayout.LayoutParams(
+                dp(108), dp(42), Gravity.TOP | Gravity.RIGHT);
+        reopenLp.topMargin = dp(12);
+        reopenLp.rightMargin = dp(12);
+        editorRoot.addView(editorPanelReopenButton, reopenLp);
+        editorPanelReopenButton.setOnClickListener(v -> showEditorPanelForSelection());
+
         // Left panel header and item list.
-        TextView heading = editorText("مصمم أزرار Minecraft", 18, 0xFFF1F5FA, true);
+        LinearLayout header = new LinearLayout(this);
+        header.setGravity(Gravity.CENTER_VERTICAL);
+        header.setOrientation(LinearLayout.HORIZONTAL);
+        panel.addView(header, new LinearLayout.LayoutParams(-1, dp(42)));
+
+        TextView heading = editorText("مصمم أزرار Minecraft", 16, 0xFFF1F5FA, true);
         heading.setGravity(Gravity.RIGHT | Gravity.CENTER_VERTICAL);
-        panel.addView(heading, new LinearLayout.LayoutParams(-1, dp(42)));
+        header.addView(heading, new LinearLayout.LayoutParams(0, -1, 1f));
+
+        TextView closePanel = editorText("×", 26, 0xFFFFFFFF, true);
+        closePanel.setGravity(Gravity.CENTER);
+        closePanel.setBackground(editorCard(0xFF8B3038, 0xFFB94A55));
+        closePanel.setOnClickListener(v -> {
+            panel.setVisibility(View.GONE);
+            if (editorPanelReopenButton != null) {
+                editorPanelReopenButton.setVisibility(View.VISIBLE);
+            }
+        });
+        header.addView(closePanel, new LinearLayout.LayoutParams(dp(38), dp(36)));
         TextView sub = editorText("قائمة العناصر", 13, 0xFF9EADBF, true);
         sub.setGravity(Gravity.RIGHT | Gravity.CENTER_VERTICAL);
         panel.addView(sub, new LinearLayout.LayoutParams(-1, dp(30)));
@@ -1214,6 +1216,8 @@ public class GameActivity extends Activity implements SurfaceHolder.Callback {
         editorRoot.addView(hint, hintLp);
         overlay.addView(editorRoot, new FrameLayout.LayoutParams(-1, -1));
         ensureInventoryFrame();
+        if (selectionOverlay != null) selectionOverlay.bringToFront();
+        editorRoot.bringToFront();
         refreshEditorProperties();
     }
 
@@ -1225,7 +1229,11 @@ public class GameActivity extends Activity implements SurfaceHolder.Callback {
         lp.gravity = Gravity.TOP | (selected == null || selected.xFrac >= 0.5f ? Gravity.LEFT : Gravity.RIGHT);
         panel.setLayoutParams(lp);
         panel.setVisibility(View.VISIBLE);
+        if (editorPanelReopenButton != null) {
+            editorPanelReopenButton.setVisibility(View.GONE);
+        }
         panel.bringToFront();
+        editorRoot.bringToFront();
     }
 
     private TextView editorText(String value, int size, int color, boolean bold) {
