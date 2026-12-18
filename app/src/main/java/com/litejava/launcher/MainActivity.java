@@ -45,8 +45,8 @@ import java.util.concurrent.Executors;
 /** Single scrolling page: Java, Minecraft version, performance, account and logs. */
 public class MainActivity extends Activity {
     private static final int REQ_EXPORT_LOG = 104;
-    private static final int JAVA_VERSION = 17;
     private static final String PREFS = "launcher_prefs";
+    private static final String PREF_JAVA_SELECTION = "java_runtime_selection";
     private static final String PREF_RAM = "ram_mb";
     private static final String PREF_ACCOUNT = "account_mode";
     private static final String PREF_PLAYER = "offline_player_name";
@@ -56,7 +56,10 @@ public class MainActivity extends Activity {
     private TextView tvDeviceInfo, tvJavaStatus, tvPlayStatus, tvRamValue, tvConfigSummary, tvLogs;
     private ProgressBar javaProgress, playProgress;
     private AutoCompleteTextView versionPicker;
-    private Button btnPlay, btnRefresh, btnUltraLite, btnBalanced, btnDiagnostics, btnExportLogs, btnClearLogs;
+    private Button btnPlay, btnRefresh, btnDiagnostics, btnExportLogs, btnClearLogs;
+    private Button btnInstallJava, btnCheckJava;
+    private Spinner javaVersionPicker;
+    private TextView tvJavaVersions;
     private SeekBar seekRam;
     private Spinner accountModePicker;
     private EditText offlinePlayerName;
@@ -85,17 +88,20 @@ public class MainActivity extends Activity {
         setupPresets();
         setupAccount();
         setupActions();
+        setupJavaManager();
 
         appendLog("INFO", "تم تشغيل LiteJava Launcher.");
-        tvJavaStatus.setText(RuntimeStatus.describe(this));
         loadVersions();
-        installJava();
     }
 
     private void bindViews() {
         tvDeviceInfo = findViewById(R.id.tvDeviceInfo);
         tvJavaStatus = findViewById(R.id.tvJavaStatus);
         javaProgress = findViewById(R.id.javaProgress);
+        javaVersionPicker = findViewById(R.id.javaVersionPicker);
+        tvJavaVersions = findViewById(R.id.tvJavaVersions);
+        btnInstallJava = findViewById(R.id.btnInstallJava);
+        btnCheckJava = findViewById(R.id.btnCheckJava);
         versionPicker = findViewById(R.id.versionPicker);
         btnRefresh = findViewById(R.id.btnRefreshVersions);
         btnPlay = findViewById(R.id.btnPlay);
@@ -103,8 +109,6 @@ public class MainActivity extends Activity {
         tvPlayStatus = findViewById(R.id.tvPlayStatus);
         seekRam = findViewById(R.id.seekRam);
         tvRamValue = findViewById(R.id.tvRamValue);
-        btnUltraLite = findViewById(R.id.btnWeakPreset);
-        btnBalanced = findViewById(R.id.btnBalancedPreset);
         tvConfigSummary = findViewById(R.id.tvConfigSummary);
         accountModePicker = findViewById(R.id.accountModePicker);
         offlinePlayerName = findViewById(R.id.offlinePlayerName);
@@ -147,18 +151,6 @@ public class MainActivity extends Activity {
     private void setupPresets() {
         currentConfig = loadConfig();
         renderConfig();
-        btnUltraLite.setOnClickListener(v -> {
-            currentConfig = WeakDeviceConfig.createDefaultWeakPreset("UltraLite", totalRamMb);
-            saveConfig();
-            renderConfig();
-            appendLog("INFO", "تم تطبيق وضع UltraLite.");
-        });
-        btnBalanced.setOnClickListener(v -> {
-            currentConfig = WeakDeviceConfig.createBalancedPreset(totalRamMb);
-            saveConfig();
-            renderConfig();
-            appendLog("INFO", "تم تطبيق الوضع المتوازن.");
-        });
     }
 
     private void renderConfig() {
@@ -219,6 +211,8 @@ public class MainActivity extends Activity {
         btnRefresh.setOnClickListener(v -> loadVersions());
         btnPlay.setOnClickListener(v -> playSelected());
         btnDiagnostics.setOnClickListener(v -> runDiagnostics());
+        btnInstallJava.setOnClickListener(v -> installSelectedJava());
+        btnCheckJava.setOnClickListener(v -> runDiagnostics());
         btnExportLogs.setOnClickListener(v -> chooseLogExport());
         btnClearLogs.setOnClickListener(v -> clearLogs());
     }
@@ -227,6 +221,9 @@ public class MainActivity extends Activity {
         busy = value;
         btnPlay.setEnabled(!value);
         btnRefresh.setEnabled(!value);
+        btnInstallJava.setEnabled(!value);
+        btnCheckJava.setEnabled(!value);
+        javaVersionPicker.setEnabled(!value);
     }
 
     // ---------- Java runtime ----------
@@ -240,42 +237,140 @@ public class MainActivity extends Activity {
         return javaMarker(javaVersion).isFile();
     }
 
-    /** Java lock per version: Minecraft 1.20.5+ and snapshots need Java 21; older versions use Java 17. */
-    static int javaVersionFor(String versionId) {
-        java.util.regex.Matcher m = java.util.regex.Pattern.compile("^1\\.(\\d+)(?:\\.(\\d+))?").matcher(versionId);
-        if (m.find()) {
-            int minor = Integer.parseInt(m.group(1));
-            int patch = m.group(2) == null ? 0 : Integer.parseInt(m.group(2));
-            return (minor > 20 || (minor == 20 && patch >= 5)) ? 21 : 17;
+    // ---------- Java runtime manager ----------
+
+    private static final int[] JAVA_VERSIONS = {8, 17, 21, 25};
+
+    private void setupJavaManager() {
+        String[] choices = {
+                "تلقائي حسب إصدار Minecraft",
+                "Java 8",
+                "Java 17",
+                "Java 21",
+                "Java 25 (تجريبي)"
+        };
+
+        ArrayAdapter<String> adapter = new ArrayAdapter<>(
+                this, android.R.layout.simple_spinner_item, choices);
+        adapter.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item);
+        javaVersionPicker.setAdapter(adapter);
+
+        String saved = prefs.getString(PREF_JAVA_SELECTION, "auto");
+        int position = 0;
+        if (!"auto".equals(saved)) {
+            try {
+                int version = Integer.parseInt(saved);
+                for (int i = 0; i < JAVA_VERSIONS.length; i++) {
+                    if (JAVA_VERSIONS[i] == version) position = i + 1;
+                }
+            } catch (NumberFormatException ignored) { }
         }
-        return 21;   // snapshots such as 24w14a
+        javaVersionPicker.setSelection(position);
+
+        javaVersionPicker.setOnItemSelectedListener(new AdapterView.OnItemSelectedListener() {
+            @Override public void onItemSelected(AdapterView<?> parent, View view, int pos, long id) {
+                String value = pos == 0 ? "auto" : String.valueOf(JAVA_VERSIONS[pos - 1]);
+                prefs.edit().putString(PREF_JAVA_SELECTION, value).apply();
+                refreshJavaOverview();
+            }
+
+            @Override public void onNothingSelected(AdapterView<?> parent) { }
+        });
+
+        refreshJavaOverview();
     }
 
-    /** Downloads and verifies Java automatically (no user action needed). */
-    private void installJava() {
-        if (busy || javaInstalled(JAVA_VERSION)) return;
+    private int selectedJavaVersion(String minecraftVersion, String minecraftType) {
+        int position = javaVersionPicker.getSelectedItemPosition();
+        if (position > 0 && position <= JAVA_VERSIONS.length) {
+            return JAVA_VERSIONS[position - 1];
+        }
+        return javaVersionFor(minecraftVersion, minecraftType);
+    }
+
+    private void refreshJavaOverview() {
+        StringBuilder status = new StringBuilder("حالة النسخ المثبتة:\n");
+        for (int version : JAVA_VERSIONS) {
+            status.append("Java ").append(version).append(": ")
+                    .append(javaInstalled(version) ? "مثبتة" : "غير مثبتة")
+                    .append("\n");
+        }
+        tvJavaVersions.setText(status.toString());
+
+        String selected = prefs.getString(PREF_JAVA_SELECTION, "auto");
+        tvJavaStatus.setText("وضع الاختيار: " +
+                ("auto".equals(selected) ? "تلقائي حسب إصدار Minecraft" : "Java " + selected));
+    }
+
+    private void installSelectedJava() {
+        if (busy) return;
+
+        MinecraftInstaller.VersionInfo choice = selectedVersion();
+        String selection = prefs.getString(PREF_JAVA_SELECTION, "auto");
+        int javaVersion = selectedJavaVersion(choice == null ? "1.20.1" : choice.id, choice == null ? null : choice.type);
+
+        if ("auto".equals(selection) && choice == null) {
+            Toast.makeText(this,
+                    "اختار إصدار Minecraft أولاً لتحديد Java المناسبة تلقائياً.",
+                    Toast.LENGTH_LONG).show();
+            return;
+        }
+
+        if (javaInstalled(javaVersion)) {
+            tvJavaStatus.setText("Java " + javaVersion + " مثبتة بالفعل.");
+            appendLog("INFO", "Java " + javaVersion + " مثبتة بالفعل.");
+            return;
+        }
+
         setBusy(true);
+        javaProgress.setVisibility(View.VISIBLE);
         javaProgress.setIndeterminate(true);
-        tvJavaStatus.setText("جارٍ تنزيل Java " + JAVA_VERSION + " ARM64...");
+        javaProgress.setProgress(0);
+        tvJavaStatus.setText("جارٍ تجهيز Java " + javaVersion + " ARM64...");
+
         executor.execute(() -> {
             try {
-                installJavaBlocking(JAVA_VERSION);
+                installJavaBlocking(javaVersion);
                 runOnUiThread(() -> {
                     javaProgress.setIndeterminate(false);
                     javaProgress.setProgress(100);
-                    tvJavaStatus.setText("Java " + JAVA_VERSION + " جاهز.");
-                    appendLog("INFO", "تم تجهيز Java " + JAVA_VERSION + " والتحقق من SHA-256.");
+                    javaProgress.setVisibility(View.GONE);
+                    tvJavaStatus.setText("تم تثبيت Java " + javaVersion + " بنجاح.");
+                    appendLog("INFO", "اكتمل تثبيت Java " + javaVersion + ".");
+                    refreshJavaOverview();
                     setBusy(false);
                 });
             } catch (Exception e) {
                 runOnUiThread(() -> {
                     javaProgress.setIndeterminate(false);
-                    tvJavaStatus.setText("فشل تجهيز Java: " + e.getMessage());
-                    appendLog("ERROR", "فشل تنزيل Java: " + e.getMessage());
+                    javaProgress.setVisibility(View.GONE);
+                    tvJavaStatus.setText("فشل تثبيت Java " + javaVersion + ": " + e.getMessage());
+                    appendLog("ERROR", "فشل تثبيت Java " + javaVersion + ": " + e.getMessage());
+                    refreshJavaOverview();
                     setBusy(false);
                 });
             }
         });
+    }
+
+    /** Java 8 for versions before 1.17, Java 17 through 1.20.4, Java 21 for newer versions. */
+    static int javaVersionFor(String versionId, String type) {
+        if ("old_beta".equals(type) || "old_alpha".equals(type)) return 8;
+
+        java.util.regex.Matcher m = java.util.regex.Pattern
+                .compile("^1\\.(\\d+)(?:\\.(\\d+))?").matcher(
+                        versionId == null ? "" : versionId);
+
+        if (m.find()) {
+            int minor = Integer.parseInt(m.group(1));
+            int patch = m.group(2) == null ? 0 : Integer.parseInt(m.group(2));
+
+            if (minor < 17) return 8;
+            if (minor < 20 || (minor == 20 && patch < 5)) return 17;
+            return 21;
+        }
+
+        return 21;
     }
 
     private void installJavaBlocking(int javaVersion) throws Exception {
@@ -295,16 +390,48 @@ public class MainActivity extends Activity {
     }
 
     private void runDiagnostics() {
-        appendLog("INFO", "بدء فحص Java...");
+        String selected = prefs.getString(PREF_JAVA_SELECTION, "auto");
+        MinecraftInstaller.VersionInfo choice = selectedVersion();
+
+        if ("auto".equals(selected) && choice == null) {
+            Toast.makeText(this, "اختار إصدار Minecraft أولاً للفحص التلقائي.", Toast.LENGTH_LONG).show();
+            return;
+        }
+
+        int javaVersion = selectedJavaVersion(choice == null ? null : choice.id, choice == null ? null : choice.type);
+
+        if (busy) {
+            Toast.makeText(this, "انتظر انتهاء العملية الحالية أولاً.", Toast.LENGTH_SHORT).show();
+            return;
+        }
+
+        if (!javaInstalled(javaVersion)) {
+            tvJavaStatus.setText("Java " + javaVersion + " غير مثبتة.");
+            Toast.makeText(this, "ثبّت Java " + javaVersion + " أولاً ثم أعد الفحص.", Toast.LENGTH_LONG).show();
+            appendLog("WARN", "تعذر فحص Java " + javaVersion + ": النسخة غير مثبتة.");
+            return;
+        }
+
+        setBusy(true);
+        appendLog("INFO", "بدء فحص Java " + javaVersion + "...");
+
         executor.execute(() -> {
             StringBuilder report = new StringBuilder();
-            RuntimeProbe.probe(getApplicationContext(), JAVA_VERSION,
-                    line -> report.append(line).append("\n"));
-            runOnUiThread(() -> new AlertDialog.Builder(this)
-                    .setTitle("نتيجة فحص Java")
-                    .setMessage(report.length() == 0 ? "لا توجد نتائج." : report.toString())
-                    .setPositiveButton("حسناً", null)
-                    .show());
+            try {
+                RuntimeProbe.probe(getApplicationContext(), javaVersion,
+                        line -> report.append(line).append("\n"));
+            } catch (Exception e) {
+                report.append("فشل الفحص: ").append(e.getMessage());
+            } finally {
+                runOnUiThread(() -> {
+                    setBusy(false);
+                    new AlertDialog.Builder(this)
+                            .setTitle("نتيجة فحص Java " + javaVersion)
+                            .setMessage(report.length() == 0 ? "لا توجد نتائج." : report.toString())
+                            .setPositiveButton("حسناً", null)
+                            .show();
+                });
+            }
         });
     }
 
@@ -361,13 +488,14 @@ public class MainActivity extends Activity {
             Toast.makeText(this, "اختر إصداراً من القائمة أولاً", Toast.LENGTH_LONG).show();
             return;
         }
+        final int javaVersion = selectedJavaVersion(choice.id, choice.type);
+
         setBusy(true);
         playProgress.setVisibility(View.VISIBLE);
         playProgress.setIndeterminate(true);
         tvPlayStatus.setText("جارٍ التجهيز للإصدار " + choice.id + "...");
         executor.execute(() -> {
             try {
-                final int javaVersion = javaVersionFor(choice.id);
                 if (!javaInstalled(javaVersion)) {
                     runOnUiThread(() -> tvPlayStatus.setText("تنزيل Java " + javaVersion + " أولاً..."));
                     installJavaBlocking(javaVersion);

@@ -29,14 +29,20 @@ public final class AutoRuntimeInstaller {
     public File installArm64(int javaVersion) throws Exception {
         String asset;
         String sha256;
-        if (javaVersion == 17) {
+        if (javaVersion == 8) {
+            asset = "jre8-android-arm64.tar.xz";
+            sha256 = "9a59124d9791957d55c68be664ab76831f336cf2e1e1cd4414220c6fdbf0e06d";
+        } else if (javaVersion == 17) {
             asset = "jre17-android-arm64.tar.xz";
             sha256 = "e162c860fe05ee4a4e4af7606437419879f6c748386a7b09fa77d10db6a64091";
         } else if (javaVersion == 21) {
             asset = "jre21-android-arm64.tar.xz";
             sha256 = "8d41ec401ee59f7722df60ed991f81ad146e130452804bfdd8a05d3436f7bbfe";
+        } else if (javaVersion == 25) {
+            asset = "jre25-android-arm64.tar.xz";
+            sha256 = "d3eb7afe2240c26728a1bb440502c5f18ac3883e932d202dd7f0c9bcbbce4c37";
         } else {
-            throw new IllegalArgumentException("الإصدارات المتاحة حالياً للتنزيل التلقائي: Java 17 وJava 21");
+            throw new IllegalArgumentException("إصدار Java غير مدعوم: " + javaVersion);
         }
         if (!runtimeRoot.isDirectory() && !runtimeRoot.mkdirs()) throw new IOException("تعذر إنشاء مجلد Runtime");
         File archive = new File(runtimeRoot, asset);
