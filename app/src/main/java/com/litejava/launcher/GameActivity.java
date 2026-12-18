@@ -896,127 +896,173 @@ public class GameActivity extends Activity implements SurfaceHolder.Callback {
         return item;
     }
 
+    /** Main HUD editor hub. The game HUD itself remains the live preview. */
     private void openSettings() {
-        boolean stickExists = false;
-        for (Control c : controls) if (c.type == Control.TYPE_JOYSTICK) stickExists = true;
-        final boolean hasStick = stickExists;
-
-        Dialog dialog = new Dialog(this);
-        LinearLayout panel = new LinearLayout(this);
-        panel.setOrientation(LinearLayout.VERTICAL);
-        panel.setPadding(dp(18), dp(16), dp(18), dp(16));
-        panel.setBackground(editorCard(0xFF111A27, 0xFF3C526B));
+        final Dialog dialog = new Dialog(this);
+        LinearLayout root = new LinearLayout(this);
+        root.setOrientation(LinearLayout.VERTICAL);
+        root.setPadding(dp(18), dp(16), dp(18), dp(12));
+        root.setBackground(editorCard(0xFF101923, 0xFF34485D));
 
         TextView title = new TextView(this);
         title.setText("محرر أزرار اللعب");
-        title.setTextColor(0xFFF5F8FC);
+        title.setTextColor(0xFFF4F8FC);
         title.setTextSize(TypedValue.COMPLEX_UNIT_SP, 21);
         title.setTypeface(null, android.graphics.Typeface.BOLD);
         title.setGravity(Gravity.RIGHT);
-        panel.addView(title, new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        root.addView(title);
 
-        TextView hint = new TextView(this);
-        hint.setText("خصص أماكن الأزرار وأحجامها وتحكمات اللعبة");
-        hint.setTextColor(0xFF9EADBF);
-        hint.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
-        hint.setGravity(Gravity.RIGHT);
-        LinearLayout.LayoutParams hintLp = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        hintLp.topMargin = dp(4);
-        hintLp.bottomMargin = dp(14);
-        panel.addView(hint, hintLp);
+        TextView subtitle = new TextView(this);
+        subtitle.setText("اختر عنصرًا لتعديل خصائصه، أو افتح وضع المعاينة لتحريك الأزرار مباشرة.");
+        subtitle.setTextColor(0xFFAAB9C9);
+        subtitle.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
+        subtitle.setGravity(Gravity.RIGHT);
+        LinearLayout.LayoutParams subLp = new LinearLayout.LayoutParams(-1, -2);
+        subLp.topMargin = dp(5);
+        subLp.bottomMargin = dp(14);
+        root.addView(subtitle, subLp);
+
+        Button move = new Button(this);
+        move.setText(editMode ? "إنهاء تحريك الأزرار" : "فتح المعاينة وتحريك الأزرار");
+        move.setAllCaps(false);
+        move.setTextColor(0xFFFFFFFF);
+        move.setBackground(editorCard(0xFF1769A6, 0xFF4BA8EA));
+        root.addView(move, new LinearLayout.LayoutParams(-1, dp(52)));
+        move.setOnClickListener(v -> {
+            editMode = !editMode;
+            if (!editMode) {
+                handler.removeCallbacks(editorLongPress);
+                pendingEditorControl = null;
+                selectedControlId = null;
+                saveLayout();
+            }
+            rebuildControls();
+            dialog.dismiss();
+            if (editMode) Toast.makeText(this, "اسحب الأزرار لتحريكها، واضغط مطولًا لخصائص العنصر", Toast.LENGTH_LONG).show();
+        });
+
+        TextView section = new TextView(this);
+        section.setText("العناصر الموجودة");
+        section.setTextColor(0xFFEAF2FA);
+        section.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14);
+        section.setTypeface(null, android.graphics.Typeface.BOLD);
+        section.setGravity(Gravity.RIGHT);
+        LinearLayout.LayoutParams sectionLp = new LinearLayout.LayoutParams(-1, -2);
+        sectionLp.topMargin = dp(14);
+        sectionLp.bottomMargin = dp(7);
+        root.addView(section, sectionLp);
 
         ScrollView scroll = new ScrollView(this);
-        LinearLayout actions = new LinearLayout(this);
-        actions.setOrientation(LinearLayout.VERTICAL);
-        scroll.addView(actions);
-        panel.addView(scroll, new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, dp(390)));
+        LinearLayout list = new LinearLayout(this);
+        list.setOrientation(LinearLayout.VERTICAL);
+        scroll.addView(list);
+        root.addView(scroll, new LinearLayout.LayoutParams(-1, 0, 1f));
+        for (Control c : new ArrayList<>(controls)) {
+            final Control item = c;
+            LinearLayout row = new LinearLayout(this);
+            row.setGravity(Gravity.CENTER_VERTICAL);
+            row.setPadding(dp(12), dp(5), dp(8), dp(5));
+            row.setBackground(editorCard(0xFF1B2836, 0xFF304357));
+            LinearLayout.LayoutParams rowLp = new LinearLayout.LayoutParams(-1, dp(54));
+            rowLp.bottomMargin = dp(6);
+            list.addView(row, rowLp);
 
-        addEditorAction(actions, editorMenuItem("تراجع عن آخر تعديل", "استرجاع الحالة السابقة للأزرار", dialog, () -> restoreHistory(true)));
-        addEditorAction(actions, editorMenuItem("إعادة آخر تعديل", "إعادة التغيير بعد التراجع عنه", dialog, () -> restoreHistory(false)));
-        addEditorAction(actions, editorMenuItem(
-                "قالب Java / Pojav", "توزيع أزرار مناسب لنسخة Java على الهاتف", dialog,
-                () -> confirmHudPreset("java_pojav", "Java / Pojav")));
-        addEditorAction(actions, editorMenuItem(
-                "قالب Bedrock Classic", "توزيع كلاسيكي بأزرار الاتجاهات", dialog,
-                () -> confirmHudPreset("bedrock_classic", "Bedrock Classic")));
-        addEditorAction(actions, editorMenuItem(
-                "تعديل أماكن وأحجام الأزرار", "اسحب الزر لتحريكه واسحب المقبض لتغيير حجمه", dialog,
-                () -> {
-                    editMode = !editMode;
-                    if (!editMode) {
-                        handler.removeCallbacks(editorLongPress);
-                        pendingEditorControl = null;
-                        selectedControlId = null;
-                        saveLayout();
-                    }
-                    rebuildControls();
-                }));
-        addEditorAction(actions, editorMenuItem(
-                actionsEnabled ? "إيقاف البناء والتكسير باللمس" : "تشغيل البناء والتكسير باللمس",
-                "تفعيل أو تعطيل ضغط الشاشة داخل اللعبة", dialog, () -> {
-                    actionsEnabled = !actionsEnabled;
-                    saveLayout();
-                    openSettings();
-                }));
-        addEditorAction(actions, editorMenuItem("إضافة زر مفتاح", "إضافة زر جديد وتحديد وظيفته", dialog, () ->
-                openEditor(new Control("k" + System.currentTimeMillis(), "زر", Control.TYPE_KEY,
-                        9, false, 0.5f, 0.5f, 56), true)));
-        if (!hasStick) {
-            addEditorAction(actions, editorMenuItem("إضافة عصا تحكم", "إضافة عصا الحركة إلى الشاشة", dialog, () -> {
+            TextView name = new TextView(this);
+            String type = item.type == Control.TYPE_JOYSTICK ? "عصا حركة" : "زر";
+            name.setText(item.name + "  ·  " + type + "  ·  " + item.sizeDp + "dp");
+            name.setTextColor(0xFFF1F5FA);
+            name.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
+            name.setGravity(Gravity.RIGHT | Gravity.CENTER_VERTICAL);
+            row.addView(name, new LinearLayout.LayoutParams(0, -1, 1f));
+
+            Button edit = new Button(this);
+            edit.setText("تعديل");
+            edit.setAllCaps(false);
+            edit.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
+            row.addView(edit, new LinearLayout.LayoutParams(dp(76), dp(42)));
+            edit.setOnClickListener(v -> { dialog.dismiss(); openEditor(item, false); });
+        }
+
+        LinearLayout tools = new LinearLayout(this);
+        tools.setOrientation(LinearLayout.HORIZONTAL);
+        tools.setGravity(Gravity.CENTER);
+        LinearLayout.LayoutParams toolsLp = new LinearLayout.LayoutParams(-1, dp(48));
+        toolsLp.topMargin = dp(10);
+        root.addView(tools, toolsLp);
+        addCompactEditorButton(tools, "＋ زر", () -> {
+            dialog.dismiss();
+            openEditor(new Control("k" + System.currentTimeMillis(), "زر جديد", Control.TYPE_KEY,
+                    9, false, 0.5f, 0.5f, 56), true);
+        });
+        addCompactEditorButton(tools, "تراجع", () -> { dialog.dismiss(); restoreHistory(true); });
+        addCompactEditorButton(tools, "إعادة", () -> { dialog.dismiss(); restoreHistory(false); });
+
+        LinearLayout fileTools = new LinearLayout(this);
+        fileTools.setOrientation(LinearLayout.HORIZONTAL);
+        fileTools.setGravity(Gravity.CENTER);
+        root.addView(fileTools, new LinearLayout.LayoutParams(-1, dp(46)));
+        addCompactEditorButton(fileTools, "تصدير", () -> { dialog.dismiss(); startFileIo(REQ_EXPORT); });
+        addCompactEditorButton(fileTools, "استيراد", () -> { dialog.dismiss(); startFileIo(REQ_IMPORT); });
+        addCompactEditorButton(fileTools, "القوالب", () -> { dialog.dismiss(); showHudPresets(); });
+
+        LinearLayout extraTools = new LinearLayout(this);
+        extraTools.setOrientation(LinearLayout.HORIZONTAL);
+        extraTools.setGravity(Gravity.CENTER);
+        root.addView(extraTools, new LinearLayout.LayoutParams(-1, dp(46)));
+        addCompactEditorButton(extraTools, actionsEnabled ? "تعطيل البناء/التكسير" : "تفعيل البناء/التكسير", () -> {
+            actionsEnabled = !actionsEnabled;
+            saveLayout();
+            dialog.dismiss();
+            openSettings();
+        });
+        boolean hasJoystick = false;
+        for (Control current : controls) if (current.type == Control.TYPE_JOYSTICK) hasJoystick = true;
+        if (!hasJoystick) {
+            addCompactEditorButton(extraTools, "＋ عصا حركة", () -> {
                 recordUndo();
                 controls.add(new Control("stick" + System.currentTimeMillis(), "عصا التحكم",
-                        Control.TYPE_JOYSTICK, 0, false, 0.5f, 0.5f, 132));
+                        Control.TYPE_JOYSTICK, 0, false, 0.12f, 0.72f, 132));
                 saveLayout();
                 rebuildControls();
-            }));
-        } else {
-            addEditorAction(actions, editorMenuItem("عصا التحكم موجودة", "يمكنك تحديدها وتغيير حجمها ومكانها", dialog, () -> {
-                for (Control c : controls) if (c.type == Control.TYPE_JOYSTICK) {
-                    selectedControlId = c.id;
-                    break;
-                }
-                editMode = true;
-                rebuildControls();
-            }));
+                dialog.dismiss();
+            });
         }
-        addEditorAction(actions, editorMenuItem("حفظ الإعدادات في ملف", "تصدير نسخة JSON من توزيع الأزرار", dialog,
-                () -> startFileIo(REQ_EXPORT)));
-        addEditorAction(actions, editorMenuItem("استيراد إعدادات من ملف", "تحميل توزيع محفوظ سابقًا", dialog,
-                () -> startFileIo(REQ_IMPORT)));
-        addEditorAction(actions, editorMenuItem("إعادة الضبط الافتراضي", "استعادة أماكن وأحجام الأزرار الأصلية", dialog, () -> {
-            recordUndo();
-            applyDefaults();
-            selectedControlId = null;
-            saveLayout();
-            rebuildControls();
-        }));
 
         TextView close = new TextView(this);
-        close.setText("إغلاق");
+        close.setText("تم");
         close.setTextColor(0xFF70BFFF);
-        close.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14);
+        close.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15);
         close.setGravity(Gravity.CENTER);
-        close.setPadding(0, dp(12), 0, dp(2));
+        close.setPadding(0, dp(8), 0, dp(2));
         close.setOnClickListener(v -> dialog.dismiss());
-        panel.addView(close, new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        root.addView(close, new LinearLayout.LayoutParams(-1, dp(38)));
 
-        dialog.setContentView(panel);
-        android.view.Window window = dialog.getWindow();
-        if (window != null) {
-            window.setBackgroundDrawableResource(android.R.color.transparent);
-            window.setLayout((int) (getResources().getDisplayMetrics().widthPixels * 0.82f),
-                    ViewGroup.LayoutParams.WRAP_CONTENT);
-        }
+        dialog.setContentView(root);
         dialog.show();
         if (dialog.getWindow() != null) {
             dialog.getWindow().setBackgroundDrawableResource(android.R.color.transparent);
-            dialog.getWindow().setLayout((int) (getResources().getDisplayMetrics().widthPixels * 0.82f),
-                    ViewGroup.LayoutParams.WRAP_CONTENT);
+            dialog.getWindow().setLayout((int)(getResources().getDisplayMetrics().widthPixels * 0.94f),
+                    (int)(getResources().getDisplayMetrics().heightPixels * 0.88f));
         }
+    }
+
+    private void addCompactEditorButton(LinearLayout parent, String text, Runnable action) {
+        Button button = new Button(this);
+        button.setText(text);
+        button.setAllCaps(false);
+        button.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11);
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, dp(42), 1f);
+        lp.setMargins(dp(3), 0, dp(3), 0);
+        parent.addView(button, lp);
+        button.setOnClickListener(v -> action.run());
+    }
+
+    private void showHudPresets() {
+        new AlertDialog.Builder(this).setTitle("قوالب توزيع الأزرار")
+                .setItems(new String[] {"Java / Pojav", "Bedrock Classic"}, (d, which) ->
+                        confirmHudPreset(which == 0 ? "java_pojav" : "bedrock_classic",
+                                which == 0 ? "Java / Pojav" : "Bedrock Classic"))
+                .setNegativeButton("إلغاء", null).show();
     }
 
     private void confirmHudPreset(String presetId, String title) {
@@ -1154,14 +1200,15 @@ public class GameActivity extends Activity implements SurfaceHolder.Callback {
         }
     }
 
-    /** Edit one key or joystick: name, key, toggle, size, delete. */
+    /** Unified property editor: identity, key binding, size and opacity. */
     private void openEditor(final Control c, final boolean isNew) {
         LinearLayout box = new LinearLayout(this);
         box.setOrientation(LinearLayout.VERTICAL);
-        box.setPadding(dp(16), dp(8), dp(16), 0);
+        box.setPadding(dp(18), dp(8), dp(18), dp(2));
 
         final EditText name = new EditText(this);
-        name.setHint("اسم الزر");
+        name.setSingleLine(true);
+        name.setHint("اسم العنصر");
         name.setText(c.name);
         if (c.type == Control.TYPE_KEY) box.addView(name);
 
@@ -1172,41 +1219,54 @@ public class GameActivity extends Activity implements SurfaceHolder.Callback {
         if (c.type == Control.TYPE_KEY) box.addView(key);
 
         final CheckBox toggle = new CheckBox(this);
-        toggle.setText("شافعي: يبقى مضغوطاً حتى تضغطه مرة أخرى");
+        toggle.setText("تبديل الضغط: يظل المفتاح نشطًا حتى تضغط مرة أخرى");
         toggle.setChecked(c.toggle);
         if (c.type == Control.TYPE_KEY) box.addView(toggle);
 
-        final TextView sizeHint = new TextView(this);
-        sizeHint.setText("لتغيير الحجم: اسحب المقبض الدائري عند إطار العنصر. " +
-                "لسحب العنصر: اسحب جسمه. " +
-                "نطاق الحجم: 10 إلى 1000 dp.");
-        box.addView(sizeHint);
+        TextView sizeLabel = new TextView(this);
+        sizeLabel.setText("الحجم: " + c.sizeDp + " dp");
+        sizeLabel.setTextColor(0xFFEAF2FC);
+        sizeLabel.setPadding(0, dp(12), 0, 0);
+        box.addView(sizeLabel);
+        SeekBar size = new SeekBar(this);
+        size.setMax(990);
+        size.setProgress(Math.max(0, Math.min(990, c.sizeDp - 10)));
+        size.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
+            @Override public void onProgressChanged(SeekBar bar, int value, boolean fromUser) {
+                sizeLabel.setText("الحجم: " + (value + 10) + " dp");
+            }
+            @Override public void onStartTrackingTouch(SeekBar bar) { }
+            @Override public void onStopTrackingTouch(SeekBar bar) { }
+        });
+        box.addView(size);
 
         TextView opacityLabel = new TextView(this);
-        opacityLabel.setText("شفافية الزر: " + Math.round(c.opacity * 100) + "%");
+        opacityLabel.setText("الشفافية: " + Math.round(c.opacity * 100) + "%");
         opacityLabel.setTextColor(0xFFEAF2FC);
+        opacityLabel.setPadding(0, dp(8), 0, 0);
         box.addView(opacityLabel);
         SeekBar opacity = new SeekBar(this);
         opacity.setMax(100);
         opacity.setProgress(Math.round(c.opacity * 100));
         opacity.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
-            @Override public void onProgressChanged(SeekBar seekBar, int progress, boolean fromUser) {
-                opacityLabel.setText("شفافية الزر: " + Math.max(10, progress) + "%");
+            @Override public void onProgressChanged(SeekBar bar, int value, boolean fromUser) {
+                opacityLabel.setText("الشفافية: " + Math.max(10, value) + "%");
             }
-            @Override public void onStartTrackingTouch(SeekBar seekBar) { }
-            @Override public void onStopTrackingTouch(SeekBar seekBar) { }
+            @Override public void onStartTrackingTouch(SeekBar bar) { }
+            @Override public void onStopTrackingTouch(SeekBar bar) { }
         });
         box.addView(opacity);
 
-        AlertDialog.Builder b = new AlertDialog.Builder(this)
-                .setTitle(isNew ? "زر جديد" : "تعديل " + c.name)
+        AlertDialog.Builder builder = new AlertDialog.Builder(this)
+                .setTitle(isNew ? "إضافة عنصر" : "خصائص العنصر")
                 .setView(box)
-                .setPositiveButton("حفظ", (d, w) -> {
+                .setPositiveButton("حفظ", (d, which) -> {
                     recordUndo();
+                    c.sizeDp = size.getProgress() + 10;
                     c.opacity = Math.max(0.10f, opacity.getProgress() / 100f);
                     if (c.type == Control.TYPE_KEY) {
-                        String text = name.getText().toString().trim();
-                        if (!text.isEmpty()) c.name = text;
+                        String value = name.getText().toString().trim();
+                        if (!value.isEmpty()) c.name = value;
                         c.x11 = KeyTable.X11[key.getSelectedItemPosition()];
                         c.toggle = toggle.isChecked();
                     }
@@ -1216,15 +1276,16 @@ public class GameActivity extends Activity implements SurfaceHolder.Callback {
                 })
                 .setNegativeButton("إلغاء", null);
         if (!isNew) {
-            b.setNeutralButton("حذف", (d, w) -> {
+            builder.setNeutralButton("حذف العنصر", (d, which) -> {
                 recordUndo();
                 controls.remove(c);
                 latched.remove(c.id);
+                if (c.id.equals(selectedControlId)) selectedControlId = null;
                 saveLayout();
                 rebuildControls();
             });
         }
-        b.show();
+        builder.show();
     }
 
     // ---------- Joystick: ring with a knob, pushes W/A/S/D ----------
