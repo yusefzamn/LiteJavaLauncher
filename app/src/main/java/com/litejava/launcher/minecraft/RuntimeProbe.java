@@ -52,7 +52,8 @@ public final class RuntimeProbe {
             log.line("LD_LIBRARY_PATH: " + paths);
             java.setExecutable(true, false);
 
-            ProcessBuilder pb = new ProcessBuilder(java.getAbsolutePath(), "-version");
+            log.line("وضع الاختبار: -Xint (تعطيل JIT)");
+            ProcessBuilder pb = new ProcessBuilder(java.getAbsolutePath(), "-Xint", "-version");
             pb.redirectErrorStream(true);
             pb.environment().put("LD_LIBRARY_PATH", paths.toString());
 
