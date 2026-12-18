@@ -39,7 +39,7 @@ final class ControlsIo {
                         .put("isHideable", true)
                         .put("isSwipeable", false)
                         .put("passThruEnabled", false)
-                        .put("opacity", 1.0)
+                        .put("opacity", c.opacity)
                         .put("cornerRadius", joy ? c.sizeDp / 2.0 : 30.0)
                         .put("bgColor", 1291845632)
                         .put("strokeColor", -1)
@@ -101,7 +101,7 @@ final class ControlsIo {
 
             if (joy || "Joystick".equals(name)) {
                 r.controls.add(new Control(id, "عصا التحكم", Control.TYPE_JOYSTICK, 0, false,
-                        clamp(xf), clamp(yf), sizeDp));
+                        clamp(xf), clamp(yf), sizeDp, clampOpacity((float) o.optDouble("opacity", 1.0))));
                 continue;
             }
             int glfw = o.optJSONArray("keycodes") == null ? 0 : o.getJSONArray("keycodes").optInt(0, 0);
@@ -112,13 +112,17 @@ final class ControlsIo {
             }
             int x11 = KeyTable.X11[idx];
             r.controls.add(new Control(id, name, Control.TYPE_KEY, x11, o.optBoolean("isToggle", false),
-                    clamp(xf), clamp(yf), sizeDp));
+                    clamp(xf), clamp(yf), sizeDp, clampOpacity((float) o.optDouble("opacity", 1.0))));
         }
         return r;
     }
 
     private static float clamp(float f) {
         return Math.max(0f, Math.min(1f, f));
+    }
+
+    private static float clampOpacity(float f) {
+        return Math.max(0.10f, Math.min(1.0f, f));
     }
 
     static int glfwFor(int x11) {

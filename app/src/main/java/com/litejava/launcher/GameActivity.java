@@ -32,6 +32,7 @@ import android.widget.FrameLayout;
 import android.widget.LinearLayout;
 import android.widget.Spinner;
 import android.widget.ScrollView;
+import android.widget.SeekBar;
 import android.widget.TextView;
 import android.widget.Toast;
 import com.litejava.launcher.jvm.JvmBridge;
@@ -40,6 +41,8 @@ import java.io.InputStreamReader;
 import java.io.OutputStream;
 import java.io.OutputStreamWriter;
 import java.util.ArrayList;
+import java.util.ArrayDeque;
+import java.util.Deque;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
@@ -66,6 +69,12 @@ public class GameActivity extends Activity implements SurfaceHolder.Callback {
     private final Handler handler = new Handler(Looper.getMainLooper());
     private SharedPreferences prefs;
     private FrameLayout overlay;
+    // Full-screen background touch target. Keeping it as the bottom child lets Android
+    // split a later pointer to a HUD button while the first pointer controls the camera.
+    private View touchCatcher;
+    private final Deque<String> undoHistory = new ArrayDeque<>();
+    private final Deque<String> redoHistory = new ArrayDeque<>();
+    private static final int HISTORY_LIMIT = 30;
     private boolean editMode;
     private boolean actionsEnabled = true;
     private boolean jvmStarted;
@@ -196,7 +205,7 @@ public class GameActivity extends Activity implements SurfaceHolder.Callback {
         Rect rect = new Rect();
         for (int i = 0; i < overlay.getChildCount(); i++) {
             View child = overlay.getChildAt(i);
-            if (child.getVisibility() != View.VISIBLE) continue;
+            if (child == touchCatcher || child.getVisibility() != View.VISIBLE) continue;
             child.getHitRect(rect);
             if (rect.contains((int) x, (int) y)) return true;
         }
@@ -231,10 +240,16 @@ public class GameActivity extends Activity implements SurfaceHolder.Callback {
 
         overlay = new FrameLayout(this);
         overlay.setMotionEventSplittingEnabled(true);
-        // Keep empty play areas as touch targets so later fingers can reach controls.
-        overlay.setOnTouchListener((v, e) -> true);
         overlay.addOnLayoutChangeListener((v, l, t, r, b, ol, ot, orr, ob) -> layoutControls());
         root.addView(overlay, new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+
+        // Use a real bottom-layer child instead of the FrameLayout's own touch listener.
+        // The first camera pointer lands here; Android can then route a later pointer to
+        // a Button child without the background target swallowing that button's DOWN.
+        touchCatcher = new View(this);
+        touchCatcher.setOnTouchListener((v, e) -> true);
+        overlay.addView(touchCatcher, new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
 
         Button settings = new Button(this);
@@ -463,6 +478,39 @@ public class GameActivity extends Activity implements SurfaceHolder.Callback {
         prefs.edit().putString(PREF_LAYOUT, ControlsIo.toJson(controls, actionsEnabled)).apply();
     }
 
+    private String layoutSnapshot() {
+        return ControlsIo.toJson(controls, actionsEnabled);
+    }
+
+    private void recordUndo() {
+        undoHistory.push(layoutSnapshot());
+        while (undoHistory.size() > HISTORY_LIMIT) undoHistory.removeLast();
+        redoHistory.clear();
+    }
+
+    private void restoreHistory(boolean undo) {
+        Deque<String> from = undo ? undoHistory : redoHistory;
+        Deque<String> to = undo ? redoHistory : undoHistory;
+        if (from.isEmpty()) {
+            Toast.makeText(this, undo ? "لا توجد تعديلات للتراجع عنها" : "لا توجد خطوة لإعادتها", Toast.LENGTH_SHORT).show();
+            return;
+        }
+        to.push(layoutSnapshot());
+        try {
+            ControlsIo.Result result = ControlsIo.fromJson(from.pop(), screenWdp, screenHdp);
+            controls.clear();
+            controls.addAll(result.controls);
+            actionsEnabled = result.actionsEnabled;
+            latched.clear();
+            selectedControlId = null;
+            saveLayout();
+            rebuildControls();
+            Toast.makeText(this, undo ? "تم التراجع عن آخر تعديل" : "تمت إعادة التعديل", Toast.LENGTH_SHORT).show();
+        } catch (Exception e) {
+            Toast.makeText(this, "تعذر استعادة التعديل: " + e.getMessage(), Toast.LENGTH_LONG).show();
+        }
+    }
+
     // ---------- Building the controls ----------
 
     private StateListDrawable surface(boolean oval, float radiusDp) {
@@ -500,6 +548,7 @@ public class GameActivity extends Activity implements SurfaceHolder.Callback {
                 applyButtonIcon(b, c);
                 v = b;
             }
+            v.setAlpha(Math.max(0.10f, Math.min(1.0f, c.opacity)));
             v.setOnTouchListener((vv, e) -> onControlTouch(c, vv, e));
             overlay.addView(v, new FrameLayout.LayoutParams(dp(c.sizeDp), dp(c.sizeDp)));
             views.put(c.id, v);
@@ -624,7 +673,8 @@ public class GameActivity extends Activity implements SurfaceHolder.Callback {
             case MotionEvent.ACTION_MOVE: {
                 float dx = e.getRawX() - dragRawX;
                 float dy = e.getRawY() - dragRawY;
-                if (Math.abs(dx) > dp(6) || Math.abs(dy) > dp(6)) {
+                if ((Math.abs(dx) > dp(6) || Math.abs(dy) > dp(6)) && !dragged) {
+                    recordUndo();
                     dragged = true;
                     handler.removeCallbacks(editorLongPress);
                 }
@@ -748,6 +798,7 @@ public class GameActivity extends Activity implements SurfaceHolder.Callback {
                 }
                 resizingControl = c;
                 resizingView = target;
+                recordUndo();
                 resizeStartTouchX = e.getX();
                 resizeStartTouchY = e.getY();
                 resizeStartLeft = target.getX();
@@ -883,6 +934,8 @@ public class GameActivity extends Activity implements SurfaceHolder.Callback {
         panel.addView(scroll, new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, dp(390)));
 
+        addEditorAction(actions, editorMenuItem("تراجع عن آخر تعديل", "استرجاع الحالة السابقة للأزرار", dialog, () -> restoreHistory(true)));
+        addEditorAction(actions, editorMenuItem("إعادة آخر تعديل", "إعادة التغيير بعد التراجع عنه", dialog, () -> restoreHistory(false)));
         addEditorAction(actions, editorMenuItem(
                 "قالب Java / Pojav", "توزيع أزرار مناسب لنسخة Java على الهاتف", dialog,
                 () -> confirmHudPreset("java_pojav", "Java / Pojav")));
@@ -913,6 +966,7 @@ public class GameActivity extends Activity implements SurfaceHolder.Callback {
                         9, false, 0.5f, 0.5f, 56), true)));
         if (!hasStick) {
             addEditorAction(actions, editorMenuItem("إضافة عصا تحكم", "إضافة عصا الحركة إلى الشاشة", dialog, () -> {
+                recordUndo();
                 controls.add(new Control("stick" + System.currentTimeMillis(), "عصا التحكم",
                         Control.TYPE_JOYSTICK, 0, false, 0.5f, 0.5f, 132));
                 saveLayout();
@@ -933,6 +987,7 @@ public class GameActivity extends Activity implements SurfaceHolder.Callback {
         addEditorAction(actions, editorMenuItem("استيراد إعدادات من ملف", "تحميل توزيع محفوظ سابقًا", dialog,
                 () -> startFileIo(REQ_IMPORT)));
         addEditorAction(actions, editorMenuItem("إعادة الضبط الافتراضي", "استعادة أماكن وأحجام الأزرار الأصلية", dialog, () -> {
+            recordUndo();
             applyDefaults();
             selectedControlId = null;
             saveLayout();
@@ -997,6 +1052,7 @@ public class GameActivity extends Activity implements SurfaceHolder.Callback {
     }
 
     private void applyHudPreset(String presetId) throws Exception {
+        recordUndo();
         StringBuilder json = new StringBuilder();
         try (BufferedReader reader = new BufferedReader(
                 new InputStreamReader(getAssets().open("hud_layout.json"), "UTF-8"))) {
@@ -1027,6 +1083,12 @@ public class GameActivity extends Activity implements SurfaceHolder.Callback {
                     Control.TYPE_KEY, KeyTable.X11[keyIndex], false, xFrac, yFrac, size));
         }
         if (replacement.isEmpty()) throw new IllegalStateException("القالب لا يحتوي مفاتيح مدعومة");
+        // HUD presets replace keyboard buttons, but must never remove the movement joystick.
+        for (Control current : controls) {
+            if (current.type == Control.TYPE_JOYSTICK) {
+                replacement.add(current.copy());
+            }
+        }
         controls.clear();
         controls.addAll(replacement);
         latched.clear();
@@ -1078,6 +1140,7 @@ public class GameActivity extends Activity implements SurfaceHolder.Callback {
                     while ((line = in.readLine()) != null) text.append(line).append('\n');
                 }
                 ControlsIo.Result r = ControlsIo.fromJson(text.toString(), screenWdp, screenHdp);
+                recordUndo();
                 controls.clear();
                 controls.addAll(r.controls);
                 actionsEnabled = r.actionsEnabled;
@@ -1119,10 +1182,28 @@ public class GameActivity extends Activity implements SurfaceHolder.Callback {
                 "نطاق الحجم: 10 إلى 1000 dp.");
         box.addView(sizeHint);
 
+        TextView opacityLabel = new TextView(this);
+        opacityLabel.setText("شفافية الزر: " + Math.round(c.opacity * 100) + "%");
+        opacityLabel.setTextColor(0xFFEAF2FC);
+        box.addView(opacityLabel);
+        SeekBar opacity = new SeekBar(this);
+        opacity.setMax(100);
+        opacity.setProgress(Math.round(c.opacity * 100));
+        opacity.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
+            @Override public void onProgressChanged(SeekBar seekBar, int progress, boolean fromUser) {
+                opacityLabel.setText("شفافية الزر: " + Math.max(10, progress) + "%");
+            }
+            @Override public void onStartTrackingTouch(SeekBar seekBar) { }
+            @Override public void onStopTrackingTouch(SeekBar seekBar) { }
+        });
+        box.addView(opacity);
+
         AlertDialog.Builder b = new AlertDialog.Builder(this)
                 .setTitle(isNew ? "زر جديد" : "تعديل " + c.name)
                 .setView(box)
                 .setPositiveButton("حفظ", (d, w) -> {
+                    recordUndo();
+                    c.opacity = Math.max(0.10f, opacity.getProgress() / 100f);
                     if (c.type == Control.TYPE_KEY) {
                         String text = name.getText().toString().trim();
                         if (!text.isEmpty()) c.name = text;
@@ -1136,6 +1217,7 @@ public class GameActivity extends Activity implements SurfaceHolder.Callback {
                 .setNegativeButton("إلغاء", null);
         if (!isNew) {
             b.setNeutralButton("حذف", (d, w) -> {
+                recordUndo();
                 controls.remove(c);
                 latched.remove(c.id);
                 saveLayout();

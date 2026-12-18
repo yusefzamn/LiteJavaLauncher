@@ -13,8 +13,13 @@ final class Control {
     float xFrac;
     float yFrac;
     int sizeDp;
+    float opacity = 1.0f;
 
     Control(String id, String name, int type, int x11, boolean toggle, float xFrac, float yFrac, int sizeDp) {
+        this(id, name, type, x11, toggle, xFrac, yFrac, sizeDp, 1.0f);
+    }
+
+    Control(String id, String name, int type, int x11, boolean toggle, float xFrac, float yFrac, int sizeDp, float opacity) {
         this.id = id;
         this.name = name;
         this.type = type;
@@ -23,9 +28,10 @@ final class Control {
         this.xFrac = xFrac;
         this.yFrac = yFrac;
         this.sizeDp = sizeDp;
+        this.opacity = Math.max(0.10f, Math.min(1.0f, opacity));
     }
 
     Control copy() {
-        return new Control(id, name, type, x11, toggle, xFrac, yFrac, sizeDp);
+        return new Control(id, name, type, x11, toggle, xFrac, yFrac, sizeDp, opacity);
     }
 }
