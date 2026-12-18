@@ -6,9 +6,11 @@ import android.app.Dialog;
 import android.content.Context;
 import android.content.Intent;
 import android.content.SharedPreferences;
+import android.graphics.BitmapFactory;
 import android.graphics.Canvas;
 import android.graphics.Paint;
 import android.graphics.Rect;
+import android.graphics.drawable.Drawable;
 import android.graphics.drawable.GradientDrawable;
 import android.graphics.drawable.StateListDrawable;
 import android.net.Uri;
@@ -43,6 +45,8 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import org.json.JSONArray;
+import org.json.JSONObject;
 
 /** Full-screen game: SurfaceView, customizable controls (keys, toggle keys, joystick), and settings. */
 public class GameActivity extends Activity implements SurfaceHolder.Callback {
@@ -493,6 +497,7 @@ public class GameActivity extends Activity implements SurfaceHolder.Callback {
                 b.setPadding(0, 0, 0, 0);
                 b.setBackground(surface(c.sizeDp >= 60, 10));
                 b.setText(labelFor(c));
+                applyButtonIcon(b, c);
                 v = b;
             }
             v.setOnTouchListener((vv, e) -> onControlTouch(c, vv, e));
@@ -517,6 +522,24 @@ public class GameActivity extends Activity implements SurfaceHolder.Callback {
 
     private String labelFor(Control c) {
         return latched.contains(c.id) ? c.name + " ●" : c.name;
+    }
+
+    private void applyButtonIcon(Button button, Control control) {
+        String iconName = control.id;
+        if ("esc".equals(iconName)) iconName = "pause";
+        if ("inv".equals(iconName)) iconName = "inventory";
+        if ("f3".equals(iconName) || "f5".equals(iconName)) iconName = "key_pill";
+        int resourceId = getResources().getIdentifier(
+                "hud_" + iconName, "drawable", getPackageName());
+        if (resourceId == 0) return;
+        android.graphics.Bitmap bitmap = BitmapFactory.decodeResource(getResources(), resourceId);
+        if (bitmap == null) return;
+        Drawable icon = new android.graphics.drawable.BitmapDrawable(getResources(), bitmap);
+        int iconSize = dp(Math.max(18, Math.min(30, control.sizeDp / 2)));
+        int iconHeight = "key_pill".equals(iconName) ? Math.max(dp(10), iconSize / 2) : iconSize;
+        icon.setBounds(0, 0, iconSize, iconHeight);
+        button.setCompoundDrawables(null, icon, null, null);
+        button.setCompoundDrawablePadding(dp(1));
     }
 
     private void layoutControls() {
@@ -861,6 +884,12 @@ public class GameActivity extends Activity implements SurfaceHolder.Callback {
                 ViewGroup.LayoutParams.MATCH_PARENT, dp(390)));
 
         addEditorAction(actions, editorMenuItem(
+                "قالب Java / Pojav", "توزيع أزرار مناسب لنسخة Java على الهاتف", dialog,
+                () -> confirmHudPreset("java_pojav", "Java / Pojav")));
+        addEditorAction(actions, editorMenuItem(
+                "قالب Bedrock Classic", "توزيع كلاسيكي بأزرار الاتجاهات", dialog,
+                () -> confirmHudPreset("bedrock_classic", "Bedrock Classic")));
+        addEditorAction(actions, editorMenuItem(
                 "تعديل أماكن وأحجام الأزرار", "اسحب الزر لتحريكه واسحب المقبض لتغيير حجمه", dialog,
                 () -> {
                     editMode = !editMode;
@@ -933,6 +962,78 @@ public class GameActivity extends Activity implements SurfaceHolder.Callback {
             dialog.getWindow().setLayout((int) (getResources().getDisplayMetrics().widthPixels * 0.82f),
                     ViewGroup.LayoutParams.WRAP_CONTENT);
         }
+    }
+
+    private void confirmHudPreset(String presetId, String title) {
+        new AlertDialog.Builder(this)
+                .setTitle("تطبيق قالب " + title)
+                .setMessage("سيتم استبدال توزيع الأزرار الحالي بهذا القالب. إعداداتك الحالية لن تتغير إلا إذا أكدت التطبيق.")
+                .setNegativeButton("إلغاء", null)
+                .setPositiveButton("تطبيق القالب", (d, which) -> {
+                    try {
+                        applyHudPreset(presetId);
+                        Toast.makeText(this, "تم تطبيق قالب " + title, Toast.LENGTH_LONG).show();
+                    } catch (Exception e) {
+                        Toast.makeText(this, "تعذر تطبيق القالب: " + e.getMessage(),
+                                Toast.LENGTH_LONG).show();
+                    }
+                })
+                .show();
+    }
+
+    private int hudGlfwCode(String keyName) {
+        if ("GLFW_KEY_ESCAPE".equals(keyName)) return 256;
+        if ("GLFW_KEY_SPACE".equals(keyName)) return 32;
+        if ("GLFW_KEY_LEFT_SHIFT".equals(keyName)) return 340;
+        if (keyName != null && keyName.matches("GLFW_KEY_F([1-9]|1[0-2])")) {
+            int number = Integer.parseInt(keyName.substring("GLFW_KEY_F".length()));
+            return 290 + number - 1;
+        }
+        if (keyName != null && keyName.startsWith("GLFW_KEY_")) {
+            String suffix = keyName.substring("GLFW_KEY_".length());
+            if (suffix.length() == 1) return (int) suffix.charAt(0);
+        }
+        return -1;
+    }
+
+    private void applyHudPreset(String presetId) throws Exception {
+        StringBuilder json = new StringBuilder();
+        try (BufferedReader reader = new BufferedReader(
+                new InputStreamReader(getAssets().open("hud_layout.json"), "UTF-8"))) {
+            String line;
+            while ((line = reader.readLine()) != null) json.append(line);
+        }
+        JSONObject root = new JSONObject(json.toString());
+        JSONObject preset = root.getJSONObject("presets").getJSONObject(presetId);
+        JSONArray buttons = preset.getJSONArray("buttons");
+        List<Control> replacement = new ArrayList<>();
+        for (int i = 0; i < buttons.length(); i++) {
+            JSONObject item = buttons.getJSONObject(i);
+            String id = item.getString("id");
+            String keyName = item.getString("keycode");
+            int glfw = hudGlfwCode(keyName);
+            int keyIndex = KeyTable.indexOfGlfw(glfw);
+            if (keyIndex < 0) continue; // Mouse buttons are intentionally not imported as keyboard keys.
+            int size = Math.max(10, Math.min(1000, item.optInt("size", 56)));
+            float x = (float) item.optDouble("x", 0.5);
+            float y = (float) item.optDouble("y", 0.5);
+            float freeW = Math.max(1f, screenWdp - size);
+            float freeH = Math.max(1f, screenHdp - size);
+            float xFrac = (x * screenWdp - size / 2f) / freeW;
+            float yFrac = (y * screenHdp - size / 2f) / freeH;
+            xFrac = Math.max(0f, Math.min(1f, xFrac));
+            yFrac = Math.max(0f, Math.min(1f, yFrac));
+            replacement.add(new Control(id, item.optString("label", id),
+                    Control.TYPE_KEY, KeyTable.X11[keyIndex], false, xFrac, yFrac, size));
+        }
+        if (replacement.isEmpty()) throw new IllegalStateException("القالب لا يحتوي مفاتيح مدعومة");
+        controls.clear();
+        controls.addAll(replacement);
+        latched.clear();
+        selectedControlId = null;
+        editMode = false;
+        saveLayout();
+        rebuildControls();
     }
 
     private void addEditorAction(LinearLayout parent, View item) {

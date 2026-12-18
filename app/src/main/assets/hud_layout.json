@@ -1,0 +1,216 @@
+{
+  "version": "1.0",
+  "description": "Minecraft Mobile HUD Layout - Normalized coordinates (0.0 to 1.0)",
+  "presets": {
+    "java_pojav": {
+      "name": "Java / Pojav Style",
+      "opacity": 0.78,
+      "buttons": [
+        {
+          "id": "up",
+          "label": "W",
+          "keycode": "GLFW_KEY_W",
+          "x": 0.11,
+          "y": 0.56,
+          "size": 58,
+          "icon": "btn_up.svg"
+        },
+        {
+          "id": "down",
+          "label": "S",
+          "keycode": "GLFW_KEY_S",
+          "x": 0.11,
+          "y": 0.78,
+          "size": 58,
+          "icon": "btn_down.svg"
+        },
+        {
+          "id": "left",
+          "label": "A",
+          "keycode": "GLFW_KEY_A",
+          "x": 0.04,
+          "y": 0.67,
+          "size": 58,
+          "icon": "btn_left.svg"
+        },
+        {
+          "id": "right",
+          "label": "D",
+          "keycode": "GLFW_KEY_D",
+          "x": 0.18,
+          "y": 0.67,
+          "size": 58,
+          "icon": "btn_right.svg"
+        },
+        {
+          "id": "sneak",
+          "label": "SHIFT",
+          "keycode": "GLFW_KEY_LEFT_SHIFT",
+          "x": 0.11,
+          "y": 0.67,
+          "size": 50,
+          "icon": "btn_sneak.svg"
+        },
+        {
+          "id": "jump",
+          "label": "SPACE",
+          "keycode": "GLFW_KEY_SPACE",
+          "x": 0.87,
+          "y": 0.68,
+          "size": 68,
+          "icon": "btn_jump.svg"
+        },
+        {
+          "id": "attack",
+          "label": "PRI",
+          "keycode": "MOUSE_LEFT",
+          "x": 0.77,
+          "y": 0.54,
+          "size": 60,
+          "icon": "btn_attack.svg"
+        },
+        {
+          "id": "use",
+          "label": "SEC",
+          "keycode": "MOUSE_RIGHT",
+          "x": 0.89,
+          "y": 0.46,
+          "size": 60,
+          "icon": "btn_use.svg"
+        },
+        {
+          "id": "inventory",
+          "label": "E",
+          "keycode": "GLFW_KEY_E",
+          "x": 0.74,
+          "y": 0.86,
+          "size": 48,
+          "icon": "btn_inventory.svg"
+        },
+        {
+          "id": "chat",
+          "label": "CHAT",
+          "keycode": "GLFW_KEY_T",
+          "x": 0.84,
+          "y": 0.08,
+          "size": 44,
+          "icon": "btn_chat.svg"
+        },
+        {
+          "id": "pause",
+          "label": "ESC",
+          "keycode": "GLFW_KEY_ESCAPE",
+          "x": 0.92,
+          "y": 0.08,
+          "size": 44,
+          "icon": "btn_pause.svg"
+        },
+        {
+          "id": "f3",
+          "label": "DEBUG",
+          "keycode": "GLFW_KEY_F3",
+          "x": 0.06,
+          "y": 0.08,
+          "size": 42,
+          "icon": "btn_key_pill.svg"
+        },
+        {
+          "id": "f5",
+          "label": "CAM",
+          "keycode": "GLFW_KEY_F5",
+          "x": 0.15,
+          "y": 0.08,
+          "size": 42,
+          "icon": "btn_key_pill.svg"
+        }
+      ]
+    },
+    "bedrock_classic": {
+      "name": "Bedrock Classic",
+      "opacity": 0.72,
+      "buttons": [
+        {
+          "id": "up",
+          "label": "▲",
+          "keycode": "GLFW_KEY_W",
+          "x": 0.11,
+          "y": 0.56,
+          "size": 60,
+          "icon": "btn_up.svg"
+        },
+        {
+          "id": "down",
+          "label": "▼",
+          "keycode": "GLFW_KEY_S",
+          "x": 0.11,
+          "y": 0.78,
+          "size": 60,
+          "icon": "btn_down.svg"
+        },
+        {
+          "id": "left",
+          "label": "◀",
+          "keycode": "GLFW_KEY_A",
+          "x": 0.04,
+          "y": 0.67,
+          "size": 60,
+          "icon": "btn_left.svg"
+        },
+        {
+          "id": "right",
+          "label": "▶",
+          "keycode": "GLFW_KEY_D",
+          "x": 0.18,
+          "y": 0.67,
+          "size": 60,
+          "icon": "btn_right.svg"
+        },
+        {
+          "id": "sneak",
+          "label": "◇",
+          "keycode": "GLFW_KEY_LEFT_SHIFT",
+          "x": 0.11,
+          "y": 0.67,
+          "size": 48,
+          "icon": "btn_sneak.svg"
+        },
+        {
+          "id": "jump",
+          "label": "↑",
+          "keycode": "GLFW_KEY_SPACE",
+          "x": 0.87,
+          "y": 0.68,
+          "size": 66,
+          "icon": "btn_jump.svg"
+        },
+        {
+          "id": "chat",
+          "label": "CHAT",
+          "keycode": "GLFW_KEY_T",
+          "x": 0.46,
+          "y": 0.08,
+          "size": 42,
+          "icon": "btn_chat.svg"
+        },
+        {
+          "id": "pause",
+          "label": "II",
+          "keycode": "GLFW_KEY_ESCAPE",
+          "x": 0.54,
+          "y": 0.08,
+          "size": 42,
+          "icon": "btn_pause.svg"
+        },
+        {
+          "id": "inventory",
+          "label": "...",
+          "keycode": "GLFW_KEY_E",
+          "x": 0.73,
+          "y": 0.88,
+          "size": 44,
+          "icon": "btn_inventory.svg"
+        }
+      ]
+    }
+  }
+}
