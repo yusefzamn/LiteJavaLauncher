@@ -82,7 +82,7 @@ final class ControlsIo {
             float w = (float) o.optDouble("width", 56);
             float h = (float) o.optDouble("height", w);
             int sizeDp = Math.round(joy ? w : Math.max(w, h));
-            sizeDp = Math.max(40, Math.min(120, sizeDp));
+            sizeDp = Math.max(10, Math.min(1000, sizeDp));
 
             Map<String, Double> vars = new HashMap<>();
             vars.put("screen_width", (double) screenWdp);

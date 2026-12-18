@@ -27,7 +27,6 @@ import android.widget.CheckBox;
 import android.widget.EditText;
 import android.widget.FrameLayout;
 import android.widget.LinearLayout;
-import android.widget.SeekBar;
 import android.widget.Spinner;
 import android.widget.TextView;
 import android.widget.Toast;
@@ -498,7 +497,20 @@ public class GameActivity extends Activity implements SurfaceHolder.Callback {
             overlay.addView(v, new FrameLayout.LayoutParams(dp(c.sizeDp), dp(c.sizeDp)));
             views.put(c.id, v);
         }
+
+        if (selectionOverlay == null) {
+            selectionOverlay = new SelectionOverlay(this);
+            overlay.addView(selectionOverlay, new FrameLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+        } else {
+            selectionOverlay.bringToFront();
+        }
+        if (selectedControlId != null && !views.containsKey(selectedControlId)) {
+            selectedControlId = null;
+        }
+        selectionOverlay.setVisibility(editMode ? View.VISIBLE : View.GONE);
         layoutControls();
+        selectionOverlay.invalidate();
     }
 
     private String labelFor(Control c) {
@@ -523,6 +535,24 @@ public class GameActivity extends Activity implements SurfaceHolder.Callback {
     private float dragX;
     private float dragY;
     private boolean dragged;
+
+    // HUD editor selection and resize state. This is active only while editMode is enabled.
+    private static final int EDITOR_LONG_PRESS_MS = 550;
+    private String selectedControlId;
+    private SelectionOverlay selectionOverlay;
+    private Control pendingEditorControl;
+    private float resizeStartTouchX;
+    private float resizeStartTouchY;
+    private float resizeStartLeft;
+    private float resizeStartTop;
+    private int resizeStartSizeDp;
+    private Control resizingControl;
+    private View resizingView;
+    private final Runnable editorLongPress = () -> {
+        if (editMode && pendingEditorControl != null && !dragged) {
+            openEditor(pendingEditorControl, false);
+        }
+    };
 
     private boolean onControlTouch(Control c, View v, MotionEvent e) {
         if (editMode) return onEditTouch(c, v, e);
@@ -555,37 +585,193 @@ public class GameActivity extends Activity implements SurfaceHolder.Callback {
     private boolean onEditTouch(Control c, View v, MotionEvent e) {
         switch (e.getActionMasked()) {
             case MotionEvent.ACTION_DOWN:
+                selectedControlId = c.id;
+                if (selectionOverlay != null) selectionOverlay.invalidate();
+                handler.removeCallbacks(editorLongPress);
+                pendingEditorControl = c;
                 dragRawX = e.getRawX();
                 dragRawY = e.getRawY();
                 dragX = v.getX();
                 dragY = v.getY();
                 dragged = false;
+                handler.postDelayed(editorLongPress, EDITOR_LONG_PRESS_MS);
                 return true;
             case MotionEvent.ACTION_MOVE: {
-                float nx = dragX + (e.getRawX() - dragRawX);
-                float ny = dragY + (e.getRawY() - dragRawY);
+                float dx = e.getRawX() - dragRawX;
+                float dy = e.getRawY() - dragRawY;
+                if (Math.abs(dx) > dp(6) || Math.abs(dy) > dp(6)) {
+                    dragged = true;
+                    handler.removeCallbacks(editorLongPress);
+                }
+                float nx = dragX + dx;
+                float ny = dragY + dy;
                 nx = Math.max(0, Math.min(nx, overlay.getWidth() - v.getWidth()));
                 ny = Math.max(0, Math.min(ny, overlay.getHeight() - v.getHeight()));
                 v.setX(nx);
                 v.setY(ny);
-                if (Math.abs(e.getRawX() - dragRawX) > dp(6) || Math.abs(e.getRawY() - dragRawY) > dp(6)) {
-                    dragged = true;
-                }
+                if (selectionOverlay != null) selectionOverlay.invalidate();
                 return true;
             }
             case MotionEvent.ACTION_UP:
+                handler.removeCallbacks(editorLongPress);
+                pendingEditorControl = null;
                 if (dragged) {
                     int free = Math.max(1, overlay.getWidth() - v.getWidth());
                     int freeY = Math.max(1, overlay.getHeight() - v.getHeight());
-                    c.xFrac = v.getX() / free;
-                    c.yFrac = v.getY() / freeY;
+                    c.xFrac = Math.max(0f, Math.min(1f, v.getX() / free));
+                    c.yFrac = Math.max(0f, Math.min(1f, v.getY() / freeY));
                     saveLayout();
-                } else {
-                    openEditor(c, false);
                 }
+                return true;
+            case MotionEvent.ACTION_CANCEL:
+                handler.removeCallbacks(editorLongPress);
+                pendingEditorControl = null;
                 return true;
             default:
                 return true;
+        }
+    }
+
+    /** Draws the selected HUD frame and handles touches only on its resize knob. */
+    private final class SelectionOverlay extends View {
+        private final Paint framePaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final Paint knobOuterPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final Paint knobInnerPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final Paint labelBgPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final Paint labelTextPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+
+        SelectionOverlay(Context context) {
+            super(context);
+            setClickable(false);
+            setFocusable(false);
+            framePaint.setStyle(Paint.Style.STROKE);
+            framePaint.setStrokeWidth(dp(2));
+            framePaint.setColor(0xFF58B7FF);
+            knobOuterPaint.setColor(0xFF102A3C);
+            knobInnerPaint.setColor(0xFFFFFFFF);
+            labelBgPaint.setColor(0xE6101822);
+            labelTextPaint.setColor(0xFFFFFFFF);
+            labelTextPaint.setTextSize(dp(12));
+            labelTextPaint.setFakeBoldText(true);
+        }
+
+        private Control selectedControl() {
+            if (selectedControlId == null) return null;
+            for (Control c : controls) if (selectedControlId.equals(c.id)) return c;
+            return null;
+        }
+
+        private View selectedView() {
+            return selectedControlId == null ? null : views.get(selectedControlId);
+        }
+
+        private float handleX(Control c, View target) {
+            float margin = dp(13);
+            return Math.max(margin, Math.min(target.getX() + dp(c.sizeDp) + margin, getWidth() - margin));
+        }
+
+        private float handleY(Control c, View target) {
+            float margin = dp(13);
+            return Math.max(margin, Math.min(target.getY() + dp(c.sizeDp) + margin, getHeight() - margin));
+        }
+
+        @Override
+        protected void onDraw(Canvas canvas) {
+            super.onDraw(canvas);
+            if (!editMode) return;
+            Control c = selectedControl();
+            View target = selectedView();
+            if (c == null || target == null) return;
+
+            float pad = dp(4);
+            float left = target.getX() - pad;
+            float top = target.getY() - pad;
+            float right = target.getX() + dp(c.sizeDp) + pad;
+            float bottom = target.getY() + dp(c.sizeDp) + pad;
+            canvas.drawRoundRect(left, top, right, bottom, dp(10), dp(10), framePaint);
+
+            float hx = handleX(c, target);
+            float hy = handleY(c, target);
+            canvas.drawCircle(hx, hy, dp(13), knobOuterPaint);
+            canvas.drawCircle(hx, hy, dp(8), knobInnerPaint);
+
+            String label = c.sizeDp + " dp";
+            float textWidth = labelTextPaint.measureText(label);
+            float boxWidth = textWidth + dp(16);
+            float boxHeight = dp(25);
+            float boxLeft = target.getX() + (dp(c.sizeDp) - boxWidth) / 2f;
+            boxLeft = Math.max(dp(4), Math.min(boxLeft, getWidth() - boxWidth - dp(4)));
+            float boxTop = Math.max(dp(4), top - boxHeight - dp(5));
+            canvas.drawRoundRect(boxLeft, boxTop, boxLeft + boxWidth, boxTop + boxHeight,
+                    dp(8), dp(8), labelBgPaint);
+            canvas.drawText(label, boxLeft + dp(8), boxTop + dp(17), labelTextPaint);
+        }
+
+        @Override
+        public boolean onTouchEvent(MotionEvent e) {
+            if (!editMode) return false;
+            int action = e.getActionMasked();
+            if (action == MotionEvent.ACTION_DOWN) {
+                Control c = selectedControl();
+                View target = selectedView();
+                if (c == null || target == null) return false;
+                float hx = handleX(c, target);
+                float hy = handleY(c, target);
+                float hit = dp(22);
+                if (Math.abs(e.getX() - hx) > hit || Math.abs(e.getY() - hy) > hit) {
+                    return false; // Let the actual control receive body-drag touches.
+                }
+                resizingControl = c;
+                resizingView = target;
+                resizeStartTouchX = e.getX();
+                resizeStartTouchY = e.getY();
+                resizeStartLeft = target.getX();
+                resizeStartTop = target.getY();
+                resizeStartSizeDp = c.sizeDp;
+                return true;
+            }
+
+            if (resizingControl == null || resizingView == null) return false;
+            if (action == MotionEvent.ACTION_MOVE) {
+                float dx = e.getX() - resizeStartTouchX;
+                float dy = e.getY() - resizeStartTouchY;
+                int nextSize = resizeStartSizeDp + Math.round(((dx + dy) * 0.5f) / density);
+                nextSize = Math.max(10, Math.min(1000, nextSize));
+                boolean wasOval = resizingControl.sizeDp >= 60;
+                resizingControl.sizeDp = nextSize;
+                if (resizingControl.type == Control.TYPE_KEY && wasOval != (nextSize >= 60)
+                        && resizingView instanceof Button) {
+                    ((Button) resizingView).setBackground(surface(nextSize >= 60, 10));
+                }
+
+                int px = dp(nextSize);
+                ViewGroup.LayoutParams lp = resizingView.getLayoutParams();
+                lp.width = px;
+                lp.height = px;
+                resizingView.setLayoutParams(lp);
+                float maxX = Math.max(0, overlay.getWidth() - px);
+                float maxY = Math.max(0, overlay.getHeight() - px);
+                resizingView.setX(Math.max(0, Math.min(resizeStartLeft, maxX)));
+                resizingView.setY(Math.max(0, Math.min(resizeStartTop, maxY)));
+                invalidate();
+                return true;
+            }
+
+            if (action == MotionEvent.ACTION_UP || action == MotionEvent.ACTION_CANCEL) {
+                if (action == MotionEvent.ACTION_UP) {
+                    int px = dp(resizingControl.sizeDp);
+                    float freeX = Math.max(1, overlay.getWidth() - px);
+                    float freeY = Math.max(1, overlay.getHeight() - px);
+                    resizingControl.xFrac = Math.max(0f, Math.min(1f, resizingView.getX() / freeX));
+                    resizingControl.yFrac = Math.max(0f, Math.min(1f, resizingView.getY() / freeY));
+                    saveLayout();
+                }
+                resizingControl = null;
+                resizingView = null;
+                invalidate();
+                return true;
+            }
+            return true;
         }
     }
 
@@ -614,7 +800,16 @@ public class GameActivity extends Activity implements SurfaceHolder.Callback {
                             break;
                         case 1:
                             editMode = !editMode;
-                            if (!editMode) saveLayout();
+                            if (!editMode) {
+                                handler.removeCallbacks(editorLongPress);
+                                pendingEditorControl = null;
+                                selectedControlId = null;
+                                saveLayout();
+                            }
+                            if (selectionOverlay != null) {
+                                selectionOverlay.setVisibility(editMode ? View.VISIBLE : View.GONE);
+                                selectionOverlay.invalidate();
+                            }
                             break;
                         case 2:
                             openEditor(new Control("k" + System.currentTimeMillis(), "زر", Control.TYPE_KEY,
@@ -716,20 +911,11 @@ public class GameActivity extends Activity implements SurfaceHolder.Callback {
         toggle.setChecked(c.toggle);
         if (c.type == Control.TYPE_KEY) box.addView(toggle);
 
-        final TextView sizeLabel = new TextView(this);
-        sizeLabel.setText("الحجم: " + c.sizeDp + " dp");
-        box.addView(sizeLabel);
-        final SeekBar size = new SeekBar(this);
-        size.setMax(80);                          // 40..120 dp
-        size.setProgress(Math.max(0, Math.min(80, c.sizeDp - 40)));
-        size.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
-            @Override public void onProgressChanged(SeekBar s, int p, boolean fromUser) {
-                sizeLabel.setText("الحجم: " + (40 + p) + " dp");
-            }
-            @Override public void onStartTrackingTouch(SeekBar s) { }
-            @Override public void onStopTrackingTouch(SeekBar s) { }
-        });
-        box.addView(size);
+        final TextView sizeHint = new TextView(this);
+        sizeHint.setText("لتغيير الحجم: اسحب المقبض الدائري عند إطار العنصر. " +
+                "لسحب العنصر: اسحب جسمه. " +
+                "نطاق الحجم: 10 إلى 1000 dp.");
+        box.addView(sizeHint);
 
         AlertDialog.Builder b = new AlertDialog.Builder(this)
                 .setTitle(isNew ? "زر جديد" : "تعديل " + c.name)
@@ -741,7 +927,6 @@ public class GameActivity extends Activity implements SurfaceHolder.Callback {
                         c.x11 = KeyTable.X11[key.getSelectedItemPosition()];
                         c.toggle = toggle.isChecked();
                     }
-                    c.sizeDp = 40 + size.getProgress();
                     if (isNew) controls.add(c);
                     saveLayout();
                     rebuildControls();
