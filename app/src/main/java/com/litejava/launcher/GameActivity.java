@@ -1046,7 +1046,7 @@ public class GameActivity extends Activity implements SurfaceHolder.Callback {
 
         TextView hint = editorText("اسحب أي زر في المعاينة لتغيير مكانه", 12, 0xFFFFFFFF, true);
         hint.setGravity(Gravity.CENTER);
-        hint.setBackground(editorCard(0xAA17283D, 0x553FFFFFF));
+        hint.setBackground(editorCard(0xAA17283D, 0x553FFFFF));
         FrameLayout.LayoutParams hintLp = new FrameLayout.LayoutParams(-2, dp(34),
                 Gravity.TOP | Gravity.CENTER_HORIZONTAL);
         hintLp.topMargin = dp(62);
