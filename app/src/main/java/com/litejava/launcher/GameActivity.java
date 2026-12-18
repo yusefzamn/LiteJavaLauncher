@@ -252,19 +252,6 @@ public class GameActivity extends Activity implements SurfaceHolder.Callback {
         overlay.addView(touchCatcher, new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
 
-        Button settings = new Button(this);
-        settings.setText("⚙");
-        settings.setAllCaps(false);
-        settings.setTextColor(0xFFF2F5F8);
-        settings.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14);
-        settings.setPadding(0, 0, 0, 0);
-        settings.setBackground(surface(false, 10));
-        settings.setOnClickListener(v -> openSettings());
-        FrameLayout.LayoutParams setLp = new FrameLayout.LayoutParams(dp(44), dp(40),
-                Gravity.TOP | Gravity.START);
-        setLp.setMargins(dp(12), dp(10), 0, 0);
-        overlay.addView(settings, setLp);
-
         setContentView(root);
         rebuildControls();
         ensureInventoryFrame();
@@ -455,12 +442,22 @@ public class GameActivity extends Activity implements SurfaceHolder.Callback {
                 ControlsIo.Result r = ControlsIo.fromJson(raw, screenWdp, screenHdp);
                 controls.addAll(r.controls);
                 actionsEnabled = r.actionsEnabled;
+                ensureSettingsControl();
                 return;
             } catch (Exception ignored) {
                 controls.clear();
             }
         }
         applyDefaults();
+        ensureSettingsControl();
+    }
+
+    private void ensureSettingsControl() {
+        for (Control control : controls) {
+            if ("settings".equals(control.id)) return;
+        }
+        controls.add(new Control("settings", "⚙", Control.TYPE_KEY, 9,
+                false, 0.02f, 0.16f, 44));
     }
 
     private void applyDefaults() {
@@ -501,6 +498,7 @@ public class GameActivity extends Activity implements SurfaceHolder.Callback {
             ControlsIo.Result result = ControlsIo.fromJson(from.pop(), screenWdp, screenHdp);
             controls.clear();
             controls.addAll(result.controls);
+            ensureSettingsControl();
             actionsEnabled = result.actionsEnabled;
             latched.clear();
             selectedControlId = null;
@@ -624,6 +622,9 @@ public class GameActivity extends Activity implements SurfaceHolder.Callback {
     private float inventoryOpacity = 0.55f;
     private boolean inventoryDragging;
     private float inventoryDownX, inventoryDownY, inventoryStartX, inventoryStartY;
+    private float inventoryTouchX;
+    private int inventorySelectedSlot;
+
     private Control pendingEditorControl;
     private float resizeStartTouchX;
     private float resizeStartTouchY;
@@ -640,6 +641,13 @@ public class GameActivity extends Activity implements SurfaceHolder.Callback {
 
     private boolean onControlTouch(Control c, View v, MotionEvent e) {
         if (editMode) return onEditTouch(c, v, e);
+        if ("settings".equals(c.id)) {
+            if (e.getActionMasked() == MotionEvent.ACTION_UP) {
+                selectedControlId = c.id;
+                openSettings();
+            }
+            return true;
+        }
         if (c.type == Control.TYPE_JOYSTICK) return true;
         if (c.type == Control.TYPE_MOUSE_LEFT || c.type == Control.TYPE_MOUSE_RIGHT) {
             int button = c.type == Control.TYPE_MOUSE_LEFT ? 1 : 3;
@@ -952,7 +960,7 @@ public class GameActivity extends Activity implements SurfaceHolder.Callback {
         Control initialSelected = findSelectedControl();
         boolean panelOnLeft = initialSelected == null || initialSelected.xFrac >= 0.5f;
         FrameLayout.LayoutParams panelLp = new FrameLayout.LayoutParams(dp(238),
-                ViewGroup.LayoutParams.MATCH_PARENT, Gravity.TOP | (panelOnLeft ? Gravity.START : Gravity.END));
+                ViewGroup.LayoutParams.MATCH_PARENT, Gravity.TOP | (panelOnLeft ? Gravity.LEFT : Gravity.RIGHT));
         LinearLayout panel = new LinearLayout(this);
         panel.setOrientation(LinearLayout.VERTICAL);
         panel.setPadding(dp(10), dp(10), dp(10), dp(10));
@@ -999,7 +1007,7 @@ public class GameActivity extends Activity implements SurfaceHolder.Callback {
         actions.setGravity(Gravity.CENTER);
         panel.addView(actions, new LinearLayout.LayoutParams(-1, dp(44)));
         addCompactEditorButton(actions, "+ زر", this::showAddControlDialog);
-        addCompactEditorButton(actions, "إطار الإنفنتوري", this::showInventoryFrameProperties);
+        addCompactEditorButton(actions, "شريط الإنفنتوري", this::showInventoryFrameProperties);
         addCompactEditorButton(actions, "حذف", () -> {
             Control selected = findSelectedControl();
             if (selected == null || selected.type == Control.TYPE_JOYSTICK) {
@@ -1061,7 +1069,7 @@ public class GameActivity extends Activity implements SurfaceHolder.Callback {
         View panel = editorRoot.getChildAt(0);
         Control selected = findSelectedControl();
         FrameLayout.LayoutParams lp = (FrameLayout.LayoutParams) panel.getLayoutParams();
-        lp.gravity = Gravity.TOP | (selected == null || selected.xFrac >= 0.5f ? Gravity.START : Gravity.END);
+        lp.gravity = Gravity.TOP | (selected == null || selected.xFrac >= 0.5f ? Gravity.LEFT : Gravity.RIGHT);
         panel.setLayoutParams(lp);
         panel.setVisibility(View.VISIBLE);
         panel.bringToFront();
@@ -1204,21 +1212,69 @@ public class GameActivity extends Activity implements SurfaceHolder.Callback {
     }
 
     private void showInventoryFrameProperties() {
-        LinearLayout box = new LinearLayout(this); box.setOrientation(LinearLayout.VERTICAL);
+        LinearLayout box = new LinearLayout(this);
+        box.setOrientation(LinearLayout.VERTICAL);
         box.setPadding(dp(18), dp(8), dp(18), dp(8));
-        TextView widthLabel = editorText("العرض: " + Math.round(inventoryWidth * 100) + "%", 12, 0xFFEAF2FA, false); box.addView(widthLabel);
-        SeekBar width = new SeekBar(this); width.setMax(70); width.setProgress(Math.max(10, Math.round(inventoryWidth * 100) - 10)); box.addView(width);
-        TextView heightLabel = editorText("الارتفاع: " + Math.round(inventoryHeight * 100) + "%", 12, 0xFFEAF2FA, false); box.addView(heightLabel);
-        SeekBar height = new SeekBar(this); height.setMax(20); height.setProgress(Math.max(1, Math.round(inventoryHeight * 100) - 3)); box.addView(height);
-        TextView alphaLabel = editorText("شفافية اللعب: " + Math.round(inventoryOpacity * 100) + "%", 12, 0xFFEAF2FA, false); box.addView(alphaLabel);
-        SeekBar alpha = new SeekBar(this); alpha.setMax(100); alpha.setProgress(Math.round(inventoryOpacity * 100)); box.addView(alpha);
-        width.setOnSeekBarChangeListener(simpleSeek((v) -> { inventoryWidth = (v + 10) / 100f; widthLabel.setText("العرض: " + (v + 10) + "%"); }));
-        height.setOnSeekBarChangeListener(simpleSeek((v) -> { inventoryHeight = (v + 3) / 100f; heightLabel.setText("الارتفاع: " + (v + 3) + "%"); }));
-        alpha.setOnSeekBarChangeListener(simpleSeek((v) -> { inventoryOpacity = Math.max(0.05f, v / 100f); alphaLabel.setText("شفافية اللعب: " + v + "%"); if (inventoryFrame != null && !editMode) inventoryFrame.setAlpha(inventoryOpacity); }));
-        new AlertDialog.Builder(this).setTitle("إطار الإنفنتوري") .setView(box).setPositiveButton("حفظ", (d,w) -> {
-            prefs.edit().putFloat("hud_inventory_width",inventoryWidth).putFloat("hud_inventory_height",inventoryHeight).putFloat("hud_inventory_opacity",inventoryOpacity).apply();
-            if (inventoryFrame != null) { FrameLayout.LayoutParams lp=(FrameLayout.LayoutParams)inventoryFrame.getLayoutParams(); lp.width=Math.max(dp(100),Math.round(overlay.getWidth()*inventoryWidth)); lp.height=Math.max(dp(24),Math.round(overlay.getHeight()*inventoryHeight)); inventoryFrame.setLayoutParams(lp); inventoryFrame.setAlpha(1f); }
-        }).setNegativeButton("إلغاء", null).show();
+
+        TextView widthLabel = editorText("العرض: " + Math.round(inventoryWidth * 100) + "%", 12, 0xFFEAF2FA, false);
+        box.addView(widthLabel);
+        SeekBar width = new SeekBar(this);
+        width.setMax(70);
+        width.setProgress(Math.max(0, Math.min(70, Math.round(inventoryWidth * 100) - 10)));
+        box.addView(width);
+
+        TextView heightLabel = editorText("الارتفاع: " + Math.round(inventoryHeight * 100) + "%", 12, 0xFFEAF2FA, false);
+        box.addView(heightLabel);
+        SeekBar height = new SeekBar(this);
+        height.setMax(20);
+        height.setProgress(Math.max(0, Math.min(20, Math.round(inventoryHeight * 100) - 3)));
+        box.addView(height);
+
+        TextView alphaLabel = editorText("الشفافية: " + Math.round(inventoryOpacity * 100) + "%", 12, 0xFFEAF2FA, false);
+        box.addView(alphaLabel);
+        SeekBar alpha = new SeekBar(this);
+        alpha.setMax(100);
+        alpha.setProgress(Math.round(inventoryOpacity * 100));
+        box.addView(alpha);
+
+        width.setOnSeekBarChangeListener(simpleSeek(value -> {
+            inventoryWidth = (value + 10) / 100f;
+            widthLabel.setText("العرض: " + (value + 10) + "%");
+            updateInventoryFrameLayout();
+        }));
+        height.setOnSeekBarChangeListener(simpleSeek(value -> {
+            inventoryHeight = (value + 3) / 100f;
+            heightLabel.setText("الارتفاع: " + (value + 3) + "%");
+            updateInventoryFrameLayout();
+        }));
+        alpha.setOnSeekBarChangeListener(simpleSeek(value -> {
+            inventoryOpacity = Math.max(0.05f, value / 100f);
+            alphaLabel.setText("الشفافية: " + value + "%");
+            if (inventoryFrame != null) inventoryFrame.setAlpha(editMode ? 1f : inventoryOpacity);
+        }));
+
+        new AlertDialog.Builder(this).setTitle("شريط الإنفنتوري (9 خانات)")
+                .setView(box).setPositiveButton("حفظ", (dialog, which) -> {
+                    prefs.edit()
+                            .putFloat("hud_inventory_width", inventoryWidth)
+                            .putFloat("hud_inventory_height", inventoryHeight)
+                            .putFloat("hud_inventory_opacity", inventoryOpacity)
+                            .apply();
+                    updateInventoryFrameLayout();
+                }).setNegativeButton("إلغاء", null).show();
+    }
+
+    private void updateInventoryFrameLayout() {
+        if (inventoryFrame == null || overlay == null || overlay.getWidth() <= 0) return;
+        int width = Math.max(dp(100), Math.round(overlay.getWidth() * inventoryWidth));
+        int height = Math.max(dp(24), Math.round(overlay.getHeight() * inventoryHeight));
+        FrameLayout.LayoutParams lp = (FrameLayout.LayoutParams) inventoryFrame.getLayoutParams();
+        lp.width = width;
+        lp.height = height;
+        inventoryFrame.setLayoutParams(lp);
+        inventoryFrame.setX(Math.max(0, Math.min(inventoryFrame.getX(), overlay.getWidth() - width)));
+        inventoryFrame.setY(Math.max(0, Math.min(inventoryFrame.getY(), overlay.getHeight() - height)));
+        inventoryFrame.invalidate();
     }
 
     private interface SeekChanged { void changed(int value); }
@@ -1226,48 +1282,115 @@ public class GameActivity extends Activity implements SurfaceHolder.Callback {
         return new SeekBar.OnSeekBarChangeListener() { public void onProgressChanged(SeekBar b,int v,boolean f){ if(f) changed.changed(v); } public void onStartTrackingTouch(SeekBar b){} public void onStopTrackingTouch(SeekBar b){} };
     }
 
+    private void selectInventorySlot(int slot) {
+        inventorySelectedSlot = (slot + 9) % 9;
+        // X11 keycodes 10..18 are the physical number keys 1..9 in KeyTable.
+        int keycode = 10 + inventorySelectedSlot;
+        setKey(keycode, true);
+        setKey(keycode, false);
+        if (inventoryFrame != null) inventoryFrame.invalidate();
+    }
+
     private void ensureInventoryFrame() {
         if (inventoryFrame == null) {
             inventoryFrame = new View(this) {
                 private final Paint p = new Paint(Paint.ANTI_ALIAS_FLAG);
+
                 @Override protected void onDraw(Canvas canvas) {
                     super.onDraw(canvas);
                     float w = getWidth(), h = getHeight();
-                    p.setStyle(Paint.Style.FILL); p.setColor(0x44000000); canvas.drawRoundRect(0,0,w,h,dp(5),dp(5),p);
-                    p.setStyle(Paint.Style.STROKE); p.setStrokeWidth(dp(2)); p.setColor(0x99FFFFFF); canvas.drawRoundRect(dp(1),dp(1),w-dp(1),h-dp(1),dp(5),dp(5),p);
-                    p.setStrokeWidth(dp(1)); for (int i=1;i<9;i++) canvas.drawLine(w*i/9f,dp(3),w*i/9f,h-dp(3),p);
+                    float cell = w / 9f;
+                    p.setStyle(Paint.Style.FILL);
+                    p.setColor(0x33080C12);
+                    canvas.drawRoundRect(0, 0, w, h, dp(5), dp(5), p);
+
+                    p.setStyle(Paint.Style.FILL);
+                    p.setColor(0x225AA9E6);
+                    float inset = Math.max(dp(2), Math.min(dp(5), h * 0.10f));
+                    canvas.drawRoundRect(inventorySelectedSlot * cell + inset, inset,
+                            (inventorySelectedSlot + 1) * cell - inset, h - inset,
+                            dp(4), dp(4), p);
+
+                    p.setStyle(Paint.Style.STROKE);
+                    p.setStrokeWidth(dp(2));
+                    p.setColor(0xCCFFFFFF);
+                    canvas.drawRoundRect(dp(1), dp(1), w - dp(1), h - dp(1), dp(5), dp(5), p);
+                    p.setStrokeWidth(dp(1));
+                    for (int i = 1; i < 9; i++) {
+                        canvas.drawLine(cell * i, dp(3), cell * i, h - dp(3), p);
+                    }
+                    p.setStrokeWidth(dp(2));
+                    p.setColor(0xFF5AA9E6);
+                    canvas.drawRoundRect(inventorySelectedSlot * cell + inset, inset,
+                            (inventorySelectedSlot + 1) * cell - inset, h - inset,
+                            dp(4), dp(4), p);
                 }
             };
             overlay.addView(inventoryFrame);
-            inventoryX=prefs.getFloat("hud_inventory_x",0.28f); inventoryY=prefs.getFloat("hud_inventory_y",0.90f);
-            inventoryWidth=prefs.getFloat("hud_inventory_width",0.43f); inventoryHeight=prefs.getFloat("hud_inventory_height",0.075f);
-            inventoryOpacity=prefs.getFloat("hud_inventory_opacity",0.28f);
+            inventoryX = prefs.getFloat("hud_inventory_x", 0.28f);
+            inventoryY = prefs.getFloat("hud_inventory_y", 0.90f);
+            inventoryWidth = prefs.getFloat("hud_inventory_width", 0.43f);
+            inventoryHeight = prefs.getFloat("hud_inventory_height", 0.075f);
+            inventoryOpacity = prefs.getFloat("hud_inventory_opacity", 0.28f);
+            inventorySelectedSlot = Math.max(0, Math.min(8, prefs.getInt("hud_inventory_slot", 0)));
             inventoryFrame.post(() -> {
-                int w=Math.max(dp(100),Math.round(overlay.getWidth()*inventoryWidth));
-                int h=Math.max(dp(24),Math.round(overlay.getHeight()*inventoryHeight));
-                FrameLayout.LayoutParams lp=new FrameLayout.LayoutParams(w,h); inventoryFrame.setLayoutParams(lp);
-                inventoryFrame.setX(inventoryX*Math.max(1,overlay.getWidth()-w));
-                inventoryFrame.setY(Math.min(overlay.getHeight()-h,inventoryY*Math.max(1,overlay.getHeight()-h)));
+                int width = Math.max(dp(100), Math.round(overlay.getWidth() * inventoryWidth));
+                int height = Math.max(dp(24), Math.round(overlay.getHeight() * inventoryHeight));
+                FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(width, height);
+                inventoryFrame.setLayoutParams(lp);
+                inventoryFrame.setX(inventoryX * Math.max(1, overlay.getWidth() - width));
+                inventoryFrame.setY(Math.min(overlay.getHeight() - height,
+                        inventoryY * Math.max(1, overlay.getHeight() - height)));
             });
         }
+
         inventoryFrame.setVisibility(View.VISIBLE);
         inventoryFrame.setAlpha(editMode ? 1f : inventoryOpacity);
-        inventoryFrame.setOnTouchListener((v,e) -> {
-            if (!editMode) return false;
-            if (e.getActionMasked()==MotionEvent.ACTION_DOWN) {
-                inventoryDragging=true; inventoryDownX=e.getRawX(); inventoryDownY=e.getRawY();
-                inventoryStartX=v.getX(); inventoryStartY=v.getY(); recordUndo(); return true;
+        inventoryFrame.setOnTouchListener((view, event) -> {
+            int action = event.getActionMasked();
+            if (editMode) {
+                if (action == MotionEvent.ACTION_DOWN) {
+                    inventoryDragging = true;
+                    inventoryDownX = event.getRawX();
+                    inventoryDownY = event.getRawY();
+                    inventoryStartX = view.getX();
+                    inventoryStartY = view.getY();
+                    recordUndo();
+                    return true;
+                }
+                if (action == MotionEvent.ACTION_MOVE && inventoryDragging) {
+                    float nx = inventoryStartX + event.getRawX() - inventoryDownX;
+                    float ny = inventoryStartY + event.getRawY() - inventoryDownY;
+                    view.setX(Math.max(0, Math.min(nx, overlay.getWidth() - view.getWidth())));
+                    view.setY(Math.max(0, Math.min(ny, overlay.getHeight() - view.getHeight())));
+                    return true;
+                }
+                if (action == MotionEvent.ACTION_UP || action == MotionEvent.ACTION_CANCEL) {
+                    inventoryDragging = false;
+                    inventoryX = view.getX() / Math.max(1f, overlay.getWidth() - view.getWidth());
+                    inventoryY = view.getY() / Math.max(1f, overlay.getHeight() - view.getHeight());
+                    prefs.edit().putFloat("hud_inventory_x", inventoryX)
+                            .putFloat("hud_inventory_y", inventoryY).apply();
+                    return true;
+                }
+                return true;
             }
-            if (e.getActionMasked()==MotionEvent.ACTION_MOVE && inventoryDragging) {
-                float nx=inventoryStartX+e.getRawX()-inventoryDownX, ny=inventoryStartY+e.getRawY()-inventoryDownY;
-                v.setX(Math.max(0,Math.min(nx,overlay.getWidth()-v.getWidth())));
-                v.setY(Math.max(0,Math.min(ny,overlay.getHeight()-v.getHeight()))); return true;
+
+            if (action == MotionEvent.ACTION_DOWN) {
+                inventoryTouchX = event.getX();
+                return true;
             }
-            if (e.getActionMasked()==MotionEvent.ACTION_UP || e.getActionMasked()==MotionEvent.ACTION_CANCEL) {
-                inventoryDragging=false;
-                inventoryX=v.getX()/Math.max(1f,overlay.getWidth()-v.getWidth());
-                inventoryY=v.getY()/Math.max(1f,overlay.getHeight()-v.getHeight());
-                prefs.edit().putFloat("hud_inventory_x",inventoryX).putFloat("hud_inventory_y",inventoryY).apply();
+            if (action == MotionEvent.ACTION_UP) {
+                float delta = event.getX() - inventoryTouchX;
+                float slotWidth = Math.max(1f, view.getWidth() / 9f);
+                if (Math.abs(delta) > Math.max(dp(12), slotWidth * 0.35f)) {
+                    int steps = Math.max(1, Math.round(Math.abs(delta) / slotWidth));
+                    selectInventorySlot(inventorySelectedSlot + (delta < 0 ? steps : -steps));
+                } else {
+                    int slot = Math.max(0, Math.min(8, (int) (event.getX() / slotWidth)));
+                    selectInventorySlot(slot);
+                }
+                prefs.edit().putInt("hud_inventory_slot", inventorySelectedSlot).apply();
                 return true;
             }
             return true;
@@ -1354,6 +1477,7 @@ public class GameActivity extends Activity implements SurfaceHolder.Callback {
         }
         controls.clear();
         controls.addAll(replacement);
+        ensureSettingsControl();
         latched.clear();
         selectedControlId = null;
         editMode = editorRoot != null;
@@ -1407,6 +1531,7 @@ public class GameActivity extends Activity implements SurfaceHolder.Callback {
                 recordUndo();
                 controls.clear();
                 controls.addAll(r.controls);
+                ensureSettingsControl();
                 actionsEnabled = r.actionsEnabled;
                 saveLayout();
                 rebuildControls();
