@@ -1045,6 +1045,9 @@ public class GameActivity extends Activity implements SurfaceHolder.Callback {
         String[] options = {
                 "إيماءات التكسير والبناء: " + (actionsEnabled ? "تشغيل" : "إيقاف"),
                 "تحرير أزرار HUD",
+                "استيراد إعدادات الأزرار",
+                "تصدير إعدادات الأزرار",
+                "القوالب",
                 "إلغاء"
         };
         new AlertDialog.Builder(this)
@@ -1058,6 +1061,12 @@ public class GameActivity extends Activity implements SurfaceHolder.Callback {
                                 Toast.LENGTH_SHORT).show();
                     } else if (which == 1) {
                         openHudEditor();
+                    } else if (which == 2) {
+                        startFileIo(REQ_IMPORT);
+                    } else if (which == 3) {
+                        startFileIo(REQ_EXPORT);
+                    } else if (which == 4) {
+                        showHudPresets();
                     }
                 })
                 .show();
@@ -1078,6 +1087,7 @@ public class GameActivity extends Activity implements SurfaceHolder.Callback {
         editorRoot = new FrameLayout(this);
         editorRoot.setBackgroundColor(0x00000000);
         editorRoot.setClickable(false);
+        editorRoot.setElevation(dp(100));
         Control initialSelected = findSelectedControl();
         boolean panelOnLeft = initialSelected == null || initialSelected.xFrac >= 0.5f;
         FrameLayout.LayoutParams panelLp = new FrameLayout.LayoutParams(dp(238),
@@ -1086,6 +1096,7 @@ public class GameActivity extends Activity implements SurfaceHolder.Callback {
         panel.setOrientation(LinearLayout.VERTICAL);
         panel.setPadding(dp(10), dp(10), dp(10), dp(10));
         panel.setBackground(editorCard(0xFF101827, 0xFF26374D));
+        panel.setElevation(dp(101));
         panel.setClickable(true);
         panel.setOnClickListener(v -> { });
         editorRoot.addView(panel, panelLp);
@@ -1194,17 +1205,10 @@ public class GameActivity extends Activity implements SurfaceHolder.Callback {
         addCompactEditorButton(bottomTools, "تراجع", () -> { restoreHistory(true); reopenEditorPanel(); });
         addCompactEditorButton(bottomTools, "إعادة", () -> { restoreHistory(false); reopenEditorPanel(); });
 
-        LinearLayout fileTools = new LinearLayout(this);
-        fileTools.setGravity(Gravity.CENTER);
-        panel.addView(fileTools, new LinearLayout.LayoutParams(-1, dp(44)));
-        addCompactEditorButton(fileTools, "استيراد", () -> startFileIo(REQ_IMPORT));
-        addCompactEditorButton(fileTools, "تصدير", () -> startFileIo(REQ_EXPORT));
-
-        LinearLayout presetTools = new LinearLayout(this);
-        presetTools.setGravity(Gravity.CENTER);
-        panel.addView(presetTools, new LinearLayout.LayoutParams(-1, dp(42)));
-        addCompactEditorButton(presetTools, "القوالب", this::showHudPresets);
-        addCompactEditorButton(presetTools, "تم", this::closeHudEditor);
+        LinearLayout doneTools = new LinearLayout(this);
+        doneTools.setGravity(Gravity.CENTER);
+        panel.addView(doneTools, new LinearLayout.LayoutParams(-1, dp(44)));
+        addCompactEditorButton(doneTools, "تم", this::closeHudEditor);
 
         // The old JSON / add / preset toolbar was removed; all editing actions live in the side panel.
         TextView hint = editorText("اسحب أي زر في المعاينة لتغيير مكانه", 12, 0xFFFFFFFF, true);
