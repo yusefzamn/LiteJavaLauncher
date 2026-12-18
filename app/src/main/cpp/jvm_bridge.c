@@ -25,6 +25,7 @@ static char g_classpath[16384];
 static char g_main[256];
 static char g_args[4096];
 static char g_log[1024];
+static char g_tmp[1024];
 static char g_result[600];
 
 static void preload_dir(const char *dir) {
@@ -97,7 +98,7 @@ static void launch_main(JNIEnv *env) {
 
 static void *jvm_thread(void *unused) {
     (void)unused;
-    char dir_server[1100], dir_lib[1100], home_opt[1100], cp_opt[16500], lib_opt[1200];
+    char dir_server[1100], dir_lib[1100], home_opt[1100], cp_opt[16500], lib_opt[1200], tmp_opt[1100];
     snprintf(dir_server, sizeof dir_server, "%s/lib/server", g_home);
     snprintf(dir_lib, sizeof dir_lib, "%s/lib", g_home);
     for (int pass = 0; pass < 3; pass++) {
@@ -122,7 +123,7 @@ static void *jvm_thread(void *unused) {
 
     snprintf(home_opt, sizeof home_opt, "-Djava.home=%s", g_home);
     snprintf(cp_opt, sizeof cp_opt, "-Djava.class.path=%s", g_classpath);
-    JavaVMOption opts[4];
+    JavaVMOption opts[5];
     opts[0].optionString = home_opt;
     opts[0].extraInfo = NULL;
     opts[1].optionString = cp_opt;
@@ -134,9 +135,12 @@ static void *jvm_thread(void *unused) {
     snprintf(lib_opt, sizeof lib_opt, "-Djava.library.path=%s/lib", g_home);
     opts[3].optionString = lib_opt;
     opts[3].extraInfo = NULL;
+    snprintf(tmp_opt, sizeof tmp_opt, "-Djava.io.tmpdir=%s", g_tmp);
+    opts[4].optionString = tmp_opt;
+    opts[4].extraInfo = NULL;
     JavaVMInitArgs vm_args;
     vm_args.version = JNI_VERSION_1_6;
-    vm_args.nOptions = 4;
+    vm_args.nOptions = 5;
     vm_args.options = opts;
     vm_args.ignoreUnrecognized = JNI_TRUE;
 
@@ -182,7 +186,7 @@ static void *jvm_thread(void *unused) {
 
 
 static const char *start_once(const char *home, const char *libjvm, const char *classpath,
-                              const char *main_cls, const char *args, const char *log) {
+                              const char *main_cls, const char *args, const char *log, const char *temp_dir) {
     if (g_started) return "JVM مشغّل مسبقاً في هذه الجلسة";
     g_started = 1;
     snprintf(g_home, sizeof g_home, "%s", home);
@@ -191,6 +195,7 @@ static const char *start_once(const char *home, const char *libjvm, const char *
     snprintf(g_main, sizeof g_main, "%s", main_cls);
     snprintf(g_args, sizeof g_args, "%s", args);
     snprintf(g_log, sizeof g_log, "%s", log);
+    snprintf(g_tmp, sizeof g_tmp, "%s", temp_dir);
     int fd = open(g_log, O_WRONLY | O_CREAT | O_TRUNC, 0644);
     if (fd >= 0) {
         dup2(fd, 1);
@@ -213,7 +218,7 @@ JNIEXPORT jstring JNICALL
 Java_com_litejava_launcher_jvm_JvmBridge_startJvm(JNIEnv *env, jclass clazz, jstring javaHome,
                                                   jstring libjvmPath, jstring classpath,
                                                   jstring mainClass, jstring args, jstring logPath,
-                                                  jint ramMb) {
+                                                  jint ramMb, jstring tempDir) {
     (void)clazz;
     g_xmx_mb = ramMb < 256 ? 256 : (int)ramMb;
     const char *s_home = (*env)->GetStringUTFChars(env, javaHome, NULL);
@@ -222,13 +227,15 @@ Java_com_litejava_launcher_jvm_JvmBridge_startJvm(JNIEnv *env, jclass clazz, jst
     const char *s_main = (*env)->GetStringUTFChars(env, mainClass, NULL);
     const char *s_args = (*env)->GetStringUTFChars(env, args, NULL);
     const char *s_log = (*env)->GetStringUTFChars(env, logPath, NULL);
-    const char *status = start_once(s_home, s_lib, s_cp, s_main, s_args, s_log);
+    const char *s_tmp = (*env)->GetStringUTFChars(env, tempDir, NULL);
+    const char *status = start_once(s_home, s_lib, s_cp, s_main, s_args, s_log, s_tmp);
     (*env)->ReleaseStringUTFChars(env, javaHome, s_home);
     (*env)->ReleaseStringUTFChars(env, libjvmPath, s_lib);
     (*env)->ReleaseStringUTFChars(env, classpath, s_cp);
     (*env)->ReleaseStringUTFChars(env, mainClass, s_main);
     (*env)->ReleaseStringUTFChars(env, args, s_args);
     (*env)->ReleaseStringUTFChars(env, logPath, s_log);
+    (*env)->ReleaseStringUTFChars(env, tempDir, s_tmp);
     return (*env)->NewStringUTF(env, status);
 }
 

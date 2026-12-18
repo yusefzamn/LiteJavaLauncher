@@ -61,7 +61,7 @@ public final class JvmBridge {
     }
 
     private static native String startJvm(String javaHome, String libjvmPath, String classpath,
-                                          String mainClass, String args, String logPath, int ramMb);
+                                          String mainClass, String args, String logPath, int ramMb, String tempDir);
 
     /** Runs once per app session and returns a status report for the activity log. */
     public static synchronized String startFromRuntime(Context context, int javaVersion,
@@ -87,8 +87,13 @@ public final class JvmBridge {
             String mainClass = meta.getString("mainClass");
             String classpath = buildClasspath(gameDir, versionDir, meta);
             String args = buildArgs(gameDir, id, meta);
+            File tempDir = new File(context.getCacheDir(), "jvm-tmp");
+            if (!tempDir.isDirectory() && !tempDir.mkdirs()) {
+                throw new IllegalStateException("تعذر إنشاء مجلد Java المؤقت: " + tempDir);
+            }
             String status = startJvm(javaHome.getAbsolutePath(), libjvm.getAbsolutePath(),
-                                     classpath, mainClass, args, log.getAbsolutePath(), ramMb);
+                                     classpath, mainClass, args, log.getAbsolutePath(),
+                                     ramMb, tempDir.getAbsolutePath());
             Thread.sleep(10000);
             return "JVM: " + status + "\n" + lwjglStatus + "\nالإصدار: " + id
                     + "\n--- سجل الجلسة السابقة ---\n" + previous
