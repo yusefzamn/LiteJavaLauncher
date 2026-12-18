@@ -560,7 +560,9 @@ public class GameActivity extends Activity implements SurfaceHolder.Callback {
             }
             v.setAlpha(Math.max(0.10f, Math.min(1.0f, c.opacity)));
             v.setOnTouchListener((vv, e) -> onControlTouch(c, vv, e));
-            overlay.addView(v, new FrameLayout.LayoutParams(dp(c.sizeDp), dp(c.sizeDp)));
+            overlay.addView(v, new FrameLayout.LayoutParams(
+                    dp(c.type == Control.TYPE_JOYSTICK ? c.sizeDp : c.widthDp),
+                    dp(c.type == Control.TYPE_JOYSTICK ? c.sizeDp : c.heightDp)));
             views.put(c.id, v);
         }
 
@@ -609,9 +611,10 @@ public class GameActivity extends Activity implements SurfaceHolder.Callback {
         for (Control c : controls) {
             View v = views.get(c.id);
             if (v == null) continue;
-            int size = dp(c.sizeDp);
-            v.setX(c.xFrac * Math.max(0, w - size));
-            v.setY(c.yFrac * Math.max(0, h - size));
+            int width = dp(c.type == Control.TYPE_JOYSTICK ? c.sizeDp : c.widthDp);
+            int height = dp(c.type == Control.TYPE_JOYSTICK ? c.sizeDp : c.heightDp);
+            v.setX(c.xFrac * Math.max(0, w - width));
+            v.setY(c.yFrac * Math.max(0, h - height));
         }
     }
 
@@ -642,6 +645,8 @@ public class GameActivity extends Activity implements SurfaceHolder.Callback {
     private float resizeStartLeft;
     private float resizeStartTop;
     private int resizeStartSizeDp;
+    private int resizeStartWidthDp;
+    private int resizeStartHeightDp;
     private Control resizingControl;
     private View resizingView;
     private final Runnable editorLongPress = () -> {
@@ -709,29 +714,43 @@ public class GameActivity extends Activity implements SurfaceHolder.Callback {
             }
             return true;
         }
-        switch (e.getActionMasked()) {
-            case MotionEvent.ACTION_DOWN:
-                if (c.toggle) {
-                    if (latched.remove(c.id)) {
-                        setKey(c.x11, false);
-                    } else {
-                        latched.add(c.id);
-                        setKey(c.x11, true);
-                    }
-                    ((Button) v).setText(labelFor(c));
+        int action = e.getActionMasked();
+        if (action == MotionEvent.ACTION_DOWN) {
+            mouseDragPoints.put(c.id, new float[] {e.getX(), e.getY()});
+            if (c.toggle) {
+                if (latched.remove(c.id)) {
+                    setKey(c.x11, false);
                 } else {
+                    latched.add(c.id);
                     setKey(c.x11, true);
                 }
+                ((Button) v).setText(labelFor(c));
+                v.setPressed(latched.contains(c.id));
+            } else {
+                setKey(c.x11, true);
                 v.setPressed(true);
-                return true;
-            case MotionEvent.ACTION_UP:
-            case MotionEvent.ACTION_CANCEL:
-                if (!c.toggle) setKey(c.x11, false);
-                v.setPressed(false);
-                return true;
-            default:
-                return true;
+            }
+            return true;
         }
+        if (action == MotionEvent.ACTION_MOVE) {
+            float[] last = mouseDragPoints.get(c.id);
+            boolean held = c.toggle ? latched.contains(c.id) : v.isPressed();
+            if (c.dragAim && held && last != null && overlay != null
+                    && overlay.getWidth() > 0 && overlay.getHeight() > 0) {
+                int gameDx = Math.round((e.getX() - last[0]) * GAME_WIDTH / overlay.getWidth());
+                int gameDy = Math.round((e.getY() - last[1]) * GAME_HEIGHT / overlay.getHeight());
+                if (gameDx != 0 || gameDy != 0) JvmBridge.pushMouseMove(gameDx, gameDy);
+            }
+            mouseDragPoints.put(c.id, new float[] {e.getX(), e.getY()});
+            return true;
+        }
+        if (action == MotionEvent.ACTION_UP || action == MotionEvent.ACTION_CANCEL) {
+            mouseDragPoints.remove(c.id);
+            if (!c.toggle) setKey(c.x11, false);
+            v.setPressed(c.toggle && latched.contains(c.id));
+            return true;
+        }
+        return true;
     }
 
     private boolean onEditTouch(Control c, View v, MotionEvent e) {
@@ -826,12 +845,14 @@ public class GameActivity extends Activity implements SurfaceHolder.Callback {
 
         private float handleX(Control c, View target) {
             float margin = dp(13);
-            return Math.max(margin, Math.min(target.getX() + dp(c.sizeDp), getWidth() - margin));
+            int width = c.type == Control.TYPE_JOYSTICK ? c.sizeDp : c.widthDp;
+            return Math.max(margin, Math.min(target.getX() + dp(width), getWidth() - margin));
         }
 
         private float handleY(Control c, View target) {
             float margin = dp(13);
-            return Math.max(margin, Math.min(target.getY() + dp(c.sizeDp), getHeight() - margin));
+            int height = c.type == Control.TYPE_JOYSTICK ? c.sizeDp : c.heightDp;
+            return Math.max(margin, Math.min(target.getY() + dp(height), getHeight() - margin));
         }
 
         @Override
@@ -845,8 +866,10 @@ public class GameActivity extends Activity implements SurfaceHolder.Callback {
             float pad = dp(4);
             float left = target.getX() - pad;
             float top = target.getY() - pad;
-            float right = target.getX() + dp(c.sizeDp) + pad;
-            float bottom = target.getY() + dp(c.sizeDp) + pad;
+            int controlWidth = c.type == Control.TYPE_JOYSTICK ? c.sizeDp : c.widthDp;
+            int controlHeight = c.type == Control.TYPE_JOYSTICK ? c.sizeDp : c.heightDp;
+            float right = target.getX() + dp(controlWidth) + pad;
+            float bottom = target.getY() + dp(controlHeight) + pad;
             canvas.drawRoundRect(left, top, right, bottom, dp(10), dp(10), framePaint);
 
             float hx = handleX(c, target);
@@ -854,11 +877,12 @@ public class GameActivity extends Activity implements SurfaceHolder.Callback {
             canvas.drawCircle(hx, hy, dp(13), knobOuterPaint);
             canvas.drawCircle(hx, hy, dp(8), knobInnerPaint);
 
-            String label = c.sizeDp + " dp";
+            String label = c.type == Control.TYPE_JOYSTICK
+                    ? c.sizeDp + " dp" : c.widthDp + " × " + c.heightDp + " dp";
             float textWidth = labelTextPaint.measureText(label);
             float boxWidth = textWidth + dp(16);
             float boxHeight = dp(25);
-            float boxLeft = target.getX() + (dp(c.sizeDp) - boxWidth) / 2f;
+            float boxLeft = target.getX() + (dp(controlWidth) - boxWidth) / 2f;
             boxLeft = Math.max(dp(4), Math.min(boxLeft, getWidth() - boxWidth - dp(4)));
             float boxTop = Math.max(dp(4), top - boxHeight - dp(5));
             canvas.drawRoundRect(boxLeft, boxTop, boxLeft + boxWidth, boxTop + boxHeight,
@@ -903,6 +927,8 @@ public class GameActivity extends Activity implements SurfaceHolder.Callback {
                 resizeStartLeft = target.getX();
                 resizeStartTop = target.getY();
                 resizeStartSizeDp = c.sizeDp;
+                resizeStartWidthDp = c.widthDp;
+                resizeStartHeightDp = c.heightDp;
                 return true;
             }
 
@@ -910,22 +936,29 @@ public class GameActivity extends Activity implements SurfaceHolder.Callback {
             if (action == MotionEvent.ACTION_MOVE) {
                 float dx = e.getX() - resizeStartTouchX;
                 float dy = e.getY() - resizeStartTouchY;
-                int nextSize = resizeStartSizeDp + Math.round(((dx + dy) * 0.5f) / density);
-                nextSize = Math.max(10, Math.min(1000, nextSize));
-                boolean wasOval = resizingControl.circular;
-                resizingControl.sizeDp = nextSize;
-                if (resizingControl.type == Control.TYPE_KEY && wasOval != resizingControl.circular
-                        && resizingView instanceof Button) {
-                    ((Button) resizingView).setBackground(surface(resizingControl.circular, 10));
+                int nextWidth = Math.max(10, Math.min(1000,
+                        resizeStartWidthDp + Math.round(dx / density)));
+                int nextHeight = Math.max(10, Math.min(1000,
+                        resizeStartHeightDp + Math.round(dy / density)));
+                if (resizingControl.type == Control.TYPE_JOYSTICK) {
+                    int nextSize = Math.max(10, Math.min(1000,
+                            resizeStartSizeDp + Math.round(((dx + dy) * 0.5f) / density)));
+                    resizingControl.sizeDp = nextSize;
+                    nextWidth = nextHeight = nextSize;
+                } else {
+                    resizingControl.widthDp = nextWidth;
+                    resizingControl.heightDp = nextHeight;
+                    resizingControl.sizeDp = Math.max(nextWidth, nextHeight);
                 }
 
-                int px = dp(nextSize);
+                int pxWidth = dp(nextWidth);
+                int pxHeight = dp(nextHeight);
                 ViewGroup.LayoutParams lp = resizingView.getLayoutParams();
-                lp.width = px;
-                lp.height = px;
+                lp.width = pxWidth;
+                lp.height = pxHeight;
                 resizingView.setLayoutParams(lp);
-                float maxX = Math.max(0, overlay.getWidth() - px);
-                float maxY = Math.max(0, overlay.getHeight() - px);
+                float maxX = Math.max(0, overlay.getWidth() - pxWidth);
+                float maxY = Math.max(0, overlay.getHeight() - pxHeight);
                 resizingView.setX(Math.max(0, Math.min(resizeStartLeft, maxX)));
                 resizingView.setY(Math.max(0, Math.min(resizeStartTop, maxY)));
                 invalidate();
@@ -934,9 +967,12 @@ public class GameActivity extends Activity implements SurfaceHolder.Callback {
 
             if (action == MotionEvent.ACTION_UP || action == MotionEvent.ACTION_CANCEL) {
                 if (action == MotionEvent.ACTION_UP) {
-                    int px = dp(resizingControl.sizeDp);
-                    float freeX = Math.max(1, overlay.getWidth() - px);
-                    float freeY = Math.max(1, overlay.getHeight() - px);
+                    int pxWidth = dp(resizingControl.type == Control.TYPE_JOYSTICK
+                            ? resizingControl.sizeDp : resizingControl.widthDp);
+                    int pxHeight = dp(resizingControl.type == Control.TYPE_JOYSTICK
+                            ? resizingControl.sizeDp : resizingControl.heightDp);
+                    float freeX = Math.max(1, overlay.getWidth() - pxWidth);
+                    float freeY = Math.max(1, overlay.getHeight() - pxHeight);
                     resizingControl.xFrac = Math.max(0f, Math.min(1f, resizingView.getX() / freeX));
                     resizingControl.yFrac = Math.max(0f, Math.min(1f, resizingView.getY() / freeY));
                     saveLayout();
@@ -997,6 +1033,28 @@ public class GameActivity extends Activity implements SurfaceHolder.Callback {
 
     /** Screenshot-inspired editor: live game preview on the right, tools and properties on the left. */
     private void openSettings() {
+        String[] options = {
+                "إيماءات التكسير والبناء: " + (actionsEnabled ? "تشغيل" : "إيقاف"),
+                "تحرير أزرار HUD",
+                "إلغاء"
+        };
+        new AlertDialog.Builder(this)
+                .setTitle("إعدادات اللعبة")
+                .setItems(options, (dialog, which) -> {
+                    if (which == 0) {
+                        actionsEnabled = !actionsEnabled;
+                        saveLayout();
+                        Toast.makeText(this,
+                                actionsEnabled ? "تم تشغيل الإيماءات" : "تم إيقاف الإيماءات",
+                                Toast.LENGTH_SHORT).show();
+                    } else if (which == 1) {
+                        openHudEditor();
+                    }
+                })
+                .show();
+    }
+
+    private void openHudEditor() {
         if (editorRoot != null) {
             editorRoot.setVisibility(View.VISIBLE);
             editorRoot.bringToFront();
@@ -1031,19 +1089,7 @@ public class GameActivity extends Activity implements SurfaceHolder.Callback {
         sub.setGravity(Gravity.RIGHT | Gravity.CENTER_VERTICAL);
         panel.addView(sub, new LinearLayout.LayoutParams(-1, dp(30)));
 
-        CheckBox gestures = new CheckBox(this);
-        gestures.setText("إيماءات التكسير والبناء من الشاشة");
-        gestures.setTextColor(0xFFEAF2FA);
-        gestures.setChecked(actionsEnabled);
-        panel.addView(gestures, new LinearLayout.LayoutParams(-1, dp(42)));
-        gestures.setOnCheckedChangeListener((button, checked) -> {
-            if (actionsEnabled == checked) return;
-            recordUndo();
-            actionsEnabled = checked;
-            saveLayout();
-        });
-
-        ScrollView itemScroll = new ScrollView(this);
+         ScrollView itemScroll = new ScrollView(this);
         LinearLayout itemList = new LinearLayout(this);
         itemList.setOrientation(LinearLayout.VERTICAL);
         itemScroll.addView(itemList);
@@ -1181,6 +1227,68 @@ public class GameActivity extends Activity implements SurfaceHolder.Callback {
         });
     }
 
+    private void addEditorDimensionControl(String label, int value, EditorValueChanged changed) {
+        TextView title = editorText(label, 11, 0xFFDCE6F1, true);
+        title.setGravity(Gravity.RIGHT | Gravity.CENTER_VERTICAL);
+        editorProperties.addView(title, new LinearLayout.LayoutParams(-1, dp(24)));
+
+        LinearLayout row = new LinearLayout(this);
+        row.setGravity(Gravity.CENTER_VERTICAL);
+        editorProperties.addView(row, new LinearLayout.LayoutParams(-1, dp(38)));
+
+        EditText input = new EditText(this);
+        input.setSingleLine(true);
+        input.setInputType(android.text.InputType.TYPE_CLASS_NUMBER);
+        input.setText(String.valueOf(value));
+        input.setSelectAllOnFocus(true);
+        row.addView(input, new LinearLayout.LayoutParams(dp(72), dp(38)));
+
+        TextView unit = editorText("dp", 11, 0xFFDCE6F1, false);
+        row.addView(unit, new LinearLayout.LayoutParams(dp(28), dp(38)));
+
+        SeekBar bar = new SeekBar(this);
+        bar.setMax(990);
+        bar.setProgress(Math.max(0, Math.min(990, value - 10)));
+        editorProperties.addView(bar, new LinearLayout.LayoutParams(-1, dp(30)));
+
+        bar.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
+            @Override public void onProgressChanged(SeekBar seek, int progress, boolean fromUser) {
+                int next = progress + 10;
+                input.setText(String.valueOf(next));
+                if (fromUser) changed.onChanged(next);
+            }
+            @Override public void onStartTrackingTouch(SeekBar seek) { recordUndo(); }
+            @Override public void onStopTrackingTouch(SeekBar seek) { saveLayout(); }
+        });
+
+        input.setOnFocusChangeListener((view, hasFocus) -> {
+            if (hasFocus) return;
+            int next;
+            try {
+                next = Integer.parseInt(input.getText().toString().trim());
+            } catch (Exception ex) {
+                next = bar.getProgress() + 10;
+            }
+            next = Math.max(10, Math.min(1000, next));
+            input.setText(String.valueOf(next));
+            bar.setProgress(next - 10);
+            recordUndo();
+            changed.onChanged(next);
+            saveLayout();
+        });
+    }
+
+    private void applyControlDimensions(Control c) {
+        View v = views.get(c.id);
+        if (v == null) return;
+        FrameLayout.LayoutParams lp = (FrameLayout.LayoutParams) v.getLayoutParams();
+        lp.width = dp(c.type == Control.TYPE_JOYSTICK ? c.sizeDp : c.widthDp);
+        lp.height = dp(c.type == Control.TYPE_JOYSTICK ? c.sizeDp : c.heightDp);
+        v.setLayoutParams(lp);
+        layoutControls();
+        if (selectionOverlay != null) selectionOverlay.invalidate();
+    }
+
     private void refreshEditorProperties() {
         if (editorProperties == null) return;
         editorProperties.removeAllViews();
@@ -1205,18 +1313,20 @@ public class GameActivity extends Activity implements SurfaceHolder.Callback {
                 saveLayout(); refreshEditorProperties();
             });
         }
-        if (c.type == Control.TYPE_MOUSE_LEFT || c.type == Control.TYPE_MOUSE_RIGHT) {
-            CheckBox mouseToggle = new CheckBox(this);
-            mouseToggle.setText("تبديل الضغط: ضغطة للتثبيت وضغطة للتحرير");
-            mouseToggle.setTextColor(0xFFEAF2FA);
-            mouseToggle.setChecked(c.toggle);
-            editorProperties.addView(mouseToggle);
-            mouseToggle.setOnCheckedChangeListener((button, checked) -> {
+        if (c.type == Control.TYPE_KEY || c.type == Control.TYPE_MOUSE_LEFT
+                || c.type == Control.TYPE_MOUSE_RIGHT) {
+            CheckBox toggleOption = new CheckBox(this);
+            toggleOption.setText("تبديل الضغط: ضغطة للتثبيت وضغطة للتحرير");
+            toggleOption.setTextColor(0xFFEAF2FA);
+            toggleOption.setChecked(c.toggle);
+            editorProperties.addView(toggleOption);
+            toggleOption.setOnCheckedChangeListener((button, checked) -> {
                 if (c.toggle == checked) return;
                 recordUndo();
                 View controlView = views.get(c.id);
-                if (latched.remove(c.id) || (controlView != null && controlView.isPressed())) {
-                    JvmBridge.pushMouseButton(c.type == Control.TYPE_MOUSE_LEFT ? 1 : 3, false);
+                if (latched.remove(c.id)) {
+                    if (c.type == Control.TYPE_KEY) setKey(c.x11, false);
+                    else JvmBridge.pushMouseButton(c.type == Control.TYPE_MOUSE_LEFT ? 1 : 3, false);
                 }
                 mouseDragPoints.remove(c.id);
                 if (controlView != null) controlView.setPressed(false);
@@ -1238,17 +1348,21 @@ public class GameActivity extends Activity implements SurfaceHolder.Callback {
             });
         }
 
-        addEditorSlider("الحجم", c.sizeDp - 10, 990, progress -> {
-            c.sizeDp = progress + 10;
-            View v = views.get(c.id);
-            if (v != null) {
-                FrameLayout.LayoutParams lp = (FrameLayout.LayoutParams) v.getLayoutParams();
-                lp.width = lp.height = dp(c.sizeDp);
-                v.setLayoutParams(lp);
-                layoutControls();
-                selectionOverlay.invalidate();
-            }
-        });
+        if (c.type == Control.TYPE_JOYSTICK) {
+            addEditorSlider("حجم عصا التحكم", c.sizeDp - 10, 990, progress -> {
+                c.sizeDp = progress + 10;
+                applyControlDimensions(c);
+            });
+        } else {
+            addEditorDimensionControl("العرض X", c.widthDp, value -> {
+                c.widthDp = value;
+                applyControlDimensions(c);
+            });
+            addEditorDimensionControl("الارتفاع Y", c.heightDp, value -> {
+                c.heightDp = value;
+                applyControlDimensions(c);
+            });
+        }
         addEditorSlider("الشفافية", Math.round(c.opacity * 100), 100, progress -> {
             c.opacity = Math.max(0.10f, progress / 100f);
             View v = views.get(c.id);
@@ -1271,7 +1385,7 @@ public class GameActivity extends Activity implements SurfaceHolder.Callback {
             overlay.removeView(editorRoot);
             editorRoot = null;
         }
-        openSettings();
+        openHudEditor();
     }
 
     private void closeHudEditor() {
@@ -1679,25 +1793,82 @@ public class GameActivity extends Activity implements SurfaceHolder.Callback {
         dragAim.setChecked(c.dragAim);
         if (c.type == Control.TYPE_MOUSE_LEFT || c.type == Control.TYPE_MOUSE_RIGHT) {
             box.addView(mouseToggle);
+        }
+        if (c.type == Control.TYPE_KEY || c.type == Control.TYPE_MOUSE_LEFT
+                || c.type == Control.TYPE_MOUSE_RIGHT) {
             box.addView(dragAim);
         }
 
-        TextView sizeLabel = new TextView(this);
-        sizeLabel.setText("الحجم: " + c.sizeDp + " dp");
-        sizeLabel.setTextColor(0xFFEAF2FC);
-        sizeLabel.setPadding(0, dp(12), 0, 0);
-        box.addView(sizeLabel);
-        SeekBar size = new SeekBar(this);
-        size.setMax(990);
-        size.setProgress(Math.max(0, Math.min(990, c.sizeDp - 10)));
-        size.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
-            @Override public void onProgressChanged(SeekBar bar, int value, boolean fromUser) {
-                sizeLabel.setText("الحجم: " + (value + 10) + " dp");
-            }
-            @Override public void onStartTrackingTouch(SeekBar bar) { }
-            @Override public void onStopTrackingTouch(SeekBar bar) { }
-        });
-        box.addView(size);
+        final EditText[] dimensionInputs = new EditText[2];
+        final SeekBar[] dimensionBars = new SeekBar[2];
+        final SeekBar[] joystickSize = new SeekBar[1];
+
+        if (c.type == Control.TYPE_JOYSTICK) {
+            TextView sizeLabel = new TextView(this);
+            sizeLabel.setText("حجم عصا التحكم: " + c.sizeDp + " dp");
+            sizeLabel.setTextColor(0xFFEAF2FC);
+            box.addView(sizeLabel);
+            joystickSize[0] = new SeekBar(this);
+            joystickSize[0].setMax(990);
+            joystickSize[0].setProgress(Math.max(0, Math.min(990, c.sizeDp - 10)));
+            final TextView label = sizeLabel;
+            joystickSize[0].setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
+                @Override public void onProgressChanged(SeekBar bar, int value, boolean fromUser) {
+                    label.setText("حجم عصا التحكم: " + (value + 10) + " dp");
+                }
+                @Override public void onStartTrackingTouch(SeekBar bar) { }
+                @Override public void onStopTrackingTouch(SeekBar bar) { }
+            });
+            box.addView(joystickSize[0]);
+        } else {
+            TextView widthLabel = new TextView(this);
+            widthLabel.setText("العرض X: " + c.widthDp + " dp");
+            widthLabel.setTextColor(0xFFEAF2FC);
+            box.addView(widthLabel);
+            dimensionInputs[0] = new EditText(this);
+            dimensionInputs[0].setSingleLine(true);
+            dimensionInputs[0].setInputType(android.text.InputType.TYPE_CLASS_NUMBER);
+            dimensionInputs[0].setText(String.valueOf(c.widthDp));
+            box.addView(dimensionInputs[0]);
+            dimensionBars[0] = new SeekBar(this);
+            dimensionBars[0].setMax(990);
+            dimensionBars[0].setProgress(c.widthDp - 10);
+            final TextView wl = widthLabel;
+            final EditText wi = dimensionInputs[0];
+            dimensionBars[0].setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
+                @Override public void onProgressChanged(SeekBar bar, int value, boolean fromUser) {
+                    wl.setText("العرض X: " + (value + 10) + " dp");
+                    wi.setText(String.valueOf(value + 10));
+                }
+                @Override public void onStartTrackingTouch(SeekBar bar) { }
+                @Override public void onStopTrackingTouch(SeekBar bar) { }
+            });
+            box.addView(dimensionBars[0]);
+
+            TextView heightLabel = new TextView(this);
+            heightLabel.setText("الارتفاع Y: " + c.heightDp + " dp");
+            heightLabel.setTextColor(0xFFEAF2FC);
+            box.addView(heightLabel);
+            dimensionInputs[1] = new EditText(this);
+            dimensionInputs[1].setSingleLine(true);
+            dimensionInputs[1].setInputType(android.text.InputType.TYPE_CLASS_NUMBER);
+            dimensionInputs[1].setText(String.valueOf(c.heightDp));
+            box.addView(dimensionInputs[1]);
+            dimensionBars[1] = new SeekBar(this);
+            dimensionBars[1].setMax(990);
+            dimensionBars[1].setProgress(c.heightDp - 10);
+            final TextView hl = heightLabel;
+            final EditText hi = dimensionInputs[1];
+            dimensionBars[1].setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
+                @Override public void onProgressChanged(SeekBar bar, int value, boolean fromUser) {
+                    hl.setText("الارتفاع Y: " + (value + 10) + " dp");
+                    hi.setText(String.valueOf(value + 10));
+                }
+                @Override public void onStartTrackingTouch(SeekBar bar) { }
+                @Override public void onStopTrackingTouch(SeekBar bar) { }
+            });
+            box.addView(dimensionBars[1]);
+        }
 
         TextView opacityLabel = new TextView(this);
         opacityLabel.setText("الشفافية: " + Math.round(c.opacity * 100) + "%");
@@ -1721,13 +1892,28 @@ public class GameActivity extends Activity implements SurfaceHolder.Callback {
                 .setView(box)
                 .setPositiveButton("حفظ", (d, which) -> {
                     recordUndo();
-                    c.sizeDp = size.getProgress() + 10;
+                    if (c.type == Control.TYPE_JOYSTICK) {
+                        c.sizeDp = joystickSize[0].getProgress() + 10;
+                        c.widthDp = c.heightDp = c.sizeDp;
+                    } else {
+                        c.widthDp = readDimension(dimensionInputs[0], dimensionBars[0].getProgress() + 10);
+                        c.heightDp = readDimension(dimensionInputs[1], dimensionBars[1].getProgress() + 10);
+                        c.sizeDp = Math.max(c.widthDp, c.heightDp);
+                    }
                     c.opacity = Math.max(0.10f, opacity.getProgress() / 100f);
                     if (c.type == Control.TYPE_KEY) {
+                        if (latched.remove(c.id)) {
+                            setKey(c.x11, false);
+                        }
+                        mouseDragPoints.remove(c.id);
+                        View controlView = views.get(c.id);
+                        if (controlView != null) controlView.setPressed(false);
+
                         String value = name.getText().toString().trim();
                         if (!value.isEmpty()) c.name = value;
                         c.x11 = KeyTable.X11[key.getSelectedItemPosition()];
                         c.toggle = toggle.isChecked();
+                        c.dragAim = dragAim.isChecked();
                     } else if (c.type == Control.TYPE_MOUSE_LEFT || c.type == Control.TYPE_MOUSE_RIGHT) {
                         if (c.toggle != mouseToggle.isChecked()) {
                             View controlView = views.get(c.id);
@@ -1760,6 +1946,15 @@ public class GameActivity extends Activity implements SurfaceHolder.Callback {
             });
         }
         builder.show();
+    }
+
+    private int readDimension(EditText input, int fallback) {
+        try {
+            return Math.max(10, Math.min(1000,
+                    Integer.parseInt(input.getText().toString().trim())));
+        } catch (Exception e) {
+            return Math.max(10, Math.min(1000, fallback));
+        }
     }
 
     // ---------- Joystick: ring with a knob, pushes W/A/S/D ----------

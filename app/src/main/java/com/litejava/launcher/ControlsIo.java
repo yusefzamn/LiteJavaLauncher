@@ -34,8 +34,8 @@ final class ControlsIo {
                 JSONArray codes = new JSONArray().put(glfw).put(0).put(0).put(0);
                 o.put("name", c.name)
                         .put("keycodes", codes)
-                        .put("width", c.sizeDp)
-                        .put("height", c.sizeDp)
+                        .put("width", c.widthDp)
+                        .put("height", c.heightDp)
                         .put("isToggle", c.toggle)
                         .put("isDynamicBtn", false)
                         .put("isHideable", true)
@@ -88,22 +88,23 @@ final class ControlsIo {
             boolean mouseRight = "mouse_right".equals(liteType);
             float w = (float) o.optDouble("width", 56);
             float h = (float) o.optDouble("height", w);
-            int sizeDp = Math.round(joy ? w : Math.max(w, h));
-            sizeDp = Math.max(10, Math.min(1000, sizeDp));
+            int widthDp = Math.max(10, Math.min(1000, Math.round(w)));
+            int heightDp = Math.max(10, Math.min(1000, Math.round(h)));
+            int sizeDp = joy ? widthDp : Math.max(widthDp, heightDp);
 
             Map<String, Double> vars = new HashMap<>();
             vars.put("screen_width", (double) screenWdp);
             vars.put("screen_height", (double) screenHdp);
-            vars.put("width", (double) sizeDp);
-            vars.put("height", (double) sizeDp);
+            vars.put("width", (double) widthDp);
+            vars.put("height", (double) heightDp);
             vars.put("margin", 0.0);
             vars.put("preferred_scale", 1.0);
             vars.put("right", (double) screenWdp);
             vars.put("bottom", (double) screenHdp);
             double x = Expr.eval(o.optString("dynamicX", "0"), vars);
             double y = Expr.eval(o.optString("dynamicY", "0"), vars);
-            float xf = (float) (x / Math.max(1.0, screenWdp - sizeDp));
-            float yf = (float) (y / Math.max(1.0, screenHdp - sizeDp));
+            float xf = (float) (x / Math.max(1.0, screenWdp - widthDp));
+            float yf = (float) (y / Math.max(1.0, screenHdp - heightDp));
             String id = o.optString("litejava_id", "c" + System.nanoTime() + i);
 
             if (joy || "Joystick".equals(name)) {
@@ -117,6 +118,8 @@ final class ControlsIo {
                         o.optBoolean("isToggle", false), clamp(xf), clamp(yf), sizeDp,
                         (float) o.optDouble("opacity", 1.0));
                 mouse.dragAim = o.optBoolean("litejava_drag_aim", false);
+                mouse.widthDp = widthDp;
+                mouse.heightDp = heightDp;
                 mouse.circular = "circle".equals(o.optString("litejava_shape", sizeDp >= 60 ? "circle" : "square"));
                 r.controls.add(mouse);
                 continue;
@@ -130,6 +133,9 @@ final class ControlsIo {
             int x11 = KeyTable.X11[idx];
             Control keyControl = new Control(id, name, Control.TYPE_KEY, x11, o.optBoolean("isToggle", false),
                     clamp(xf), clamp(yf), sizeDp, clampOpacity((float) o.optDouble("opacity", 1.0)));
+            keyControl.dragAim = o.optBoolean("litejava_drag_aim", false);
+            keyControl.widthDp = widthDp;
+            keyControl.heightDp = heightDp;
             keyControl.circular = "circle".equals(o.optString("litejava_shape", sizeDp >= 60 ? "circle" : "square"));
             r.controls.add(keyControl);
         }

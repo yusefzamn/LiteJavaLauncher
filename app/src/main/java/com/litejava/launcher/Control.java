@@ -16,6 +16,8 @@ final class Control {
     float xFrac;
     float yFrac;
     int sizeDp;
+    int widthDp;
+    int heightDp;
     float opacity = 1.0f;
     boolean circular;
 
@@ -32,6 +34,8 @@ final class Control {
         this.xFrac = xFrac;
         this.yFrac = yFrac;
         this.sizeDp = sizeDp;
+        this.widthDp = sizeDp;
+        this.heightDp = sizeDp;
         this.opacity = Math.max(0.10f, Math.min(1.0f, opacity));
         this.circular = sizeDp >= 60;
     }
@@ -40,6 +44,8 @@ final class Control {
         Control copy = new Control(id, name, type, x11, toggle, xFrac, yFrac, sizeDp, opacity);
         copy.circular = circular;
         copy.dragAim = dragAim;
+        copy.widthDp = widthDp;
+        copy.heightDp = heightDp;
         return copy;
     }
 }
