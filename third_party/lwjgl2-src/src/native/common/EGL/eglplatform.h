@@ -78,6 +78,14 @@ typedef int   EGLNativeDisplayType;
 typedef void *EGLNativeWindowType;
 typedef void *EGLNativePixmapType;
 
+#elif defined(__ANDROID__)
+
+#include <android/native_window.h>
+
+typedef void *EGLNativeDisplayType;
+typedef void *EGLNativePixmapType;
+typedef struct ANativeWindow *EGLNativeWindowType;
+
 #elif defined(__unix__)
 
 /* X11 (tentative)  */
