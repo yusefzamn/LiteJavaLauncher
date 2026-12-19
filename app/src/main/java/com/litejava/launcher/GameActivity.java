@@ -83,6 +83,7 @@ public class GameActivity extends Activity implements SurfaceHolder.Callback {
     private boolean editMode;
     private boolean actionsEnabled = true;
     private boolean jvmStarted;
+    private boolean surfaceReady;
     private String versionId = "";
     private int javaVersion = 17;
     private int ramMb = 256;
@@ -357,6 +358,8 @@ public class GameActivity extends Activity implements SurfaceHolder.Callback {
             logGameActivity("before-JvmBridge-setSurface", null);
             JvmBridge.setSurface(holder.getSurface());
             logGameActivity("after-setSurface", null);
+            surfaceReady = true;
+            ensureInventoryFrame();
         } catch (Throwable error) {
             logGameActivity("FAIL-JvmBridge-setSurface", error);
             showGameActivityFailure(
@@ -394,6 +397,8 @@ public class GameActivity extends Activity implements SurfaceHolder.Callback {
     @Override
     public void surfaceDestroyed(SurfaceHolder holder) {
         logGameActivity("surfaceDestroyed-enter", null);
+        surfaceReady = false;
+        ensureInventoryFrame();
         try {
             JvmBridge.clearSurface();
             logGameActivity("surfaceDestroyed-clearSurface-complete", null);
@@ -1767,7 +1772,8 @@ public class GameActivity extends Activity implements SurfaceHolder.Callback {
         }
 
         inventoryFrame.setVisibility(
-                editMode || JvmBridge.isGrabbed() ? View.VISIBLE : View.GONE);
+                editMode || (surfaceReady && JvmBridge.isGrabbed())
+                        ? View.VISIBLE : View.GONE);
         inventoryFrame.setAlpha(editMode ? 1f : inventoryOpacity);
         inventoryFrame.setOnTouchListener((view, event) -> {
             int action = event.getActionMasked();
