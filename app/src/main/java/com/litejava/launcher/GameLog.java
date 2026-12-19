@@ -29,7 +29,7 @@ final class GameLog {
 
     private static Writer writer;
     private static File file;
-    private static Process logcat;
+    private static java.lang.Process logcat;
     private static Thread logcatThread;
 
     private GameLog() { }
