@@ -10,6 +10,8 @@ import java.io.FileOutputStream;
 import java.io.InputStream;
 import java.io.InputStreamReader;
 import java.io.OutputStream;
+import java.net.HttpURLConnection;
+import java.net.URL;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.zip.ZipEntry;
@@ -38,6 +40,77 @@ public final class JvmBridge {
     static {
         System.loadLibrary("litejava");
         System.loadLibrary("litejava_egl");
+    }
+
+
+    private static final String JNA_ANDROID_PATH =
+            "net/java/dev/jna/jna/5.13.0/jna-5.13.0.jar";
+    private static final String JNA_ANDROID_SHA1 =
+            "1200e7ebeedbe0d10062093f32925a912020e747";
+
+    /** Ensures the Android-compatible JNA artifact exists before building the game classpath. */
+    private static String ensureJnaAndroid(File gameDir) throws Exception {
+        File target = new File(new File(gameDir, "libraries"), JNA_ANDROID_PATH);
+
+        if (target.isFile()
+                && sha1File(target).equalsIgnoreCase(JNA_ANDROID_SHA1)) {
+            return "JNA Android: 5.13.0 موجودة وتم التحقق من SHA-1.";
+        }
+
+        File parent = target.getParentFile();
+        if (!parent.isDirectory() && !parent.mkdirs()) {
+            throw new IllegalStateException("تعذر إنشاء مجلد JNA: " + parent);
+        }
+
+        File temp = new File(target.getPath() + ".part");
+        if (temp.exists() && !temp.delete()) {
+            throw new IllegalStateException("تعذر حذف تنزيل JNA المؤقت.");
+        }
+
+        String address = "https://repo1.maven.org/maven2/" + JNA_ANDROID_PATH;
+        HttpURLConnection connection =
+                (HttpURLConnection) new URL(address).openConnection();
+        connection.setConnectTimeout(20000);
+        connection.setReadTimeout(45000);
+        connection.setInstanceFollowRedirects(true);
+        connection.setRequestProperty("User-Agent", "LiteJavaLauncher/1.0");
+
+        try {
+            int code = connection.getResponseCode();
+            if (code < 200 || code >= 300) {
+                throw new java.io.IOException("HTTP " + code + " أثناء تنزيل JNA 5.13.0");
+            }
+
+            try (InputStream in = connection.getInputStream();
+                 OutputStream out = new FileOutputStream(temp)) {
+                byte[] buffer = new byte[32768];
+                int count;
+                while ((count = in.read(buffer)) != -1) {
+                    out.write(buffer, 0, count);
+                }
+            }
+        } catch (Exception error) {
+            temp.delete();
+            throw error;
+        } finally {
+            connection.disconnect();
+        }
+
+        if (!sha1File(temp).equalsIgnoreCase(JNA_ANDROID_SHA1)) {
+            temp.delete();
+            throw new java.io.IOException("JNA 5.13.0 SHA-1 verification failed");
+        }
+
+        if (target.exists() && !target.delete()) {
+            temp.delete();
+            throw new java.io.IOException("تعذر استبدال ملف JNA القديم.");
+        }
+        if (!temp.renameTo(target)) {
+            temp.delete();
+            throw new java.io.IOException("تعذر تثبيت JNA 5.13.0.");
+        }
+
+        return "JNA Android: تم تنزيل 5.13.0 والتحقق من SHA-1 بنجاح.";
     }
 
     private static boolean attempted;
@@ -85,8 +158,18 @@ public final class JvmBridge {
             JSONObject meta = new JSONObject(readAll(new File(versionDir, id + ".json")));
             String lwjglStatus = installLwjgl(context, new File(javaHome, "lib"), meta);
             installLibGl(context, new File(javaHome, "lib"));
+            String jnaStatus = ensureJnaAndroid(gameDir);
             String mainClass = meta.getString("mainClass");
             String classpath = buildClasspath(gameDir, versionDir, meta);
+            File expectedJnaGlobal = new File(
+                    new File(gameDir, "libraries"), JNA_ANDROID_PATH);
+            File expectedJnaVersion = new File(
+                    versionDir, "libs/" + JNA_ANDROID_PATH);
+            if (!classpath.contains(expectedJnaGlobal.getAbsolutePath())
+                    && !classpath.contains(expectedJnaVersion.getAbsolutePath())) {
+                throw new IllegalStateException(
+                        "JNA 5.13.0 was installed but is missing from the game classpath.");
+            }
             String args = buildArgs(gameDir, id, meta);
             File tempDir = new File(context.getCacheDir(), "jvm-tmp");
             if (!tempDir.isDirectory() && !tempDir.mkdirs()) {
@@ -97,7 +180,8 @@ public final class JvmBridge {
                                      ramMb, tempDir.getAbsolutePath(), gameDir.getAbsolutePath(),
                                      context.getApplicationInfo().nativeLibraryDir);
             Thread.sleep(10000);
-            return "JVM: " + status + "\n" + lwjglStatus + "\nالإصدار: " + id
+            return "JVM: " + status + "\n" + lwjglStatus + "\n" + jnaStatus
+                    + "\nالإصدار: " + id
                     + "\n--- سجل الجلسة السابقة ---\n" + previous
                     + "\n--- سجل هذه الجلسة ---\n" + tail(log, 20);
         } catch (Throwable t) {
