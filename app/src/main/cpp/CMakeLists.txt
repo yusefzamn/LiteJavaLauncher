@@ -4,8 +4,12 @@ project(litejava C)
 add_library(litejava SHARED jvm_bridge.c)
 target_link_libraries(litejava log dl android)
 
+add_library(litejava_egl SHARED litejava_egl_core.c)
+target_include_directories(litejava_egl PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/../../../../third_party/gl4es/include")
+target_link_libraries(litejava_egl litejava log dl android EGL GLESv2)
+
 # OpenGL glue for LWJGL's nglXxx natives, generated at build time from the LWJGL jar.
-set(LWJGL_JAR ${CMAKE_CURRENT_SOURCE_DIR}/../../../../third_party/lwjgl/lwjgl-2.9.4.jar)
+set(LWJGL_JAR ${CMAKE_CURRENT_SOURCE_DIR}/../../../../third_party/lwjgl2-src/libs/lwjgl-hybrid.jar)
 set(GL_GLUE_C ${CMAKE_CURRENT_BINARY_DIR}/gl_glue.c)
 add_custom_command(
     OUTPUT ${GL_GLUE_C}
@@ -14,18 +18,59 @@ add_custom_command(
     COMMENT "Generating OpenGL JNI glue from LWJGL")
 
 add_library(lwjgl SHARED lwjgl_native.c lwjgl_display_stubs.c lwjgl_egl.c lwjgl_openal_stubs.c ${GL_GLUE_C})
-target_link_libraries(lwjgl log dl android EGL GLESv2)
+target_link_libraries(lwjgl litejava_egl log dl android EGL GLESv2)
+
+# LWJGL 2.9.4 OpenGL ES native backend
+set(LWJGL2_NATIVE_ROOT
+    ${CMAKE_CURRENT_SOURCE_DIR}/../../../../third_party/lwjgl2-src/src/native)
+
+target_sources(litejava PRIVATE
+    ${LWJGL2_NATIVE_ROOT}/common/common_tools.c
+)
+target_include_directories(litejava PRIVATE
+    ${LWJGL2_NATIVE_ROOT}
+    ${LWJGL2_NATIVE_ROOT}/common
+)
+
+file(GLOB LWJGL2_GLES_GENERATED CONFIGURE_DEPENDS
+    ${LWJGL2_NATIVE_ROOT}/generated/opengles/*.c)
+
+file(GLOB LWJGL2_GLES_FIXED CONFIGURE_DEPENDS
+    ${LWJGL2_NATIVE_ROOT}/common/opengles/*.c)
+
+# Use the corrected JNI package symbols for the GLES callback utility.
+list(FILTER LWJGL2_GLES_FIXED EXCLUDE REGEX "org_lwjgl_opengles_CallbackUtil\\.c$")
+
+target_sources(lwjgl PRIVATE
+    ${LWJGL2_NATIVE_ROOT}/linux/opengles/extgl_glx.c
+    ${LWJGL2_GLES_FIXED}
+    ${LWJGL2_GLES_GENERATED}
+    ${CMAKE_CURRENT_SOURCE_DIR}/lwjgl_opengles_CallbackUtil.c
+)
+
+target_include_directories(lwjgl PRIVATE
+    ${LWJGL2_NATIVE_ROOT}
+    ${LWJGL2_NATIVE_ROOT}/common
+    ${LWJGL2_NATIVE_ROOT}/common/opengles
+    ${LWJGL2_NATIVE_ROOT}/generated/opengles
+    ${LWJGL2_NATIVE_ROOT}/linux/opengles
+)
+
 
 set(ANDROID ON CACHE BOOL "" FORCE)
 set(NOX11 ON CACHE BOOL "" FORCE)
+set(NO_GBM ON CACHE BOOL "" FORCE)
+set(DEFAULT_ES 2 CACHE STRING "" FORCE)
 set(USE_ANDROID_LOG ON CACHE BOOL "" FORCE)
 add_subdirectory(${CMAKE_CURRENT_SOURCE_DIR}/../../../../third_party/gl4es gl4es_build)
+target_compile_definitions(GL PRIVATE NOEGL)
+target_link_libraries(GL dl m)
+set_target_properties(GL PROPERTIES
+    SUFFIX ".so"
+    BUILD_WITH_INSTALL_RPATH TRUE
+    INSTALL_RPATH ""
+    SKIP_BUILD_RPATH TRUE
+    INSTALL_RPATH_USE_LINK_PATH FALSE
+)
 
 add_dependencies(lwjgl GL)
-
-set(GL_JNILIBS_DIR ${CMAKE_CURRENT_SOURCE_DIR}/../jniLibs/arm64-v8a)
-
-add_custom_command(TARGET lwjgl POST_BUILD
-    COMMAND ${CMAKE_COMMAND} -E make_directory ${GL_JNILIBS_DIR}
-    COMMAND ${CMAKE_COMMAND} -E copy $<TARGET_FILE:GL> ${GL_JNILIBS_DIR}/libGL.so
-    VERBATIM)

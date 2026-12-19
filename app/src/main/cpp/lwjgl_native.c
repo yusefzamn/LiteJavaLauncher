@@ -11,20 +11,6 @@ Java_org_lwjgl_DefaultSysImplementation_getJNIVersion(JNIEnv *env, jobject self)
     return LWJGL_REQUIRED_JNI_VERSION;
 }
 
-JNIEXPORT jint JNICALL
-Java_org_lwjgl_DefaultSysImplementation_getPointerSize(JNIEnv *env, jobject self) {
-    (void)env;
-    (void)self;
-    return (jint)sizeof(void *);
-}
-
-JNIEXPORT void JNICALL
-Java_org_lwjgl_DefaultSysImplementation_setDebug(JNIEnv *env, jobject self, jboolean debug) {
-    (void)env;
-    (void)self;
-    (void)debug;
-}
-
 JNIEXPORT jlong JNICALL
 Java_org_lwjgl_BufferUtils_getBufferAddress(JNIEnv *env, jclass cls, jobject buffer) {
     (void)cls;

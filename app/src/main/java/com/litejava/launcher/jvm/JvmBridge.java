@@ -37,6 +37,7 @@ public final class JvmBridge {
     public static native void pushFocusIn();
     static {
         System.loadLibrary("litejava");
+        System.loadLibrary("litejava_egl");
     }
 
     private static boolean attempted;
@@ -81,9 +82,9 @@ public final class JvmBridge {
         String previous = tail(log, 8);
         try {
             String id = versionDir.getName();
-            String lwjglStatus = installLwjgl(context, new File(javaHome, "lib"));
-            installLibGl(context, new File(javaHome, "lib"));
             JSONObject meta = new JSONObject(readAll(new File(versionDir, id + ".json")));
+            String lwjglStatus = installLwjgl(context, new File(javaHome, "lib"), meta);
+            installLibGl(context, new File(javaHome, "lib"));
             String mainClass = meta.getString("mainClass");
             String classpath = buildClasspath(gameDir, versionDir, meta);
             String args = buildArgs(gameDir, id, meta);
@@ -104,19 +105,38 @@ public final class JvmBridge {
     }
 
     /** Copies liblwjgl.so out of the APK into the runtime's lib directory, where the JVM can find it. */
-    private static String installLwjgl(Context context, File destDir) throws Exception {
+    private static String installLwjgl(Context context, File destDir, JSONObject meta) throws Exception {
+        JSONArray libraries = meta.optJSONArray("libraries");
+        boolean lwjgl3 = false;
+        if (libraries != null) {
+            for (int i = 0; i < libraries.length(); i++) {
+                JSONObject lib = libraries.optJSONObject(i);
+                if (lib != null && lib.optString("name", "").startsWith("org.lwjgl:lwjgl:3.")) {
+                    lwjgl3 = true;
+                    break;
+                }
+            }
+        }
+
+        File target = new File(destDir, "liblwjgl.so");
+        if (lwjgl3) {
+            if (target.isFile() && !target.delete()) {
+                throw new IllegalStateException("تعذر إزالة مكتبة LWJGL 2 القديمة: " + target);
+            }
+            return "LWJGL: تم اكتشاف الإصدار 3؛ تخطي مكتبة LWJGL 2 القديمة.";
+        }
+
         String apk = context.getApplicationInfo().sourceDir;
         try (ZipFile zip = new ZipFile(apk)) {
             ZipEntry entry = zip.getEntry("lib/arm64-v8a/liblwjgl.so");
             if (entry == null) throw new IllegalStateException("liblwjgl.so غير موجود داخل APK");
-            File target = new File(destDir, "liblwjgl.so");
             try (InputStream in = zip.getInputStream(entry);
                  OutputStream out = new FileOutputStream(target)) {
                 byte[] buf = new byte[32768];
                 int n;
                 while ((n = in.read(buf)) != -1) out.write(buf, 0, n);
             }
-            return "LWJGL: تم نسخ liblwjgl.so (" + target.length() + " بايت) إلى " + destDir.getName();
+            return "LWJGL 2: تم تثبيت المكتبة القديمة (" + target.length() + " بايت).";
         }
     }
 

@@ -102,7 +102,7 @@ Java_org_lwjgl_opengl_LinuxDisplay_nGetAvailableDisplayModes(JNIEnv *env, jclass
     (void)cls; (void)display; (void)screen; (void)extra;
     jclass mode_cls = (*env)->FindClass(env, "org/lwjgl/opengl/DisplayMode");
     jobjectArray arr = (*env)->NewObjectArray(env, 1, mode_cls, NULL);
-    (*env)->SetObjectArrayElement(env, arr, 0, make_mode(env, 1280, 720));
+    (*env)->SetObjectArrayElement(env, arr, 0, make_mode(env, 854, 480));
     return arr;
 }
 
@@ -112,10 +112,45 @@ Java_org_lwjgl_opengl_LinuxDisplay_nGetCurrentXRandrMode(JNIEnv *env, jclass cls
     return make_mode(env, 1280, 720);
 }
 
-static void *g_stub_buf = NULL;
-#define STUB_BUF(cls, name) JNIEXPORT jobject JNICALL Java_org_lwjgl_opengl_##cls##_##name(JNIEnv *env, jclass c) { (void)c; if (g_stub_buf == NULL) g_stub_buf = calloc(1, 256); return (*env)->NewDirectByteBuffer(env, g_stub_buf, 256); }
-STUB_BUF(LinuxPeerInfo, createHandle)
-STUB_BUF(LinuxContextImplementation, nCreate)
+
+static void *g_peer_info_buf = NULL;
+
+JNIEXPORT jobject JNICALL
+Java_org_lwjgl_opengl_LinuxPeerInfo_createHandle(
+        JNIEnv *env, jclass cls) {
+    (void)cls;
+    if (g_peer_info_buf == NULL)
+        g_peer_info_buf = calloc(1, 256);
+    if (g_peer_info_buf == NULL) {
+        jclass ex = (*env)->FindClass(env, "java/lang/OutOfMemoryError");
+        if (ex) (*env)->ThrowNew(env, ex, "PeerInfo allocation failed");
+        return NULL;
+    }
+    return (*env)->NewDirectByteBuffer(env, g_peer_info_buf, 256);
+}
+
+JNIEXPORT jobject JNICALL
+Java_org_lwjgl_opengl_LinuxContextImplementation_nCreate(
+        JNIEnv *env, jclass cls, jobject peer,
+        jobject attribs, jobject shared) {
+    (void)cls;
+    (void)peer;
+    (void)attribs;
+    (void)shared;
+
+    void *ctx_buf = calloc(1, 256);
+    if (ctx_buf == NULL) {
+        jclass ex = (*env)->FindClass(env, "java/lang/OutOfMemoryError");
+        if (ex) (*env)->ThrowNew(env, ex, "Context allocation failed");
+        return NULL;
+    }
+
+    jobject result = (*env)->NewDirectByteBuffer(env, ctx_buf, 256);
+    if (result == NULL)
+        free(ctx_buf);
+    return result;
+}
+
 STUB_LONG(LinuxPeerInfo, nGetDisplay)
 STUB_LONG(LinuxPeerInfo, nGetDrawable)
 STUB_LONG(LinuxContextImplementation, getGLXContext)
@@ -157,6 +192,7 @@ Java_org_lwjgl_opengl_LinuxMouse_nQueryPointer(
     return 0;
 }
 
+#include "litejava_egl.h"
 #include <dlfcn.h>
 #include <stdint.h>
 
@@ -166,6 +202,13 @@ JNIEXPORT void JNICALL
 Java_org_lwjgl_opengl_GLContext_nLoadOpenGLLibrary(JNIEnv *env, jclass cls) {
     (void)cls;
     if (g_gl_handle != NULL) return;
+    if (!litejava_egl_make_current()) {
+        jclass ex = (*env)->FindClass(env, "org/lwjgl/LWJGLException");
+        if (ex != NULL)
+            (*env)->ThrowNew(env, ex,
+                "Unable to make LiteJava EGL context current before loading GL4ES");
+        return;
+    }
     const char *path = getenv("LITEJAVA_LIBGL");
     if (path != NULL) g_gl_handle = dlopen(path, RTLD_NOW | RTLD_GLOBAL);
     if (g_gl_handle == NULL) g_gl_handle = dlopen("libGL.so", RTLD_NOW | RTLD_GLOBAL);
@@ -198,20 +241,58 @@ Java_org_lwjgl_opengl_GLContext_ngetFunctionAddress(JNIEnv *env, jclass cls, jlo
 STUB_INT(LinuxAWTGLCanvasPeerInfo, getScreenFromSurfaceInfo)
 STUB_VOID(LinuxAWTGLCanvasPeerInfo, nInitHandle)
 STUB_INT(LinuxCanvasImplementation, nFindVisualIDFromFormat)
-STUB_LONG(LinuxKeyboard, getModifierMapping)
+JNIEXPORT jlong JNICALL
+Java_org_lwjgl_opengl_LinuxKeyboard_getModifierMapping(
+        JNIEnv *env, jclass cls, jlong display) {
+    (void)env; (void)cls; (void)display;
+    return 0;
+}
 STUB_VOID(LinuxKeyboard, freeModifierMapping)
 STUB_INT(LinuxKeyboard, getMaxKeyPerMod)
 STUB_INT(LinuxKeyboard, lookupModifierMap)
-STUB_LONG(LinuxKeyboard, openIM)
-STUB_LONG(LinuxKeyboard, createIC)
+JNIEXPORT jlong JNICALL
+Java_org_lwjgl_opengl_LinuxKeyboard_openIM(
+        JNIEnv *env, jclass cls, jlong display) {
+    (void)env; (void)cls; (void)display;
+    return 0;
+}
+JNIEXPORT jlong JNICALL
+Java_org_lwjgl_opengl_LinuxKeyboard_createIC(
+        JNIEnv *env, jclass cls, jlong xim, jlong window) {
+    (void)env; (void)cls; (void)xim; (void)window;
+    return 0;
+}
 STUB_VOID(LinuxKeyboard, setupIMEventMask)
-STUB_BUF(LinuxKeyboard, allocateComposeStatus)
+static void *g_compose_status_buf = NULL;
+
+JNIEXPORT jobject JNICALL
+Java_org_lwjgl_opengl_LinuxKeyboard_allocateComposeStatus(
+        JNIEnv *env, jclass cls) {
+    (void)cls;
+    if (g_compose_status_buf == NULL)
+        g_compose_status_buf = calloc(1, 256);
+
+    if (g_compose_status_buf == NULL) {
+        jclass ex = (*env)->FindClass(env, "java/lang/OutOfMemoryError");
+        if (ex) (*env)->ThrowNew(env, ex, "ComposeStatus allocation failed");
+        return NULL;
+    }
+
+    return (*env)->NewDirectByteBuffer(env, g_compose_status_buf, 256);
+}
 STUB_BOOL(LinuxKeyboard, nSetDetectableKeyRepeat)
 STUB_VOID(LinuxKeyboard, destroyIC)
 STUB_VOID(LinuxKeyboard, closeIM)
 STUB_INT(LinuxKeyboard, lookupString)
 STUB_INT(LinuxKeyboard, utf8LookupString)
-STUB_LONG(LinuxKeyboard, toUpper)
+JNIEXPORT jlong JNICALL
+Java_org_lwjgl_opengl_LinuxKeyboard_toUpper(
+        JNIEnv *env, jclass cls, jlong keysym) {
+    (void)env; (void)cls;
+    if (keysym >= 'a' && keysym <= 'z')
+        return keysym - ('a' - 'A');
+    return keysym;
+}
 STUB_VOID(LinuxPbufferPeerInfo, nInitHandle)
 STUB_VOID(LinuxPbufferPeerInfo, nDestroy)
 
@@ -387,20 +468,17 @@ Java_org_lwjgl_opengl_LinuxEvent_nGetButtonTime(JNIEnv *env, jclass cls, jobject
     return event_long(env, buf, EV_TIME);
 }
 
-/* The mouse window size must match the game surface (854x480): LWJGL flips Y using it. */
-#define GAME_WINDOW_WIDTH 854
-#define GAME_WINDOW_HEIGHT 480
-
+/* Keep mouse coordinate conversion synchronized with the actual EGL surface. */
 JNIEXPORT jint JNICALL
 Java_org_lwjgl_opengl_LinuxMouse_nGetWindowWidth(JNIEnv *env, jclass cls, jlong display, jlong window) {
     (void)env; (void)cls; (void)display; (void)window;
-    return GAME_WINDOW_WIDTH;
+    return (jint)litejava_egl_get_width();
 }
 
 JNIEXPORT jint JNICALL
 Java_org_lwjgl_opengl_LinuxMouse_nGetWindowHeight(JNIEnv *env, jclass cls, jlong display, jlong window) {
     (void)env; (void)cls; (void)display; (void)window;
-    return GAME_WINDOW_HEIGHT;
+    return (jint)litejava_egl_get_height();
 }
 
 /* Key events share the touch queue; for keys the keycode sits where button is stored. */
@@ -431,8 +509,8 @@ Java_org_lwjgl_opengl_LinuxEvent_nGetKeyState(JNIEnv *env, jclass cls, jobject b
 #define KEYCODE_ESCAPE 9
 
 JNIEXPORT jlong JNICALL
-Java_org_lwjgl_opengl_LinuxKeyboard_keycodeToKeySym(JNIEnv *env, jclass cls, jlong display, jint keycode, jint index) {
-    (void)env; (void)cls; (void)display; (void)index;
+Java_org_lwjgl_opengl_LinuxKeyboard_keycodeToKeySym(JNIEnv *env, jclass cls, jlong display, jint keycode) {
+    (void)env; (void)cls; (void)display;
     if (keycode == KEYCODE_ESCAPE) return XK_ESCAPE;
     return 0;
 }

@@ -254,40 +254,68 @@ Java_com_litejava_launcher_jvm_JvmBridge_startJvm(JNIEnv *env, jclass clazz, jst
 #include <stdlib.h>
 
 static ANativeWindow *g_window = NULL;
+static pthread_mutex_t g_window_lock = PTHREAD_MUTEX_INITIALIZER;
+
+/* Safe window reference API for the separate LWJGL3 bridge. */
+__attribute__((visibility("default")))
+ANativeWindow *litejava_acquire_window(void) {
+    pthread_mutex_lock(&g_window_lock);
+    ANativeWindow *w = g_window;
+    if (w != NULL) ANativeWindow_acquire(w);
+    pthread_mutex_unlock(&g_window_lock);
+    return w;
+}
+
+__attribute__((visibility("default")))
+void litejava_release_window(ANativeWindow *w) {
+    if (w != NULL) ANativeWindow_release(w);
+}
 
 JNIEXPORT void JNICALL
 Java_com_litejava_launcher_jvm_JvmBridge_setSurface(JNIEnv *env, jclass cls, jobject surface) {
     (void)cls;
     ANativeWindow *w = ANativeWindow_fromSurface(env, surface);
     if (w == NULL) return;
-    if (g_window != NULL) ANativeWindow_release(g_window);
+
+    pthread_mutex_lock(&g_window_lock);
+    ANativeWindow *old = g_window;
     g_window = w;
     char buf[32];
     snprintf(buf, sizeof buf, "%p", (void *)w);
     setenv("LITEJAVA_WINDOW", buf, 1);
+    pthread_mutex_unlock(&g_window_lock);
+
+    if (old != NULL) ANativeWindow_release(old);
 }
 
 JNIEXPORT void JNICALL
 Java_com_litejava_launcher_jvm_JvmBridge_clearSurface(JNIEnv *env, jclass cls) {
     (void)env;
     (void)cls;
-    if (g_window != NULL) {
-        ANativeWindow_release(g_window);
-        g_window = NULL;
-    }
+
+    pthread_mutex_lock(&g_window_lock);
+    ANativeWindow *old = g_window;
+    g_window = NULL;
     unsetenv("LITEJAVA_WINDOW");
+    pthread_mutex_unlock(&g_window_lock);
+
+    if (old != NULL) ANativeWindow_release(old);
 }
 
 /* ---- Touch input: Android side writes X11-style events, LWJGL reads them ---- */
 
 touch_queue_t g_touch = { PTHREAD_MUTEX_INITIALIZER, 0, 0, {{0, 0, 0, 0, 0}}, 427, 240, 0, 0, 0, 0 };
 
+extern jint JNICALL lwjgl_common_OnLoad(JavaVM *vm, void *reserved);
+
 JNIEXPORT jint JNI_OnLoad(JavaVM *vm, void *reserved) {
-    (void)vm;
-    (void)reserved;
     char buf[32];
     snprintf(buf, sizeof buf, "%p", (void *)&g_touch);
     setenv("LITEJAVA_TOUCH", buf, 1);
+
+    if (lwjgl_common_OnLoad(vm, reserved) == JNI_ERR)
+        return JNI_ERR;
+
     return JNI_VERSION_1_6;
 }
 
