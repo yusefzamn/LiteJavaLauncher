@@ -237,10 +237,16 @@ public final class JvmBridge {
             String mainClass = meta.getString("mainClass");
             appendLaunchLog(log, "END: " + stage + " mainClass=" + mainClass);
 
+
             stage = "install-lwjgl";
             appendLaunchLog(log, "BEGIN: " + stage);
             String lwjglStatus = installLwjgl(context, new File(javaHome, "lib"), meta);
             appendLaunchLog(log, "END: " + stage + " " + lwjglStatus);
+
+            if (usesLwjgl3(meta) && !new File(javaHome, "lib/libglfw.so").isFile()) {
+                return launchFailure(log, id + " يحتاج libglfw.so (GLFW لأندرويد) داخل " + javaHome
+                        + "/lib، وهو غير موجود بعد. ضعه في app/src/main/jniLibs/arm64-v8a ثم أعد البناء.");
+            }
 
             stage = "install-libgl";
             appendLaunchLog(log, "BEGIN: " + stage);
@@ -257,7 +263,12 @@ public final class JvmBridge {
 
             stage = "build-classpath";
             appendLaunchLog(log, "BEGIN: " + stage);
-            String classpath = buildClasspath(gameDir, versionDir, meta);
+            File bundledLwjgl = null;
+            if (usesLwjgl3(meta)) {
+                bundledLwjgl = copyAssetJar(context, "lwjgl3/lwjgl-3.3.3-merged-modules.jar",
+                        new File(new File(gameDir, "lwjgl3"), "lwjgl-3.3.3-merged-modules.jar"));
+            }
+            String classpath = buildClasspath(gameDir, versionDir, meta, bundledLwjgl);
             File jnaGlobal = new File(new File(gameDir, "libraries"), JNA_ANDROID_PATH);
             File jnaVersion = new File(versionDir, "libs/" + JNA_ANDROID_PATH);
             if (!classpath.contains(jnaGlobal.getAbsolutePath())
@@ -302,26 +313,39 @@ public final class JvmBridge {
         }
     }
 
+    /** True for versions that need LWJGL 3 (GLFW), such as Minecraft 1.19 and newer. */
+    private static boolean usesLwjgl3(JSONObject meta) {
+        JSONArray libraries = meta.optJSONArray("libraries");
+        if (libraries == null) return false;
+        for (int i = 0; i < libraries.length(); i++) {
+            JSONObject lib = libraries.optJSONObject(i);
+            if (lib != null && lib.optString("name", "").startsWith("org.lwjgl:lwjgl:3.")) return true;
+        }
+        return false;
+    }
+
     /** Copies liblwjgl.so out of the APK into the runtime's lib directory, where the JVM can find it. */
     private static String installLwjgl(Context context, File destDir, JSONObject meta) throws Exception {
-        JSONArray libraries = meta.optJSONArray("libraries");
-        boolean lwjgl3 = false;
-        if (libraries != null) {
-            for (int i = 0; i < libraries.length(); i++) {
-                JSONObject lib = libraries.optJSONObject(i);
-                if (lib != null && lib.optString("name", "").startsWith("org.lwjgl:lwjgl:3.")) {
-                    lwjgl3 = true;
-                    break;
-                }
-            }
-        }
+        boolean lwjgl3 = usesLwjgl3(meta);
 
         File target = new File(destDir, "liblwjgl.so");
         if (lwjgl3) {
             if (target.isFile() && !target.delete()) {
                 throw new IllegalStateException("تعذر إزالة مكتبة LWJGL 2 القديمة: " + target);
             }
-            return "LWJGL: تم اكتشاف الإصدار 3؛ تخطي مكتبة LWJGL 2 القديمة.";
+            String[] natives = context.getAssets().list("lwjgl3/natives/arm64-v8a");
+            if (natives == null || natives.length == 0) {
+                throw new IllegalStateException("مكتبات LWJGL 3 (arm64) غير موجودة داخل APK");
+            }
+            for (String name : natives) {
+                try (InputStream in = context.getAssets().open("lwjgl3/natives/arm64-v8a/" + name);
+                     OutputStream out = new FileOutputStream(new File(destDir, name))) {
+                    byte[] buf = new byte[32768];
+                    int n;
+                    while ((n = in.read(buf)) != -1) out.write(buf, 0, n);
+                }
+            }
+            return "LWJGL 3: تم تثبيت " + natives.length + " مكتبة أصلية (arm64).";
         }
 
         String apk = context.getApplicationInfo().sourceDir;
@@ -352,9 +376,33 @@ public final class JvmBridge {
         return null;
     }
 
-    private static String buildClasspath(File gameDir, File versionDir, JSONObject meta) throws Exception {
+    /** Copies an APK asset to a file if it is missing or has a different size. */
+    private static File copyAssetJar(Context context, String asset, File target) throws Exception {
+        File parent = target.getParentFile();
+        if (!parent.isDirectory() && !parent.mkdirs()) {
+            throw new IllegalStateException("تعذر إنشاء مجلد: " + parent);
+        }
+        long size;
+        try (InputStream probe = context.getAssets().open(asset)) {
+            size = probe.available();
+        }
+        if (target.isFile() && target.length() == size) return target;
+        try (InputStream in = context.getAssets().open(asset);
+             OutputStream out = new FileOutputStream(target)) {
+            byte[] buf = new byte[32768];
+            int n;
+            while ((n = in.read(buf)) != -1) out.write(buf, 0, n);
+        }
+        return target;
+    }
+
+    private static String buildClasspath(File gameDir, File versionDir, JSONObject meta, File bundledLwjgl)
+            throws Exception {
         StringBuilder cp = new StringBuilder();
         cp.append(new File(versionDir, versionDir.getName() + ".jar").getAbsolutePath());
+        if (bundledLwjgl != null) {
+            cp.append(File.pathSeparator).append(bundledLwjgl.getAbsolutePath());
+        }
 
         JSONArray libs = meta.optJSONArray("libraries");
         if (libs == null) return cp.toString();

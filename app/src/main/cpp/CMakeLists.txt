@@ -8,6 +8,47 @@ add_library(litejava_egl SHARED litejava_egl_core.c)
 target_include_directories(litejava_egl PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/../../../../third_party/gl4es/include")
 target_link_libraries(litejava_egl litejava log dl android EGL GLESv2)
 
+
+# Independent Pojav bridge for LWJGL3 / GLFW.
+# Keep the existing LWJGL2 + litejava_egl path unchanged.
+set(POJAVEXEC_ROOT
+    "${CMAKE_CURRENT_SOURCE_DIR}/../../../../third_party/pojavexec")
+
+add_library(pojavexec SHARED
+    ${POJAVEXEC_ROOT}/bigcoreaffinity.c
+    ${POJAVEXEC_ROOT}/egl_bridge.c
+    ${POJAVEXEC_ROOT}/ctxbridges/loader_dlopen.c
+    ${POJAVEXEC_ROOT}/ctxbridges/gl_bridge.c
+    ${POJAVEXEC_ROOT}/ctxbridges/osm_bridge.c
+    ${POJAVEXEC_ROOT}/ctxbridges/egl_loader.c
+    ${POJAVEXEC_ROOT}/ctxbridges/osmesa_loader.c
+    ${POJAVEXEC_ROOT}/ctxbridges/swap_interval_no_egl.c
+    ${POJAVEXEC_ROOT}/environ/environ.c
+    ${POJAVEXEC_ROOT}/jvm_hooks/emui_iterator_fix_hook.c
+    ${POJAVEXEC_ROOT}/jvm_hooks/java_exec_hooks.c
+    ${POJAVEXEC_ROOT}/jvm_hooks/lwjgl_dlopen_hook.c
+    ${POJAVEXEC_ROOT}/input_bridge_v3.c
+    ${POJAVEXEC_ROOT}/jre_launcher.c
+    ${POJAVEXEC_ROOT}/utils.c
+    ${POJAVEXEC_ROOT}/stdio_is.c
+    ${POJAVEXEC_ROOT}/perf_counters.c
+    ${POJAVEXEC_ROOT}/lwjgl_libffi_shim.c
+    ${POJAVEXEC_ROOT}/driver_helper/nsbypass.c
+)
+
+target_include_directories(pojavexec PRIVATE
+    "${POJAVEXEC_ROOT}"
+    "${POJAVEXEC_ROOT}/GL"
+    "${CMAKE_CURRENT_SOURCE_DIR}/../../../../third_party/gl4es/include"
+)
+
+target_compile_options(pojavexec PRIVATE -fvisibility=default)
+target_link_options(pojavexec PRIVATE "-Wl,-z,max-page-size=16384")
+target_link_libraries(pojavexec log dl android m)
+
+# Ensure Android Gradle builds this native library with the launcher.
+add_dependencies(litejava pojavexec)
+
 # OpenGL glue for LWJGL's nglXxx natives, generated at build time from the LWJGL jar.
 set(LWJGL_JAR ${CMAKE_CURRENT_SOURCE_DIR}/../../../../third_party/lwjgl2-src/libs/lwjgl-hybrid.jar)
 set(GL_GLUE_C ${CMAKE_CURRENT_BINARY_DIR}/gl_glue.c)
