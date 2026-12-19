@@ -37,6 +37,10 @@ import android.widget.TextView;
 import android.widget.Toast;
 import com.litejava.launcher.jvm.JvmBridge;
 import java.io.BufferedReader;
+import java.io.File;
+import java.io.FileWriter;
+import java.io.PrintWriter;
+import java.io.StringWriter;
 import java.io.InputStreamReader;
 import java.io.OutputStream;
 import java.io.OutputStreamWriter;
@@ -213,11 +217,51 @@ public class GameActivity extends Activity implements SurfaceHolder.Callback {
         return false;
     }
 
+    // ---------- Early GameActivity diagnostics ----------
+
+    private void logGameActivity(String stage, Throwable error) {
+        try {
+            File dir = new File(
+                    new File(getFilesDir(), "LiteJavaLauncherData"), "logs");
+            if (!dir.isDirectory() && !dir.mkdirs()) {
+                throw new IllegalStateException("Cannot create log directory: " + dir);
+            }
+
+            File log = new File(dir, "gameactivity.log");
+            try (FileWriter writer = new FileWriter(log, true)) {
+                writer.write("[" + System.currentTimeMillis() + "] "
+                        + stage + " thread=" + Thread.currentThread().getName() + "\n");
+                if (error != null) {
+                    StringWriter trace = new StringWriter();
+                    error.printStackTrace(new PrintWriter(trace));
+                    writer.write(trace.toString());
+                    writer.write("\n");
+                }
+                writer.flush();
+            }
+        } catch (Throwable loggingError) {
+            android.util.Log.e("LiteJavaLauncher", "GameActivity log failed: " + stage,
+                    loggingError);
+            if (error != null) {
+                android.util.Log.e("LiteJavaLauncher", "Original failure: " + stage, error);
+            }
+        }
+    }
+
+    private void showGameActivityFailure(String message) {
+        try {
+            Toast.makeText(this, message, Toast.LENGTH_LONG).show();
+        } catch (Throwable error) {
+            android.util.Log.e("LiteJavaLauncher", "Unable to show failure message", error);
+        }
+    }
+
     // ---------- Lifecycle ----------
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
+        logGameActivity("onCreate-start", null);
         getWindow().getDecorView().setSystemUiVisibility(
                 View.SYSTEM_UI_FLAG_FULLSCREEN | View.SYSTEM_UI_FLAG_HIDE_NAVIGATION
                 | View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY);
@@ -229,6 +273,7 @@ public class GameActivity extends Activity implements SurfaceHolder.Callback {
         ramMb = getIntent().getIntExtra("ram_mb", 256);
         prefs = getSharedPreferences(PREFS, MODE_PRIVATE);
         loadLayout();
+        logGameActivity("onCreate-layout-ready", null);
 
         FrameLayout root = new FrameLayout(this);
         root.setMotionEventSplittingEnabled(true);
@@ -253,21 +298,46 @@ public class GameActivity extends Activity implements SurfaceHolder.Callback {
         overlay.addView(touchCatcher, new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
 
+        logGameActivity("onCreate-before-setContentView", null);
         setContentView(root);
+        logGameActivity("onCreate-setContentView", null);
         rebuildControls();
         ensureInventoryFrame();
     }
 
     @Override
     public void surfaceCreated(SurfaceHolder holder) {
-        JvmBridge.setSurface(holder.getSurface());
+        logGameActivity("surfaceCreated-enter", null);
+
+        try {
+            logGameActivity("before-JvmBridge-setSurface", null);
+            JvmBridge.setSurface(holder.getSurface());
+            logGameActivity("after-setSurface", null);
+        } catch (Throwable error) {
+            logGameActivity("FAIL-JvmBridge-setSurface", error);
+            showGameActivityFailure(
+                    "فشل تهيئة مكتبات اللعبة: " + error.getClass().getSimpleName());
+            return;
+        }
+
         if (!jvmStarted) {
             jvmStarted = true;
             final android.content.Context app = getApplicationContext();
             final String v = versionId == null ? "" : versionId;
             final int j = javaVersion;
             final int r = ramMb;
-            new Thread(() -> JvmBridge.startFromRuntime(app, j, v, r)).start();
+
+            logGameActivity("before-startFromRuntime-thread", null);
+            new Thread(() -> {
+                try {
+                    String result = JvmBridge.startFromRuntime(app, j, v, r);
+                    logGameActivity("startFromRuntime-returned: " + result, null);
+                } catch (Throwable error) {
+                    logGameActivity("FAIL-startFromRuntime", error);
+                    handler.post(() -> showGameActivityFailure(
+                            "فشل بدء JVM: " + error.getClass().getSimpleName()));
+                }
+            }, "LiteJava-JVM-Starter").start();
         }
     }
 
