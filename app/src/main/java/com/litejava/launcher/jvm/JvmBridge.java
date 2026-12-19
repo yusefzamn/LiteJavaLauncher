@@ -345,18 +345,23 @@ public final class JvmBridge {
                     while ((n = in.read(buf)) != -1) out.write(buf, 0, n);
                 }
             }
-            // libglfw.so is built from app/src/main/cpp/glfw_android.c and packaged in the APK's native libs.
-            File glfw = new File(context.getApplicationInfo().nativeLibraryDir, "libglfw.so");
-            if (glfw.isFile()) {
-                try (InputStream in = new FileInputStream(glfw);
-                     OutputStream out = new FileOutputStream(new File(destDir, "libglfw.so"))) {
+            // Native libraries packaged in the APK's jniLibs. LWJGL 3 loads "pojavexec" and "glfw" from java.library.path,
+            // and libpojavexec dlopens "libgl4es_114.so", so all of them must be next to the JVM libraries.
+            String[] packaged = {"libglfw.so", "libpojavexec.so", "libgl4es_114.so"};
+            StringBuilder copied = new StringBuilder();
+            for (String lib : packaged) {
+                File src = new File(context.getApplicationInfo().nativeLibraryDir, lib);
+                if (!src.isFile()) continue;
+                try (InputStream in = new FileInputStream(src);
+                     OutputStream out = new FileOutputStream(new File(destDir, lib))) {
                     byte[] buf = new byte[32768];
                     int n;
                     while ((n = in.read(buf)) != -1) out.write(buf, 0, n);
                 }
+                copied.append(' ').append(lib);
             }
             return "LWJGL 3: تم تثبيت " + natives.length + " مكتبة أصلية (arm64)"
-                    + (glfw.isFile() ? " و libglfw.so." : "، وlibglfw.so غير مبني بعد.");
+                    + (copied.length() == 0 ? "، ولا توجد مكتبات GLFW/pojavexec مضمّنة." : " ومكتبات:" + copied + ".");
         }
 
         String apk = context.getApplicationInfo().sourceDir;
