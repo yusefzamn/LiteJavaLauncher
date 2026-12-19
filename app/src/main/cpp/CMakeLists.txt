@@ -74,3 +74,6 @@ set_target_properties(GL PROPERTIES
 )
 
 add_dependencies(lwjgl GL)
+# libglfw.so for LWJGL 3 on Android (phase 1). Append to app/src/main/cpp/CMakeLists.txt
+add_library(glfw SHARED glfw_android.c)
+target_link_libraries(glfw litejava log android EGL GLESv2)

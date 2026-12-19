@@ -345,7 +345,18 @@ public final class JvmBridge {
                     while ((n = in.read(buf)) != -1) out.write(buf, 0, n);
                 }
             }
-            return "LWJGL 3: تم تثبيت " + natives.length + " مكتبة أصلية (arm64).";
+            // libglfw.so is built from app/src/main/cpp/glfw_android.c and packaged in the APK's native libs.
+            File glfw = new File(context.getApplicationInfo().nativeLibraryDir, "libglfw.so");
+            if (glfw.isFile()) {
+                try (InputStream in = new FileInputStream(glfw);
+                     OutputStream out = new FileOutputStream(new File(destDir, "libglfw.so"))) {
+                    byte[] buf = new byte[32768];
+                    int n;
+                    while ((n = in.read(buf)) != -1) out.write(buf, 0, n);
+                }
+            }
+            return "LWJGL 3: تم تثبيت " + natives.length + " مكتبة أصلية (arm64)"
+                    + (glfw.isFile() ? " و libglfw.so." : "، وlibglfw.so غير مبني بعد.");
         }
 
         String apk = context.getApplicationInfo().sourceDir;
