@@ -2,6 +2,7 @@ package com.litejava.launcher;
 
 import android.os.Process;
 import android.util.Log;
+import com.litejava.launcher.jvm.JvmBridge;
 import java.io.BufferedReader;
 import java.io.File;
 import java.io.FileOutputStream;
@@ -43,6 +44,7 @@ final class GameLog {
             file = new File(dir, "session-" + FILE_STAMP.format(new Date()) + ".log");
             writer = new OutputStreamWriter(new FileOutputStream(file, true), "UTF-8");
             write("LAUNCH", "version=" + version + " pid=" + Process.myPid());
+            JvmBridge.installCrashLog(file.getAbsolutePath());
             startLogcat();
         } catch (Exception e) {
             Log.e("LiteJava", "GameLog start failed", e);

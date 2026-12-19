@@ -1,0 +1,197 @@
+/*
+ * Native crash reporter for liblitejava.
+ *
+ * On a fatal signal it appends a backtrace to the game session log, then passes
+ * the signal to the handler that was installed before it (the JVM's own handler
+ * for implicit null checks, or the default one). So behaviour is unchanged,
+ * except that the crash is written to the log first.
+ *
+ * Lines look like:
+ *   [NATIVE] fatal signal 11 (SIGSEGV) tid=30975 fault_addr=0x0
+ *     #0 pc 0x114a4  libpojavexec.so +0x114a4 Java_org_...
+ * To name the code, use the unstripped .so with: addr2line -e <lib.so> <offset>
+ */
+#define _GNU_SOURCE
+#include <dlfcn.h>
+#include <fcntl.h>
+#include <signal.h>
+#include <stdint.h>
+#include <string.h>
+#include <sys/syscall.h>
+#include <unistd.h>
+#include <unwind.h>
+#include "crash_handler.h"
+
+#define MAX_FRAMES 48
+#define MAX_REPORTS 20
+
+static const int k_signals[] = { SIGSEGV, SIGBUS, SIGABRT, SIGFPE, SIGILL };
+#define WATCHED ((int)(sizeof k_signals / sizeof k_signals[0]))
+
+static char g_path[512];
+static struct sigaction g_old[WATCHED];
+static volatile int g_reports = 0;
+
+static int index_of(int sig) {
+    for (int i = 0; i < WATCHED; i++)
+        if (k_signals[i] == sig) return i;
+    return -1;
+}
+
+static const char *signal_name(int sig) {
+    switch (sig) {
+        case SIGSEGV: return "SIGSEGV";
+        case SIGBUS:  return "SIGBUS";
+        case SIGABRT: return "SIGABRT";
+        case SIGFPE:  return "SIGFPE";
+        case SIGILL:  return "SIGILL";
+        default:      return "SIG?";
+    }
+}
+
+static void put(int fd, const char *s) {
+    write(fd, s, strlen(s));
+}
+
+static void put_dec(int fd, long v) {
+    char b[24];
+    int i = (int)sizeof b;
+    int neg = v < 0;
+    unsigned long u = neg ? 0UL - (unsigned long)v : (unsigned long)v;
+    do {
+        b[--i] = (char)('0' + (u % 10));
+        u /= 10;
+    } while (u && i > 1);
+    if (neg && i > 1) b[--i] = '-';
+    write(fd, b + i, sizeof b - (size_t)i);
+}
+
+static void put_hex(int fd, uintptr_t v) {
+    char b[2 + sizeof(uintptr_t) * 2];
+    int i = (int)sizeof b;
+    do {
+        b[--i] = "0123456789abcdef"[v & 15];
+        v >>= 4;
+    } while (v && i > 2);
+    b[--i] = 'x';
+    b[--i] = '0';
+    write(fd, b + i, sizeof b - (size_t)i);
+}
+
+typedef struct {
+    void **pcs;
+    int n;
+    int max;
+} bt_state;
+
+static _Unwind_Reason_Code bt_cb(struct _Unwind_Context *ctx, void *arg) {
+    bt_state *st = (bt_state *)arg;
+    uintptr_t ip = (uintptr_t)_Unwind_GetIP(ctx);
+    if (ip != 0 && st->n < st->max) st->pcs[st->n++] = (void *)ip;
+    return st->n >= st->max ? _URC_END_OF_STACK : _URC_NO_REASON;
+}
+
+static void print_frame(int fd, int n, uintptr_t pc) {
+    Dl_info di;
+    memset(&di, 0, sizeof di);
+    put(fd, "  #");
+    put_dec(fd, n);
+    put(fd, " pc ");
+    put_hex(fd, pc);
+    if (dladdr((void *)pc, &di) && di.dli_fname) {
+        const char *base = di.dli_fname;
+        const char *slash = strrchr(base, '/');
+        if (slash) base = slash + 1;
+        put(fd, "  ");
+        put(fd, base);
+        put(fd, " +");
+        put_hex(fd, pc - (uintptr_t)di.dli_fbase);
+        if (di.dli_sname) {
+            put(fd, " ");
+            put(fd, di.dli_sname);
+        }
+    }
+    put(fd, "\n");
+}
+
+static void crash_handler(int sig, siginfo_t *info, void *uctx) {
+    if (g_path[0] != 0 && g_reports < MAX_REPORTS) {
+        g_reports++;
+        int fd = open(g_path, O_WRONLY | O_CREAT | O_APPEND, 0644);
+        if (fd >= 0) {
+            void *pcs[MAX_FRAMES];
+            bt_state st = { pcs, 0, MAX_FRAMES };
+            put(fd, "[NATIVE] fatal signal ");
+            put_dec(fd, sig);
+            put(fd, " (");
+            put(fd, signal_name(sig));
+            put(fd, ") tid=");
+            put_dec(fd, (long)syscall(SYS_gettid));
+            put(fd, " fault_addr=");
+            put_hex(fd, (uintptr_t)(info ? info->si_addr : NULL));
+            put(fd, "\n");
+            _Unwind_Backtrace(bt_cb, &st);
+            for (int i = 0; i < st.n; i++) print_frame(fd, i, (uintptr_t)st.pcs[i]);
+            put(fd, "[NATIVE] end\n");
+            close(fd);
+        }
+    }
+
+    int idx = index_of(sig);
+    if (idx < 0) {
+        signal(sig, SIG_DFL);
+        return;
+    }
+    struct sigaction *old = &g_old[idx];
+    if (old->sa_flags & SA_SIGINFO) {
+        if (old->sa_sigaction) {
+            old->sa_sigaction(sig, info, uctx);
+            return;
+        }
+    } else if (old->sa_handler != SIG_DFL && old->sa_handler != SIG_IGN && old->sa_handler != NULL) {
+        old->sa_handler(sig);
+        return;
+    }
+    /* No previous handler: returning re-runs the faulting instruction, which then kills the process. */
+    signal(sig, SIG_DFL);
+}
+
+void litejava_crash_set_path(const char *path) {
+    if (path == NULL) {
+        g_path[0] = 0;
+        return;
+    }
+    strncpy(g_path, path, sizeof g_path - 1);
+    g_path[sizeof g_path - 1] = 0;
+}
+
+void litejava_crash_install(void) {
+    for (int i = 0; i < WATCHED; i++) {
+        struct sigaction cur;
+        memset(&cur, 0, sizeof cur);
+        if (sigaction(k_signals[i], NULL, &cur) != 0) continue;
+        if ((cur.sa_flags & SA_SIGINFO) && cur.sa_sigaction == crash_handler) continue;
+
+        struct sigaction sa;
+        memset(&sa, 0, sizeof sa);
+        sa.sa_sigaction = crash_handler;
+        sa.sa_flags = SA_SIGINFO;
+        sigemptyset(&sa.sa_mask);
+        sigaction(k_signals[i], &sa, &g_old[i]);
+    }
+}
+
+#ifndef LITEJAVA_HOST_TEST
+#include <jni.h>
+
+JNIEXPORT void JNICALL
+Java_com_litejava_launcher_jvm_JvmBridge_installCrashLog(JNIEnv *env, jclass cls, jstring path) {
+    (void)cls;
+    if (path == NULL) return;
+    const char *s = (*env)->GetStringUTFChars(env, path, NULL);
+    if (s == NULL) return;
+    litejava_crash_set_path(s);
+    (*env)->ReleaseStringUTFChars(env, path, s);
+    litejava_crash_install();
+}
+#endif

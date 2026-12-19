@@ -1,7 +1,7 @@
 cmake_minimum_required(VERSION 3.18)
 project(litejava C)
 
-add_library(litejava SHARED jvm_bridge.c)
+add_library(litejava SHARED jvm_bridge.c crash_handler.c)
 target_link_libraries(litejava log dl android)
 
 add_library(litejava_egl SHARED litejava_egl_core.c)

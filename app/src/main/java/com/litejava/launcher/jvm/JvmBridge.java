@@ -38,6 +38,8 @@ public final class JvmBridge {
     public static native boolean isGrabbed();
     /** Sends a FocusIn event so the game does not auto-pause at start. */
     public static native void pushFocusIn();
+    /** Native crash reporter: appends a backtrace to this file on SIGSEGV and similar signals. */
+    public static native void installCrashLog(String path);
     static {
         System.loadLibrary("litejava");
         System.loadLibrary("litejava_egl");

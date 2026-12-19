@@ -10,6 +10,7 @@
 #include <time.h>
 #include <unistd.h>
 #include "touch_queue.h"
+#include "crash_handler.h"
 
 
 static int g_xmx_mb = 256;  /* heap size in MB, set from Java before the VM starts */
@@ -162,6 +163,8 @@ static void *jvm_thread(void *unused) {
         sem_post(&g_done);
         return NULL;
     }
+
+    litejava_crash_install();   /* HotSpot has just installed its own handlers; chain on top of them */
 
     jclass sys = (*env)->FindClass(env, "java/lang/System");
     jmethodID get_prop = NULL;
