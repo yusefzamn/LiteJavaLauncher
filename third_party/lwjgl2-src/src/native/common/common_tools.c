@@ -40,7 +40,6 @@
 #include <jni.h>
 #include <stdlib.h>
 #include "common_tools.h"
-#include "org_lwjgl_DefaultSysImplementation.h"
 
 static bool debug = false;
 static JavaVM *jvm;
