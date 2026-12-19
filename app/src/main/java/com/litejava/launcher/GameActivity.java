@@ -339,7 +339,13 @@ public class GameActivity extends Activity implements SurfaceHolder.Callback {
         logGameActivity("onCreate-after-rebuildControls", null);
 
         logGameActivity("onCreate-before-ensureInventoryFrame", null);
-        ensureInventoryFrame();
+        try {
+            ensureInventoryFrame();
+            logGameActivity("onCreate-after-ensureInventoryFrame", null);
+        } catch (Throwable error) {
+            logGameActivity("FAIL-ensureInventoryFrame", error);
+            showGameActivityFailure("ensureInventoryFrame failed: " + error);
+        }
         logGameActivity("onCreate-complete", null);
     }
 
