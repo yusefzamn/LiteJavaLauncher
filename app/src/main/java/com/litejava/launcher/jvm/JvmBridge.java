@@ -62,7 +62,7 @@ public final class JvmBridge {
     }
 
     private static native String startJvm(String javaHome, String libjvmPath, String classpath,
-                                          String mainClass, String args, String logPath, int ramMb, String tempDir, String gameDir);
+                                          String mainClass, String args, String logPath, int ramMb, String tempDir, String gameDir, String nativeLibDir);
 
     /** Runs once per app session and returns a status report for the activity log. */
     public static synchronized String startFromRuntime(Context context, int javaVersion,
@@ -94,7 +94,8 @@ public final class JvmBridge {
             }
             String status = startJvm(javaHome.getAbsolutePath(), libjvm.getAbsolutePath(),
                                      classpath, mainClass, args, log.getAbsolutePath(),
-                                     ramMb, tempDir.getAbsolutePath(), gameDir.getAbsolutePath());
+                                     ramMb, tempDir.getAbsolutePath(), gameDir.getAbsolutePath(),
+                                     context.getApplicationInfo().nativeLibraryDir);
             Thread.sleep(10000);
             return "JVM: " + status + "\n" + lwjglStatus + "\nالإصدار: " + id
                     + "\n--- سجل الجلسة السابقة ---\n" + previous

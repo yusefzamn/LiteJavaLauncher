@@ -22,7 +22,37 @@ public final class LibraryResolver {
         }
     }
 
+    private static Artifact jnaAndroidOverride(JSONObject library) {
+        String name = library.optString("name", "");
+        String prefix = "net.java.dev.jna:jna:";
+        if (!name.startsWith(prefix)) return null;
+
+        String[] parts = name.split(":", -1);
+        if (parts.length != 3) return null;
+
+        String[] version = parts[2].split("\\.");
+        if (version.length < 2) return null;
+
+        try {
+            int major = Integer.parseInt(version[0]);
+            int minor = Integer.parseInt(version[1]);
+
+            // Keep JNA 5.13.0 and newer; replace older Android-incompatible artifacts.
+            if (major > 5 || (major == 5 && minor >= 13)) return null;
+        } catch (NumberFormatException invalidVersion) {
+            return null;
+        }
+
+        String path = "net/java/dev/jna/jna/5.13.0/jna-5.13.0.jar";
+        String url = "https://repo1.maven.org/maven2/" + path;
+        String sha1 = "1200e7ebeedbe0d10062093f32925a912020e747";
+        return new Artifact(path, url, sha1);
+    }
+
     public static Artifact resolve(JSONObject library) throws IOException {
+        Artifact jnaOverride = jnaAndroidOverride(library);
+        if (jnaOverride != null) return jnaOverride;
+
         JSONObject downloads = library.optJSONObject("downloads");
         JSONObject artifact = downloads == null ? null : downloads.optJSONObject("artifact");
 
