@@ -220,31 +220,48 @@ public class GameActivity extends Activity implements SurfaceHolder.Callback {
     // ---------- Early GameActivity diagnostics ----------
 
     private void logGameActivity(String stage, Throwable error) {
-        try {
-            File dir = new File(
-                    new File(getFilesDir(), "LiteJavaLauncherData"), "logs");
-            if (!dir.isDirectory() && !dir.mkdirs()) {
-                throw new IllegalStateException("Cannot create log directory: " + dir);
-            }
+        StringBuilder entry = new StringBuilder();
+        entry.append("[").append(System.currentTimeMillis()).append("] ")
+                .append(stage).append(" thread=")
+                .append(Thread.currentThread().getName()).append("\n");
 
-            File log = new File(dir, "gameactivity.log");
-            try (FileWriter writer = new FileWriter(log, true)) {
-                writer.write("[" + System.currentTimeMillis() + "] "
-                        + stage + " thread=" + Thread.currentThread().getName() + "\n");
-                if (error != null) {
-                    StringWriter trace = new StringWriter();
-                    error.printStackTrace(new PrintWriter(trace));
-                    writer.write(trace.toString());
-                    writer.write("\n");
+        if (error != null) {
+            StringWriter trace = new StringWriter();
+            error.printStackTrace(new PrintWriter(trace));
+            entry.append(trace).append("\n");
+        }
+
+        File[] targets = new File[] {
+                new File(new File(getFilesDir(), "LiteJavaLauncherData/logs"),
+                        "gameactivity.log"),
+                getExternalFilesDir("LiteJavaLauncherData/logs") == null
+                        ? null
+                        : new File(getExternalFilesDir("LiteJavaLauncherData/logs"),
+                                "gameactivity.log")
+        };
+
+        boolean saved = false;
+        for (File log : targets) {
+            if (log == null) continue;
+            try {
+                File dir = log.getParentFile();
+                if (dir != null && !dir.isDirectory() && !dir.mkdirs()) {
+                    throw new IllegalStateException("Cannot create log directory: " + dir);
                 }
-                writer.flush();
+                try (FileWriter writer = new FileWriter(log, true)) {
+                    writer.write(entry.toString());
+                    writer.flush();
+                }
+                saved = true;
+            } catch (Throwable loggingError) {
+                android.util.Log.e("LiteJavaLauncher",
+                        "GameActivity log failed: " + log, loggingError);
             }
-        } catch (Throwable loggingError) {
-            android.util.Log.e("LiteJavaLauncher", "GameActivity log failed: " + stage,
-                    loggingError);
-            if (error != null) {
-                android.util.Log.e("LiteJavaLauncher", "Original failure: " + stage, error);
-            }
+        }
+
+        if (!saved) {
+            android.util.Log.e("LiteJavaLauncher",
+                    "GameActivity diagnostic could not be saved: " + stage, error);
         }
     }
 
