@@ -39,8 +39,6 @@ static void preload_dir(const char *dir) {
     while ((e = readdir(d)) != NULL) {
         /* GL4ES must load only after the EGL context is current. */
         if (strcmp(e->d_name, "libGL.so") == 0) continue;
-        /* dlopen does not call JNI_OnLoad; libpojavexec must be loaded by System.loadLibrary so its caches are built. */
-        if (strcmp(e->d_name, "libpojavexec.so") == 0) continue;
         size_t n = strlen(e->d_name);
         if (n < 4 || strcmp(e->d_name + n - 3, ".so") != 0) continue;
         snprintf(path, sizeof path, "%s/%s", dir, e->d_name);
