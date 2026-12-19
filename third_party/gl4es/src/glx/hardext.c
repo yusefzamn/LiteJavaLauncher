@@ -341,6 +341,8 @@ void GetHardwareExtensions(int notest)
     LOAD_GLES(glGetError);
     // Now get extensions
     const char *Exts = (const char *) gles_glGetString(GL_EXTENSIONS);
+    // No current context yet: glGetString returns NULL, and strstr(NULL) crashed the library constructor.
+    if(!Exts) Exts = "";
     // Parse them!
     #define S(A, B, C) if(strstr(Exts, A)) { hardext.B = 1; SHUT_LOGD("Extension %s detected%s",A, C?" and used\n":"\n"); } 
     if(hardext.esversion>1) hardext.npot = 1;
@@ -508,6 +510,7 @@ void GetHardwareExtensions(int notest)
     SHUT_LOGD("Max Color Attachments: %d / Draw buffers: %d\n", hardext.maxdrawbuffers, hardext.maxcolorattach);
     // get GLES driver signatures...
     const char *vendor = (const char *) gles_glGetString(GL_VENDOR);
+    if(!vendor) vendor = "";
     SHUT_LOGD("Hardware vendor is %s\n", vendor);
     if(!gl4es_original_vendor) {
         gl4es_original_vendor = strdup(vendor);
@@ -539,7 +542,8 @@ void GetHardwareExtensions(int notest)
     }
 
 #ifndef NOEGL
-    if(strstr(egl_eglQueryString(eglDisplay, EGL_EXTENSIONS), "EGL_KHR_gl_colorspace")) {
+    const char *eglExts = egl_eglQueryString(eglDisplay, EGL_EXTENSIONS);
+    if(eglExts && strstr(eglExts, "EGL_KHR_gl_colorspace")) {
         SHUT_LOGD("sRGB surface supported\n");
         hardext.srgb = 1;
     }
