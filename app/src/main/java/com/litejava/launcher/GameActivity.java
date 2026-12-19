@@ -297,15 +297,29 @@ public class GameActivity extends Activity implements SurfaceHolder.Callback {
         SurfaceView surface = new SurfaceView(this);
         surface.getHolder().setFixedSize(GAME_WIDTH, GAME_HEIGHT);
         surface.getHolder().addCallback(this);
+        logGameActivity("onCreate-surface-callback-registered", null);
+        surface.addOnAttachStateChangeListener(new View.OnAttachStateChangeListener() {
+            @Override
+            public void onViewAttachedToWindow(View v) {
+                logGameActivity("SurfaceView-attached", null);
+            }
+
+            @Override
+            public void onViewDetachedFromWindow(View v) {
+                logGameActivity("SurfaceView-detached", null);
+            }
+        });
         // Camera input is handled centrally by Activity.dispatchTouchEvent().
         root.addView(surface, new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+        logGameActivity("onCreate-surface-added-to-root", null);
 
         overlay = new FrameLayout(this);
         overlay.setMotionEventSplittingEnabled(true);
         overlay.addOnLayoutChangeListener((v, l, t, r, b, ol, ot, orr, ob) -> layoutControls());
         root.addView(overlay, new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+        logGameActivity("onCreate-overlay-added", null);
 
         // Use a real bottom-layer child instead of the FrameLayout's own touch listener.
         // The first camera pointer lands here; Android can then route a later pointer to
@@ -314,12 +328,19 @@ public class GameActivity extends Activity implements SurfaceHolder.Callback {
         touchCatcher.setOnTouchListener((v, e) -> true);
         overlay.addView(touchCatcher, new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+        logGameActivity("onCreate-touchCatcher-added", null);
 
         logGameActivity("onCreate-before-setContentView", null);
         setContentView(root);
         logGameActivity("onCreate-setContentView", null);
+
+        logGameActivity("onCreate-before-rebuildControls", null);
         rebuildControls();
+        logGameActivity("onCreate-after-rebuildControls", null);
+
+        logGameActivity("onCreate-before-ensureInventoryFrame", null);
         ensureInventoryFrame();
+        logGameActivity("onCreate-complete", null);
     }
 
     @Override
@@ -360,11 +381,58 @@ public class GameActivity extends Activity implements SurfaceHolder.Callback {
 
     @Override
     public void surfaceChanged(SurfaceHolder holder, int format, int width, int height) {
+        logGameActivity("surfaceChanged format=" + format
+                + " size=" + width + "x" + height, null);
     }
 
     @Override
     public void surfaceDestroyed(SurfaceHolder holder) {
-        JvmBridge.clearSurface();
+        logGameActivity("surfaceDestroyed-enter", null);
+        try {
+            JvmBridge.clearSurface();
+            logGameActivity("surfaceDestroyed-clearSurface-complete", null);
+        } catch (Throwable error) {
+            logGameActivity("FAIL-surfaceDestroyed-clearSurface", error);
+        }
+    }
+
+    @Override
+    protected void onResume() {
+        super.onResume();
+        logGameActivity("onResume", null);
+    }
+
+    @Override
+    protected void onPause() {
+        logGameActivity("onPause-enter", null);
+        try {
+            releaseAll();
+            logGameActivity("onPause-releaseAll-complete", null);
+        } catch (Throwable error) {
+            logGameActivity("FAIL-onPause-releaseAll", error);
+        }
+        super.onPause();
+        logGameActivity("onPause-exit", null);
+    }
+
+    @Override
+    protected void onStop() {
+        logGameActivity("onStop-enter", null);
+        super.onStop();
+        logGameActivity("onStop-exit", null);
+    }
+
+    @Override
+    protected void onDestroy() {
+        logGameActivity("onDestroy-enter", null);
+        super.onDestroy();
+        logGameActivity("onDestroy-exit", null);
+    }
+
+    @Override
+    public void onWindowFocusChanged(boolean hasFocus) {
+        super.onWindowFocusChanged(hasFocus);
+        logGameActivity("onWindowFocusChanged hasFocus=" + hasFocus, null);
     }
 
     @Override
