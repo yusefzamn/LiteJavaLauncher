@@ -226,6 +226,7 @@ public class GameActivity extends Activity implements SurfaceHolder.Callback {
                 .append(stage).append(" thread=")
                 .append(Thread.currentThread().getName()).append("\n");
 
+        GameLog.log("ACTIVITY", stage + (error == null ? "" : " error=" + error));
         if (error != null) {
             StringWriter trace = new StringWriter();
             error.printStackTrace(new PrintWriter(trace));
@@ -289,6 +290,7 @@ public class GameActivity extends Activity implements SurfaceHolder.Callback {
         versionId = getIntent().getStringExtra("version_id");
         javaVersion = getIntent().getIntExtra("java_version", 17);
         ramMb = getIntent().getIntExtra("ram_mb", 256);
+        GameLog.start(versionId);
         prefs = getSharedPreferences(PREFS, MODE_PRIVATE);
         loadLayout();
         logGameActivity("onCreate-layout-ready", null);
@@ -436,6 +438,9 @@ public class GameActivity extends Activity implements SurfaceHolder.Callback {
     @Override
     protected void onDestroy() {
         logGameActivity("onDestroy-enter", null);
+        GameLog.appendFile("Minecraft latest.log",
+                new File("/storage/emulated/0/LiteJavaLauncher/game/logs/latest.log"));
+        GameLog.close();
         super.onDestroy();
         logGameActivity("onDestroy-exit", null);
     }
