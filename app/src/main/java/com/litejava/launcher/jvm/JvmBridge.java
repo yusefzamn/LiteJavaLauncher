@@ -10,6 +10,7 @@ import java.io.FileOutputStream;
 import java.io.InputStream;
 import java.io.InputStreamReader;
 import java.io.OutputStream;
+import java.io.OutputStreamWriter;
 import java.net.HttpURLConnection;
 import java.net.URL;
 import java.util.ArrayList;
@@ -137,55 +138,167 @@ public final class JvmBridge {
     private static native String startJvm(String javaHome, String libjvmPath, String classpath,
                                           String mainClass, String args, String logPath, int ramMb, String tempDir, String gameDir, String nativeLibDir);
 
-    /** Runs once per app session and returns a status report for the activity log. */
+    private static void appendLaunchLog(File log, String message) throws Exception {
+        File parent = log.getParentFile();
+        if (parent != null && !parent.isDirectory() && !parent.mkdirs()) {
+            throw new IllegalStateException("تعذر إنشاء مجلد السجل: " + parent);
+        }
+        try (OutputStreamWriter w =
+                     new OutputStreamWriter(new FileOutputStream(log, true), "UTF-8")) {
+            w.write("[" + System.currentTimeMillis() + "] " + message + "\n");
+            w.flush();
+        }
+    }
+
+    private static String launchFailure(File log, String message) {
+        try {
+            appendLaunchLog(log, "FAIL: " + message);
+        } catch (Throwable e) {
+            android.util.Log.e("LiteJavaLauncher", message, e);
+        }
+        return "JVM: " + message;
+    }
+
+    private static void appendLaunchThrowable(File log, String stage, Throwable error) {
+        java.io.StringWriter buffer = new java.io.StringWriter();
+        error.printStackTrace(new java.io.PrintWriter(buffer));
+        try {
+            appendLaunchLog(log, "EXCEPTION at " + stage + ": " + error);
+            appendLaunchLog(log, buffer.toString());
+        } catch (Throwable e) {
+            android.util.Log.e("LiteJavaLauncher", "Log write failed", e);
+            android.util.Log.e("LiteJavaLauncher", "Launch failed at " + stage, error);
+        }
+    }
+
+    /** Runs once per app session and records failures before and after JVM startup. */
     public static synchronized String startFromRuntime(Context context, int javaVersion,
                                                              String versionId, int ramMb) {
         if (attempted) return "JVM: سبق تشغيله في هذه الجلسة.";
-        pushFocusIn();
         attempted = true;
-        File data = new File(context.getFilesDir(), "LiteJavaLauncherData");
-        File root = new File(data, "runtimes/java" + javaVersion + "-arm64");
-        File libjvm = findFile(root, "libjvm.so", 0);
-        if (libjvm == null) return "JVM: لم يُعثر على libjvm.so داخل " + root.getName();
-        File javaHome = libjvm.getParentFile().getParentFile().getParentFile();
-        File gameDir = new File(android.os.Environment.getExternalStorageDirectory(), "LiteJavaLauncher/game");
-        File versionDir = new File(new File(gameDir, "versions"), versionId);
-        if (!new File(versionDir, versionId + ".json").isFile()) return "JVM: الإصدار " + versionId + " غير منزّل.";
-        File log = new File(android.os.Environment.getExternalStorageDirectory(), "LiteJavaLauncher/jvm.log"); log.getParentFile().mkdirs();
+
+        File log = new File(android.os.Environment.getExternalStorageDirectory(),
+                "LiteJavaLauncher/jvm.log");
         String previous = tail(log, 8);
+        String stage = "initialize-log";
+
         try {
-            String id = versionDir.getName();
-            JSONObject meta = new JSONObject(readAll(new File(versionDir, id + ".json")));
-            String lwjglStatus = installLwjgl(context, new File(javaHome, "lib"), meta);
-            installLibGl(context, new File(javaHome, "lib"));
-            String jnaStatus = ensureJnaAndroid(gameDir);
-            String mainClass = meta.getString("mainClass");
-            String classpath = buildClasspath(gameDir, versionDir, meta);
-            File expectedJnaGlobal = new File(
-                    new File(gameDir, "libraries"), JNA_ANDROID_PATH);
-            File expectedJnaVersion = new File(
-                    versionDir, "libs/" + JNA_ANDROID_PATH);
-            if (!classpath.contains(expectedJnaGlobal.getAbsolutePath())
-                    && !classpath.contains(expectedJnaVersion.getAbsolutePath())) {
-                throw new IllegalStateException(
-                        "JNA 5.13.0 was installed but is missing from the game classpath.");
+            File parent = log.getParentFile();
+            if (parent != null && !parent.isDirectory() && !parent.mkdirs()) {
+                return "JVM: تعذر إنشاء مجلد السجل: " + parent;
             }
+            try (OutputStreamWriter w =
+                         new OutputStreamWriter(new FileOutputStream(log, false), "UTF-8")) {
+                w.write("=== LiteJava launch attempt ===\n");
+                w.write("timestamp_ms=" + System.currentTimeMillis() + "\n");
+                w.write("version_id=" + versionId + "\n");
+                w.write("java_version=" + javaVersion + "\n");
+                w.write("ram_mb=" + ramMb + "\n");
+                w.write("stage=initialize-log\n");
+                w.flush();
+            }
+
+            appendLaunchLog(log, "START: launch request");
+            stage = "push-focus";
+            appendLaunchLog(log, "BEGIN: " + stage);
+            pushFocusIn();
+            appendLaunchLog(log, "END: " + stage);
+
+            File data = new File(context.getFilesDir(), "LiteJavaLauncherData");
+            File root = new File(data, "runtimes/java" + javaVersion + "-arm64");
+
+            stage = "find-libjvm";
+            appendLaunchLog(log, "BEGIN: " + stage + " root=" + root.getAbsolutePath());
+            File libjvm = root.isDirectory() ? findFile(root, "libjvm.so", 0) : null;
+            if (libjvm == null) {
+                return launchFailure(log, "لم يُعثر على libjvm.so داخل " + root);
+            }
+            File javaHome = libjvm.getParentFile().getParentFile().getParentFile();
+            appendLaunchLog(log, "END: " + stage + " libjvm=" + libjvm);
+            appendLaunchLog(log, "java_home=" + javaHome);
+
+            File gameDir = new File(android.os.Environment.getExternalStorageDirectory(),
+                    "LiteJavaLauncher/game");
+            File versionDir = new File(new File(gameDir, "versions"), versionId);
+
+            stage = "check-version-metadata";
+            appendLaunchLog(log, "BEGIN: " + stage);
+            File metadataFile = new File(versionDir, versionId + ".json");
+            if (!metadataFile.isFile()) {
+                return launchFailure(log, "الإصدار " + versionId
+                        + " غير منزّل: " + metadataFile);
+            }
+            appendLaunchLog(log, "END: " + stage);
+
+            stage = "read-metadata";
+            appendLaunchLog(log, "BEGIN: " + stage);
+            String id = versionDir.getName();
+            JSONObject meta = new JSONObject(readAll(metadataFile));
+            String mainClass = meta.getString("mainClass");
+            appendLaunchLog(log, "END: " + stage + " mainClass=" + mainClass);
+
+            stage = "install-lwjgl";
+            appendLaunchLog(log, "BEGIN: " + stage);
+            String lwjglStatus = installLwjgl(context, new File(javaHome, "lib"), meta);
+            appendLaunchLog(log, "END: " + stage + " " + lwjglStatus);
+
+            stage = "install-libgl";
+            appendLaunchLog(log, "BEGIN: " + stage);
+            installLibGl(context, new File(javaHome, "lib"));
+            appendLaunchLog(log, "END: " + stage);
+
+            stage = "ensure-jna-android";
+            appendLaunchLog(log, "BEGIN: " + stage);
+            String jnaStatus = ensureJnaAndroid(gameDir);
+            File jnaFile = new File(new File(gameDir, "libraries"), JNA_ANDROID_PATH);
+            appendLaunchLog(log, "END: " + stage + " " + jnaStatus
+                    + " path=" + jnaFile.getAbsolutePath()
+                    + " sha1=" + (jnaFile.isFile() ? sha1File(jnaFile) : "MISSING"));
+
+            stage = "build-classpath";
+            appendLaunchLog(log, "BEGIN: " + stage);
+            String classpath = buildClasspath(gameDir, versionDir, meta);
+            File jnaGlobal = new File(new File(gameDir, "libraries"), JNA_ANDROID_PATH);
+            File jnaVersion = new File(versionDir, "libs/" + JNA_ANDROID_PATH);
+            if (!classpath.contains(jnaGlobal.getAbsolutePath())
+                    && !classpath.contains(jnaVersion.getAbsolutePath())) {
+                throw new IllegalStateException("JNA 5.13.0 missing from game classpath");
+            }
+            appendLaunchLog(log, "END: " + stage + " length=" + classpath.length());
+
+            stage = "build-game-arguments";
+            appendLaunchLog(log, "BEGIN: " + stage);
             String args = buildArgs(gameDir, id, meta);
+            appendLaunchLog(log, "END: " + stage + " chars=" + args.length());
+
+            stage = "prepare-temp-directory";
+            appendLaunchLog(log, "BEGIN: " + stage);
             File tempDir = new File(context.getCacheDir(), "jvm-tmp");
             if (!tempDir.isDirectory() && !tempDir.mkdirs()) {
                 throw new IllegalStateException("تعذر إنشاء مجلد Java المؤقت: " + tempDir);
             }
+            appendLaunchLog(log, "END: " + stage);
+
+            stage = "start-jvm";
+            appendLaunchLog(log, "BEGIN: " + stage + " nativeLibDir="
+                    + context.getApplicationInfo().nativeLibraryDir);
             String status = startJvm(javaHome.getAbsolutePath(), libjvm.getAbsolutePath(),
-                                     classpath, mainClass, args, log.getAbsolutePath(),
-                                     ramMb, tempDir.getAbsolutePath(), gameDir.getAbsolutePath(),
-                                     context.getApplicationInfo().nativeLibraryDir);
+                    classpath, mainClass, args, log.getAbsolutePath(), ramMb,
+                    tempDir.getAbsolutePath(), gameDir.getAbsolutePath(),
+                    context.getApplicationInfo().nativeLibraryDir);
+            appendLaunchLog(log, "END: " + stage + " status=" + status);
             Thread.sleep(10000);
+            appendLaunchLog(log, "INFO: returning launch status");
+
             return "JVM: " + status + "\n" + lwjglStatus + "\n" + jnaStatus
                     + "\nالإصدار: " + id
                     + "\n--- سجل الجلسة السابقة ---\n" + previous
-                    + "\n--- سجل هذه الجلسة ---\n" + tail(log, 20);
+                    + "\n--- سجل هذه الجلسة ---\n" + tail(log, 30);
         } catch (Throwable t) {
-            return "JVM: فشل: " + t + "\n--- سجل الجلسة السابقة ---\n" + previous;
+            appendLaunchThrowable(log, stage, t);
+            return "JVM: فشل في المرحلة " + stage + ": " + t
+                    + "\n--- سجل الجلسة السابقة ---\n" + previous
+                    + "\n--- سجل هذه الجلسة ---\n" + tail(log, 40);
         }
     }
 

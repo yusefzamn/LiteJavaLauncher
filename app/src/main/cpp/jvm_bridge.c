@@ -210,7 +210,7 @@ static const char *start_once(const char *home, const char *libjvm, const char *
         snprintf(g_result, sizeof g_result, "تعذر تغيير مجلد التشغيل إلى: %s", g_game_dir);
         return g_result;
     }
-    int fd = open(g_log, O_WRONLY | O_CREAT | O_TRUNC, 0644);
+    int fd = open(g_log, O_WRONLY | O_CREAT | O_APPEND, 0644);
     if (fd >= 0) {
         dup2(fd, 1);
         dup2(fd, 2);
