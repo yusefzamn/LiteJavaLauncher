@@ -20,6 +20,7 @@
 #include <sys/syscall.h>
 #include <unistd.h>
 #include <unwind.h>
+#include <ucontext.h>
 #include "crash_handler.h"
 
 #define MAX_FRAMES 48
@@ -85,11 +86,42 @@ typedef struct {
     int max;
 } bt_state;
 
+#if !defined(__aarch64__)
 static _Unwind_Reason_Code bt_cb(struct _Unwind_Context *ctx, void *arg) {
     bt_state *st = (bt_state *)arg;
     uintptr_t ip = (uintptr_t)_Unwind_GetIP(ctx);
     if (ip != 0 && st->n < st->max) st->pcs[st->n++] = (void *)ip;
     return st->n >= st->max ? _URC_END_OF_STACK : _URC_NO_REASON;
+}
+#endif
+
+/* Collects frames without the unwinder when possible: _Unwind_Backtrace faults inside a signal frame. */
+static int collect_frames(void *uctx, void **pcs, int max) {
+#if defined(__aarch64__)
+    ucontext_t *uc = (ucontext_t *)uctx;
+    int n = 0;
+    if (uc == NULL) return 0;
+    uintptr_t pc = (uintptr_t)uc->uc_mcontext.pc;
+    uintptr_t lr = (uintptr_t)uc->uc_mcontext.regs[30];
+    uintptr_t fp = (uintptr_t)uc->uc_mcontext.regs[29];
+    if (pc && n < max) pcs[n++] = (void *)pc;
+    if (lr && n < max) pcs[n++] = (void *)lr;
+    while (n < max && fp != 0 && (fp & 15) == 0) {
+        uintptr_t *frame = (uintptr_t *)fp;
+        uintptr_t next = frame[0];
+        uintptr_t ret = frame[1];
+        if (ret == 0) break;
+        pcs[n++] = (void *)ret;
+        if (next <= fp || next - fp > (1u << 20)) break;
+        fp = next;
+    }
+    return n;
+#else
+    (void)uctx;
+    bt_state st = { pcs, 0, max };
+    _Unwind_Backtrace(bt_cb, &st);
+    return st.n;
+#endif
 }
 
 static void print_frame(int fd, int n, uintptr_t pc) {
@@ -128,7 +160,6 @@ static void crash_handler(int sig, siginfo_t *info, void *uctx) {
         int fd = open(g_path, O_WRONLY | O_CREAT | O_APPEND, 0644);
         if (fd >= 0) {
             void *pcs[MAX_FRAMES];
-            bt_state st = { pcs, 0, MAX_FRAMES };
             put(fd, "[NATIVE] fatal signal ");
             put_dec(fd, sig);
             put(fd, " (");
@@ -138,8 +169,8 @@ static void crash_handler(int sig, siginfo_t *info, void *uctx) {
             put(fd, " fault_addr=");
             put_hex(fd, (uintptr_t)(info ? info->si_addr : NULL));
             put(fd, "\n");
-            _Unwind_Backtrace(bt_cb, &st);
-            for (int i = 0; i < st.n; i++) print_frame(fd, i, (uintptr_t)st.pcs[i]);
+            int nframes = collect_frames(uctx, pcs, MAX_FRAMES);
+            for (int i = 0; i < nframes; i++) print_frame(fd, i, (uintptr_t)pcs[i]);
             put(fd, "[NATIVE] end\n");
             close(fd);
         }
