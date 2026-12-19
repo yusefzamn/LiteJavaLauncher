@@ -31,6 +31,7 @@ static const int k_signals[] = { SIGSEGV, SIGBUS, SIGABRT, SIGFPE, SIGILL };
 static char g_path[512];
 static struct sigaction g_old[WATCHED];
 static volatile int g_reports = 0;
+static volatile sig_atomic_t g_in_handler = 0;
 
 static int index_of(int sig) {
     for (int i = 0; i < WATCHED; i++)
@@ -115,6 +116,13 @@ static void print_frame(int fd, int n, uintptr_t pc) {
 }
 
 static void crash_handler(int sig, siginfo_t *info, void *uctx) {
+    /* Re-entered through the chained handler (libsigchain can call us back): stop here.
+     * Restoring the default action makes the faulting instruction kill the process. */
+    if (g_in_handler) {
+        signal(sig, SIG_DFL);
+        return;
+    }
+    g_in_handler = 1;
     if (g_path[0] != 0 && g_reports < MAX_REPORTS) {
         g_reports++;
         int fd = open(g_path, O_WRONLY | O_CREAT | O_APPEND, 0644);
@@ -138,21 +146,20 @@ static void crash_handler(int sig, siginfo_t *info, void *uctx) {
     }
 
     int idx = index_of(sig);
-    if (idx < 0) {
-        signal(sig, SIG_DFL);
+    struct sigaction *old = idx >= 0 ? &g_old[idx] : NULL;
+    if (old != NULL && (old->sa_flags & SA_SIGINFO) && old->sa_sigaction) {
+        old->sa_sigaction(sig, info, uctx);
+        g_in_handler = 0;
         return;
     }
-    struct sigaction *old = &g_old[idx];
-    if (old->sa_flags & SA_SIGINFO) {
-        if (old->sa_sigaction) {
-            old->sa_sigaction(sig, info, uctx);
-            return;
-        }
-    } else if (old->sa_handler != SIG_DFL && old->sa_handler != SIG_IGN && old->sa_handler != NULL) {
+    if (old != NULL && !(old->sa_flags & SA_SIGINFO) && old->sa_handler != SIG_DFL
+        && old->sa_handler != SIG_IGN && old->sa_handler != NULL) {
         old->sa_handler(sig);
+        g_in_handler = 0;
         return;
     }
     /* No previous handler: returning re-runs the faulting instruction, which then kills the process. */
+    g_in_handler = 0;
     signal(sig, SIG_DFL);
 }
 
