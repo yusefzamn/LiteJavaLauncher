@@ -441,12 +441,6 @@ public class GameActivity extends Activity implements SurfaceHolder.Callback {
         JvmBridge.pushKey(false);
     }
 
-    @Override
-    protected void onPause() {
-        super.onPause();
-        releaseAll();
-    }
-
     // ---------- Surface touch: tap = place, long press = break, drag = camera ----------
 
     private int gameX(View v, float x) {
