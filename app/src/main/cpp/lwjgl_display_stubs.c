@@ -306,72 +306,6 @@ static touch_queue_t *touch_queue(void) {
     return s ? (touch_queue_t *)(uintptr_t)strtoull(s, NULL, 16) : NULL;
 }
 
-static void queue_warp_event(touch_queue_t *q, long long atom, int x, int y) {
-    if (q == NULL) return;
-    pthread_mutex_lock(&q->lock);
-    if (q->count < TOUCH_QUEUE_CAP) {
-        unsigned idx = (q->head + q->count) % TOUCH_QUEUE_CAP;
-        touch_xevent_t *event = &q->ev[idx];
-        event->type = 33;
-        event->x = x;
-        event->y = y;
-        event->button = 0;
-        event->state = 0;
-        event->atom = atom;
-        q->count++;
-    }
-    pthread_mutex_unlock(&q->lock);
-}
-
-JNIEXPORT jint JNICALL
-Java_org_lwjgl_opengl_LinuxDisplay_nGrabPointer(
-        JNIEnv *env, jclass cls, jlong display, jlong window, jlong cursor) {
-    (void)env; (void)cls; (void)display; (void)window; (void)cursor;
-    touch_queue_t *q = touch_queue();
-    if (q != NULL) {
-        pthread_mutex_lock(&q->lock);
-        q->grabbed = 1;
-        q->vx = 427;
-        q->vy = 240;
-        pthread_mutex_unlock(&q->lock);
-    }
-    return 0;
-}
-
-JNIEXPORT jint JNICALL
-Java_org_lwjgl_opengl_LinuxDisplay_nUngrabPointer(
-        JNIEnv *env, jclass cls, jlong display) {
-    (void)env; (void)cls; (void)display;
-    touch_queue_t *q = touch_queue();
-    if (q != NULL) {
-        pthread_mutex_lock(&q->lock);
-        q->grabbed = 0;
-        pthread_mutex_unlock(&q->lock);
-    }
-    return 0;
-}
-
-JNIEXPORT void JNICALL
-Java_org_lwjgl_opengl_LinuxMouse_nSendWarpEvent(
-        JNIEnv *env, jclass cls, jlong display, jlong window,
-        jlong warpAtom, jint centerX, jint centerY) {
-    (void)env; (void)cls; (void)display; (void)window;
-    queue_warp_event(touch_queue(), (long long)warpAtom, centerX, centerY);
-}
-
-JNIEXPORT void JNICALL
-Java_org_lwjgl_opengl_LinuxMouse_nWarpCursor(
-        JNIEnv *env, jclass cls, jlong display, jlong window, jint x, jint y) {
-    (void)env; (void)cls; (void)display; (void)window;
-    touch_queue_t *q = touch_queue();
-    if (q != NULL) {
-        pthread_mutex_lock(&q->lock);
-        q->vx = x;
-        q->vy = 479 - y;
-        pthread_mutex_unlock(&q->lock);
-    }
-}
-
 
 static unsigned char *event_ptr(JNIEnv *env, jobject buf) {
     if (buf == NULL) return NULL;
@@ -746,20 +680,24 @@ Java_org_lwjgl_opengl_LinuxEvent_nGetClientData(JNIEnv *env, jclass cls, jobject
 
 /* LWJGL grabs the pointer when the game takes the mouse and releases it in menus. */
 JNIEXPORT jint JNICALL
-Java_org_lwjgl_opengl_LinuxDisplay_nGrabPointer(JNIEnv *env, jclass cls) {
-    (void)env; (void)cls;
+Java_org_lwjgl_opengl_LinuxDisplay_nGrabPointer(
+        JNIEnv *env, jclass cls, jlong display, jlong window, jlong cursor) {
+    (void)env; (void)cls; (void)display; (void)window; (void)cursor;
     touch_queue_t *q = touch_queue();
     if (q) {
         pthread_mutex_lock(&q->lock);
         q->grabbed = 1;
+        q->vx = 427;
+        q->vy = 240;
         pthread_mutex_unlock(&q->lock);
     }
     return 0; /* GrabSuccess */
 }
 
 JNIEXPORT jint JNICALL
-Java_org_lwjgl_opengl_LinuxDisplay_nUngrabPointer(JNIEnv *env, jclass cls) {
-    (void)env; (void)cls;
+Java_org_lwjgl_opengl_LinuxDisplay_nUngrabPointer(
+        JNIEnv *env, jclass cls, jlong display) {
+    (void)env; (void)cls; (void)display;
     touch_queue_t *q = touch_queue();
     if (q) {
         pthread_mutex_lock(&q->lock);
