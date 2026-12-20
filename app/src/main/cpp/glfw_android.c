@@ -109,7 +109,13 @@ GLFW_EXPORT GLFWwindow *glfwCreateWindow(int width, int height, const char *titl
         return NULL;
     }
     GLFWwindow *w = calloc(1, sizeof(GLFWwindow));
-    if (!w) return NULL;
+    if (!w) {
+        eglDestroyContext(g_dpy, ctx);
+        eglDestroySurface(g_dpy, surf);
+        litejava_release_window(win);
+        log_info("glfwCreateWindow: out of memory; EGL resources released");
+        return NULL;
+    }
     w->win = win;
     w->surf = surf;
     w->ctx = ctx;
