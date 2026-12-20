@@ -121,7 +121,18 @@ public final class JvmBridge {
     private JvmBridge() {}
 
     /** Copies libGL.so out of the APK and exposes its path to the native bridge through LITEJAVA_LIBGL. */
-    private static void installLibGl(Context context, File destDir) throws Exception {
+    
+    /** Sets GL4ES environment variables. LIBGL_ES=3 + LIBGL_GL=21 for Minecraft 1.17+. */
+    private static void setGl4esEnv() {
+        try {
+            android.system.Os.setenv("LIBGL_ES", "3", true);
+            android.system.Os.setenv("LIBGL_GL", "21", true);
+            android.system.Os.setenv("LIBGL_NOINTOVLHACK", "1", true);
+        } catch (Exception e) {
+            android.util.Log.w("LiteJavaLauncher", "GL4ES env failed: " + e);
+        }
+    }
+private static void installLibGl(Context context, File destDir) throws Exception {
         String apk = context.getApplicationInfo().sourceDir;
         try (ZipFile zip = new ZipFile(apk)) {
             ZipEntry entry = zip.getEntry("lib/arm64-v8a/libGL.so");
@@ -295,6 +306,7 @@ public final class JvmBridge {
             stage = "start-jvm";
             appendLaunchLog(log, "BEGIN: " + stage + " nativeLibDir="
                     + context.getApplicationInfo().nativeLibraryDir);
+            setGl4esEnv();
             String status = startJvm(javaHome.getAbsolutePath(), libjvm.getAbsolutePath(),
                     classpath, mainClass, args, log.getAbsolutePath(), ramMb,
                     tempDir.getAbsolutePath(), gameDir.getAbsolutePath(),
