@@ -225,11 +225,82 @@ static int load_pojavexec_for_game_vm(JNIEnv *env) {
     return 0;
 }
 
+/*
+ * Java's UnixNativeDispatcher initializes the default filesystem by loading
+ * libnio.so. On Android, libnio.so has a DT_NEEDED dependency on libnet.so.
+ * Load libnet through the same bootstrap class loader before filesystem
+ * initialization, so both libraries use the same Android linker namespace.
+ */
+static int load_jdk_net_for_boot_loader(JNIEnv *env) {
+    jclass owner_class = (*env)->FindClass(
+            env, "sun/nio/fs/UnixNativeDispatcher");
+    if (owner_class == NULL || (*env)->ExceptionCheck(env)) {
+        report("JDK native preload: UnixNativeDispatcher class is unavailable; skipping");
+        clear_exception(env);
+        return 1;
+    }
+
+    jclass runtime_class = (*env)->FindClass(env, "java/lang/Runtime");
+    if (runtime_class == NULL || (*env)->ExceptionCheck(env)) {
+        report("JDK native preload: cannot resolve java.lang.Runtime");
+        clear_exception(env);
+        (*env)->DeleteLocalRef(env, owner_class);
+        return -1;
+    }
+
+    jmethodID get_runtime = (*env)->GetStaticMethodID(
+            env, runtime_class, "getRuntime", "()Ljava/lang/Runtime;");
+    jmethodID load_library = (*env)->GetMethodID(
+            env, runtime_class, "loadLibrary0",
+            "(Ljava/lang/Class;Ljava/lang/String;)V");
+    if (get_runtime == NULL || load_library == NULL || (*env)->ExceptionCheck(env)) {
+        report("JDK native preload: cannot resolve Runtime.loadLibrary0");
+        clear_exception(env);
+        (*env)->DeleteLocalRef(env, runtime_class);
+        (*env)->DeleteLocalRef(env, owner_class);
+        return -1;
+    }
+
+    jobject runtime = (*env)->CallStaticObjectMethod(env, runtime_class, get_runtime);
+    jstring library_name = (*env)->NewStringUTF(env, "net");
+    if (runtime == NULL || library_name == NULL || (*env)->ExceptionCheck(env)) {
+        report("JDK native preload: cannot prepare libnet.so load");
+        clear_exception(env);
+        if (library_name != NULL) (*env)->DeleteLocalRef(env, library_name);
+        if (runtime != NULL) (*env)->DeleteLocalRef(env, runtime);
+        (*env)->DeleteLocalRef(env, runtime_class);
+        (*env)->DeleteLocalRef(env, owner_class);
+        return -1;
+    }
+
+    (*env)->CallVoidMethod(env, runtime, load_library, owner_class, library_name);
+    if ((*env)->ExceptionCheck(env)) {
+        report("JDK native preload: loading libnet.so through bootstrap class loader failed");
+        (*env)->ExceptionDescribe(env);
+        clear_exception(env);
+        (*env)->DeleteLocalRef(env, library_name);
+        (*env)->DeleteLocalRef(env, runtime);
+        (*env)->DeleteLocalRef(env, runtime_class);
+        (*env)->DeleteLocalRef(env, owner_class);
+        return -1;
+    }
+
+    report("JDK native preload: libnet.so loaded by UnixNativeDispatcher class loader");
+    (*env)->DeleteLocalRef(env, library_name);
+    (*env)->DeleteLocalRef(env, runtime);
+    (*env)->DeleteLocalRef(env, runtime_class);
+    (*env)->DeleteLocalRef(env, owner_class);
+    return 0;
+}
+
 static void *jvm_thread(void *unused) {
     (void)unused;
-    char dir_server[1100], dir_lib[1100], home_opt[1100], cp_opt[16500], lib_opt[1200], tmp_opt[1100], user_opt[1100], jna_opt[1200];
-    snprintf(dir_server, sizeof dir_server, "%s/lib/server", g_home);
+    char dir_server[1100], dir_lib[1100], dir_arch[1100];
+    char home_opt[1100], cp_opt[16500], lib_opt[3200];
+    char tmp_opt[1100], user_opt[1100], jna_opt[1200];
+    snprintf(dir_server, sizeof dir_server, "%s/lib/aarch64/server", g_home);
     snprintf(dir_lib, sizeof dir_lib, "%s/lib", g_home);
+    snprintf(dir_arch, sizeof dir_arch, "%s/lib/aarch64", g_home);
     for (int pass = 0; pass < 3; pass++) {
         preload_dir(dir_lib);
         preload_dir(dir_server);
@@ -263,8 +334,9 @@ static void *jvm_thread(void *unused) {
     opts[2].extraInfo = NULL;
     /* LWJGL modules from the Android AAR live in nativeLibraryDir. Keep the
      * runtime's private lib directory first, then expose the packaged modules. */
-    snprintf(lib_opt, sizeof lib_opt, "-Djava.library.path=%s/lib:%s",
-             g_home, g_native_lib_dir);
+    /* The ARM64 JDK stores its JNI libraries under lib/aarch64. */
+    snprintf(lib_opt, sizeof lib_opt, "-Djava.library.path=%s:%s/lib:%s",
+             dir_arch, g_home, g_native_lib_dir);
     opts[3].optionString = lib_opt;
     opts[3].extraInfo = NULL;
     snprintf(tmp_opt, sizeof tmp_opt, "-Djava.io.tmpdir=%s", g_tmp);
@@ -311,6 +383,13 @@ static void *jvm_thread(void *unused) {
         sem_post(&g_done);
         (*g_vm)->DetachCurrentThread(g_vm);
         return NULL;
+    }
+
+    /* Resolve libnet in the bootstrap class loader before URLClassLoader and
+     * FilePermission initialize UnixNativeDispatcher/libnio. */
+    int jdk_net_status = load_jdk_net_for_boot_loader(env);
+    if (jdk_net_status < 0) {
+        report("JDK native preload warning: Minecraft startup may still fail while loading libnio.so");
     }
 
     /* LWJGL2 has no GLFW and continues through the legacy GL4ES path.
