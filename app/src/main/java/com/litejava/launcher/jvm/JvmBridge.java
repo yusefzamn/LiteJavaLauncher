@@ -359,13 +359,16 @@ private static void installLibGl(Context context, File destDir) throws Exception
                     while ((n = in.read(buf)) != -1) out.write(buf, 0, n);
                 }
             }
-            // Native libraries packaged in the APK's jniLibs. LWJGL 3 loads "pojavexec" and "glfw" from java.library.path,
-            // and libpojavexec dlopens "libgl4es_114.so", so all of them must be next to the JVM libraries.
-            String[] packaged = {"libglfw.so", "libpojavexec.so", "libgl4es_114.so"};
+            // LWJGL 3 uses the Android GLFW bridge, PojavExec, and NG-GL4ES.
+            // PojavRendererInit in the bundled LWJGL 3.3.3 jar recognizes libng_gl4es.so.
+            // Keep these libraries beside the JVM so java.library.path resolves them consistently.
+            String[] packaged = {"libglfw.so", "libpojavexec.so", "libng_gl4es.so"};
             StringBuilder copied = new StringBuilder();
             for (String lib : packaged) {
                 File src = new File(context.getApplicationInfo().nativeLibraryDir, lib);
-                if (!src.isFile()) continue;
+                if (!src.isFile()) {
+                    throw new IllegalStateException("مكتبة LWJGL 3 المطلوبة غير موجودة داخل APK: " + lib);
+                }
                 try (InputStream in = new FileInputStream(src);
                      OutputStream out = new FileOutputStream(new File(destDir, lib))) {
                     byte[] buf = new byte[32768];
@@ -375,7 +378,7 @@ private static void installLibGl(Context context, File destDir) throws Exception
                 copied.append(' ').append(lib);
             }
             return "LWJGL 3: تم تثبيت " + natives.length + " مكتبة أصلية (arm64)"
-                    + (copied.length() == 0 ? "، ولا توجد مكتبات GLFW/pojavexec مضمّنة." : " ومكتبات:" + copied + ".");
+                    + " ومكتبات:" + copied + ".";
         }
 
         String apk = context.getApplicationInfo().sourceDir;
