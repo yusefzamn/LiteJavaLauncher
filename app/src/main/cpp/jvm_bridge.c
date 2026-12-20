@@ -107,15 +107,28 @@ static void launch_main(JNIEnv *env) {
     report("انتهى main");
 }
 
-/* Load PojavExec through the HotSpot class loader that owns the game's
- * org.lwjgl.glfw.CallbackBridge class. Loading it only from Android ART is
- * insufficient: PojavExec must receive JNI_OnLoad from both JavaVM instances.
+/* Load PojavExec through the HotSpot class loader that owns GLFW itself.
+ * The first unresolved JNI entry during Minecraft startup is
+ * GLFW.nativeInitializeGLFWNativeBridge(). Loading the library with
+ * CallbackBridge as the Runtime.loadLibrary0 caller can associate the native
+ * library with a different class loader, leaving GLFW unable to resolve its
+ * exported JNI symbol even though the .so was loaded successfully.
  *
- * Runtime.loadLibrary0(Class, String) associates the native library with the
- * supplied game's class loader, so GLFW's later System.loadLibrary call sees
- * the same library instead of a second/foreign loader instance.
+ * FindClass does not initialize GLFW. Using the GLFW Class object here loads
+ * PojavExec into the exact class loader that will resolve its native methods.
+ * JNI_OnLoad then discovers CallbackBridge from that same game-side loader.
  */
 static int load_pojavexec_for_game_vm(JNIEnv *env) {
+    jclass glfw_class = (*env)->FindClass(env, "org/lwjgl/glfw/GLFW");
+    if (glfw_class == NULL || (*env)->ExceptionCheck(env)) {
+        report("PojavExec: game GLFW class is missing from the JVM classpath");
+        if ((*env)->ExceptionCheck(env)) {
+            (*env)->ExceptionDescribe(env);
+            (*env)->ExceptionClear(env);
+        }
+        return -1;
+    }
+
     jclass bridge_class = (*env)->FindClass(env, "org/lwjgl/glfw/CallbackBridge");
     if (bridge_class == NULL || (*env)->ExceptionCheck(env)) {
         report("PojavExec: game CallbackBridge class is missing from the JVM classpath");
@@ -123,6 +136,7 @@ static int load_pojavexec_for_game_vm(JNIEnv *env) {
             (*env)->ExceptionDescribe(env);
             (*env)->ExceptionClear(env);
         }
+        (*env)->DeleteLocalRef(env, glfw_class);
         return -1;
     }
 
@@ -160,8 +174,8 @@ static int load_pojavexec_for_game_vm(JNIEnv *env) {
         return -1;
     }
 
-    report("PojavExec: loading into the Minecraft JVM class loader");
-    (*env)->CallVoidMethod(env, runtime, load_library, bridge_class, library_name);
+    report("PojavExec: loading into the GLFW class loader before GLFW initialization");
+    (*env)->CallVoidMethod(env, runtime, load_library, glfw_class, library_name);
     if ((*env)->ExceptionCheck(env)) {
         report("PojavExec: HotSpot class-loader load failed");
         (*env)->ExceptionDescribe(env);
@@ -174,6 +188,7 @@ static int load_pojavexec_for_game_vm(JNIEnv *env) {
     (*env)->DeleteLocalRef(env, runtime);
     (*env)->DeleteLocalRef(env, runtime_class);
     (*env)->DeleteLocalRef(env, bridge_class);
+    (*env)->DeleteLocalRef(env, glfw_class);
     return 0;
 }
 
