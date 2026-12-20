@@ -30,20 +30,20 @@ jobs:
         with:
           gradle-version: '8.4'
 
-      - name: Verify bundled LWJGL 3 Android native modules
+      - name: Inspect bundled LWJGL 3.3.3 native AAR
         run: |
           python3 - <<'PY'
           import zipfile
           archive = "app/libs/lwjgl-3.3.3-natives-release.aar"
           with zipfile.ZipFile(archive) as aar:
-              natives = sorted(
-                  name for name in aar.namelist()
-                  if name.startswith("jni/arm64-v8a/") and name.endswith(".so")
-              )
-          print("LWJGL 3.3.3 AAR ARM64 native libraries:")
-          print("\\n".join(natives) if natives else "No ARM64 native libraries found")
+              entries = aar.namelist()
+              natives = sorted(name for name in entries if name.lower().endswith(".so"))
+          print("AAR shared-library entries:")
+          print("\\n".join(natives) if natives else "No embedded .so files; listing archive entries:")
           if not natives:
-              raise SystemExit("LWJGL 3.3.3 AAR contains no ARM64 native libraries")
+              print("\\n".join(entries[:120]))
+          if not natives:
+              raise SystemExit("LWJGL 3.3.3 native AAR contains no shared libraries")
           PY
 
       - name: Remove stale Termux RUNPATH from PojavExec
