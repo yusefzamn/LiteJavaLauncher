@@ -237,7 +237,11 @@ static int load_pojavexec_for_game_vm(JNIEnv *env) {
  * shares the namespace used by this JNI bridge and libjvm.
  */
 static int preload_jdk_native_dependencies(void) {
-    const char *names[] = {"libjava.so", "libnet.so", "libnio.so"};
+    /* JDK 8's libjava.so has a DT_NEEDED dependency on libverify.so.
+     * JDK 17 does not ship libverify.so, so it is optional across runtimes.
+     * Loading it first when present keeps Java 8's native dependency chain
+     * resolvable without changing the Java 17 order or LWJGL selection. */
+    const char *names[] = {"libverify.so", "libjava.so", "libnet.so", "libnio.so"};
     const char *subdirs[] = {"lib/aarch64", "lib"};
     int status = 0;
 
@@ -252,12 +256,14 @@ static int preload_jdk_native_dependencies(void) {
             }
         }
         if (!found) {
-            char message[1400];
-            snprintf(message, sizeof message,
-                     "JDK linker preload: %s not present under runtime home", names[i]);
-            report(message);
-            if (strcmp(names[i], "libnet.so") == 0 ||
-                strcmp(names[i], "libnio.so") == 0) status = -1;
+            /* libverify is absent on newer JDKs (including Java 17). */
+            if (strcmp(names[i], "libverify.so") != 0) {
+                char message[1400];
+                snprintf(message, sizeof message,
+                         "JDK linker preload: %s not present under runtime home", names[i]);
+                report(message);
+                status = -1;
+            }
             continue;
         }
 
@@ -270,8 +276,7 @@ static int preload_jdk_native_dependencies(void) {
                      "JDK linker preload: failed %s: %s",
                      names[i], error != NULL ? error : "unknown linker error");
             report(message);
-            if (strcmp(names[i], "libnet.so") == 0 ||
-                strcmp(names[i], "libnio.so") == 0) status = -1;
+            status = -1;
         } else {
             char message[1400];
             snprintf(message, sizeof message,
