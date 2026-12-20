@@ -128,7 +128,7 @@ static void *jvm_thread(void *unused) {
 
     snprintf(home_opt, sizeof home_opt, "-Djava.home=%s", g_home);
     snprintf(cp_opt, sizeof cp_opt, "-Djava.class.path=%s", g_classpath);
-    JavaVMOption opts[7];
+    JavaVMOption opts[8];
     opts[0].optionString = home_opt;
     opts[0].extraInfo = NULL;
     opts[1].optionString = cp_opt;
@@ -149,9 +149,11 @@ static void *jvm_thread(void *unused) {
     snprintf(jna_opt, sizeof jna_opt, "-Djna.boot.library.path=%s", g_native_lib_dir);
     opts[6].optionString = jna_opt;
     opts[6].extraInfo = NULL;
+    opts[7].optionString = "-Dorg.lwjgl.system.allocator=system";
+    opts[7].extraInfo = NULL;
     JavaVMInitArgs vm_args;
     vm_args.version = JNI_VERSION_1_6;
-    vm_args.nOptions = 7;
+    vm_args.nOptions = 8;
     vm_args.options = opts;
     vm_args.ignoreUnrecognized = JNI_TRUE;
 
