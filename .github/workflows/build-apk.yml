@@ -30,20 +30,35 @@ jobs:
         with:
           gradle-version: '8.4'
 
-      - name: Inspect bundled LWJGL 3.3.3 native AAR
+      - name: Verify packaged LWJGL 3.3.3 ARM64 assets
         run: |
           python3 - <<'PY'
+          from pathlib import Path
+          root = Path("app/src/main/assets/lwjgl3/natives/arm64-v8a")
+          required = [
+              "liblwjgl.so", "liblwjgl_opengl.so", "libfreetype.so",
+              "liblwjgl_stb.so", "liblwjgl_tinyfd.so"
+          ]
+          missing = [name for name in required if not (root / name).is_file()]
+          print("LWJGL ARM64 assets:", sorted(p.name for p in root.glob("*.so")))
+          if missing:
+              raise SystemExit("Missing LWJGL ARM64 assets: " + ", ".join(missing))
+          PY
+
+      - name: Fetch pinned Android OpenAL Soft native AAR
+        run: |
+          curl --fail --location --retry 3 \\
+            https://raw.githubusercontent.com/AngelAuraMC/Amethyst-Android/9423d6054115767b56de7ed0b83ed18fc1eba3c2/app_pojavlauncher/libs/openal-soft-release.aar \\
+            --output app/libs/openal-soft-release.aar
+          python3 - <<'PY'
           import zipfile
-          archive = "app/libs/lwjgl-3.3.3-natives-release.aar"
+          archive = "app/libs/openal-soft-release.aar"
           with zipfile.ZipFile(archive) as aar:
               entries = aar.namelist()
-              natives = sorted(name for name in entries if name.lower().endswith(".so"))
-          print("AAR shared-library entries:")
-          print("\\n".join(natives) if natives else "No embedded .so files; listing archive entries:")
-          if not natives:
-              print("\\n".join(entries[:120]))
-          if not natives:
-              raise SystemExit("LWJGL 3.3.3 native AAR contains no shared libraries")
+          libs = [name for name in entries if name.lower().endswith("libopenal.so")]
+          print("OpenAL AAR native entries:", libs)
+          if not any("jni/arm64-v8a/" in name for name in libs):
+              raise SystemExit("OpenAL AAR has no arm64-v8a/libopenal.so")
           PY
 
       - name: Remove stale Termux RUNPATH from PojavExec
@@ -58,6 +73,30 @@ jobs:
 
       - name: Build Debug APK
         run: gradle assembleDebug
+
+      - name: Verify Minecraft 1.20.1 native runtime in APK
+        run: |
+          python3 - <<'PY'
+          import zipfile
+          apk = "app/build/outputs/apk/debug/app-debug.apk"
+          required = [
+              "lib/arm64-v8a/libopenal.so",
+              "lib/arm64-v8a/libpojavexec.so",
+              "lib/arm64-v8a/libng_gl4es.so",
+              "lib/arm64-v8a/liblitejava.so",
+              "lib/arm64-v8a/liblitejava_egl.so",
+              "assets/lwjgl3/natives/arm64-v8a/liblwjgl.so",
+              "assets/lwjgl3/natives/arm64-v8a/liblwjgl_opengl.so",
+              "assets/lwjgl3/natives/arm64-v8a/libfreetype.so",
+          ]
+          with zipfile.ZipFile(apk) as package:
+              names = set(package.namelist())
+          missing = [name for name in required if name not in names]
+          print("Verified Minecraft ARM64 runtime entries:")
+          print("\\n".join(name for name in required if name in names))
+          if missing:
+              raise SystemExit("APK missing required runtime files: " + ", ".join(missing))
+          PY
 
       - name: Upload APK Artifact
         uses: actions/upload-artifact@v4
