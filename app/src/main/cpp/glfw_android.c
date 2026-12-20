@@ -345,6 +345,17 @@ GLFW_EXPORT void glfwSetCursorPos(GLFWwindow *w, double x, double y) {
     if (w == NULL) return;
     w->cursor_x = x;
     w->cursor_y = y;
+    /* Keep the launcher's relative-touch cursor in sync with GLFW warps. */
+    if (w->cursor_mode == GLFW_CURSOR_DISABLED) {
+        pthread_mutex_lock(&g_touch.lock);
+        g_touch.vx = (int) x;
+        g_touch.vy = (int) y;
+        if (g_touch.vx < 0) g_touch.vx = 0;
+        if (g_touch.vx > 853) g_touch.vx = 853;
+        if (g_touch.vy < 0) g_touch.vy = 0;
+        if (g_touch.vy > 479) g_touch.vy = 479;
+        pthread_mutex_unlock(&g_touch.lock);
+    }
 }
 
 GLFW_EXPORT void glfwGetCursorPos(GLFWwindow *w, double *x, double *y) {
