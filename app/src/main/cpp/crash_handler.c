@@ -95,58 +95,36 @@ static _Unwind_Reason_Code bt_cb(struct _Unwind_Context *ctx, void *arg) {
 }
 #endif
 
-/* Collects frames without the unwinder when possible: _Unwind_Backtrace faults inside a signal frame. */
+/* Signal-context diagnostics must not walk arbitrary frame pointers or call
+ * dladdr(): either can fault or take loader locks while handling SIGSEGV.
+ * Record only the PC and LR supplied by the kernel. Android's crash reporter
+ * can provide the full native backtrace for the original fault.
+ */
 static int collect_frames(void *uctx, void **pcs, int max) {
 #if defined(__aarch64__)
     ucontext_t *uc = (ucontext_t *)uctx;
     int n = 0;
-    if (uc == NULL) return 0;
+    if (uc == NULL || max <= 0) return 0;
     uintptr_t pc = (uintptr_t)uc->uc_mcontext.pc;
     uintptr_t lr = (uintptr_t)uc->uc_mcontext.regs[30];
-    uintptr_t fp = (uintptr_t)uc->uc_mcontext.regs[29];
-    if (pc && n < max) pcs[n++] = (void *)pc;
+    if (pc) pcs[n++] = (void *)pc;
     if (lr && n < max) pcs[n++] = (void *)lr;
-    while (n < max && fp != 0 && (fp & 15) == 0) {
-        uintptr_t *frame = (uintptr_t *)fp;
-        uintptr_t next = frame[0];
-        uintptr_t ret = frame[1];
-        if (ret == 0) break;
-        pcs[n++] = (void *)ret;
-        if (next <= fp || next - fp > (1u << 20)) break;
-        fp = next;
-    }
     return n;
 #else
     (void)uctx;
-    bt_state st = { pcs, 0, max };
-    _Unwind_Backtrace(bt_cb, &st);
-    return st.n;
+    (void)pcs;
+    (void)max;
+    return 0;
 #endif
 }
 
 static void print_frame(int fd, int n, uintptr_t pc) {
-    Dl_info di;
-    memset(&di, 0, sizeof di);
     put(fd, "  #");
     put_dec(fd, n);
     put(fd, " pc ");
     put_hex(fd, pc);
-    if (dladdr((void *)pc, &di) && di.dli_fname) {
-        const char *base = di.dli_fname;
-        const char *slash = strrchr(base, '/');
-        if (slash) base = slash + 1;
-        put(fd, "  ");
-        put(fd, base);
-        put(fd, " +");
-        put_hex(fd, pc - (uintptr_t)di.dli_fbase);
-        if (di.dli_sname) {
-            put(fd, " ");
-            put(fd, di.dli_sname);
-        }
-    }
     put(fd, "\n");
 }
-
 static void crash_handler(int sig, siginfo_t *info, void *uctx) {
     /* Re-entered through the chained handler (libsigchain can call us back): stop here.
      * Restoring the default action makes the faulting instruction kill the process. */
