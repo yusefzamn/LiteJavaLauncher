@@ -47,9 +47,7 @@ jobs:
 
       - name: Fetch pinned Android OpenAL Soft native AAR
         run: |
-          curl --fail --location --retry 3 \\
-            https://raw.githubusercontent.com/AngelAuraMC/Amethyst-Android/9423d6054115767b56de7ed0b83ed18fc1eba3c2/app_pojavlauncher/libs/openal-soft-release.aar \\
-            --output app/libs/openal-soft-release.aar
+          curl --fail --location --retry 3 --output app/libs/openal-soft-release.aar https://raw.githubusercontent.com/AngelAuraMC/Amethyst-Android/9423d6054115767b56de7ed0b83ed18fc1eba3c2/app_pojavlauncher/libs/openal-soft-release.aar
           python3 - <<'PY'
           import zipfile
           archive = "app/libs/openal-soft-release.aar"
