@@ -42,18 +42,44 @@ public final class MinecraftInstaller {
     public List<VersionInfo> listAllVersions() throws Exception {
         List<VersionInfo> result = new ArrayList<>();
         Exception networkError = null;
-        try {
-            progress("جلب قائمة إصدارات Minecraft الرسمية...");
-            JSONObject manifest = getJson(MANIFEST);
+        File manifestCache = new File(gameDir, "version_manifest_v2.json");
+        JSONObject manifest = null;
+        long cacheAge = manifestCache.isFile()
+                ? System.currentTimeMillis() - manifestCache.lastModified() : Long.MAX_VALUE;
+        if (manifestCache.isFile() && cacheAge >= 0 && cacheAge < 6L * 60L * 60L * 1000L) {
+            try {
+                manifest = new JSONObject(readText(manifestCache));
+                progress("استخدام فهرس الإصدارات المحفوظ محلياً...");
+            } catch (Exception ignored) {
+                manifest = null;
+            }
+        }
+        if (manifest == null) {
+            try {
+                progress("تحديث فهرس إصدارات Minecraft...");
+                manifest = getJson(MANIFEST);
+                writeJson(manifestCache, manifest.toString());
+            } catch (Exception e) {
+                networkError = e;
+                if (manifestCache.isFile()) {
+                    try {
+                        manifest = new JSONObject(readText(manifestCache));
+                        progress("تعذر الاتصال؛ استخدام فهرس الإصدارات المحفوظ.");
+                    } catch (Exception ignored) {
+                        manifest = null;
+                    }
+                }
+            }
+        }
+        if (manifest != null) {
             JSONArray entries = manifest.getJSONArray("versions");
             for (int i = 0; i < entries.length(); i++) {
                 JSONObject v = entries.getJSONObject(i);
                 result.add(new VersionInfo(v.getString("id"),
                         v.optString("type", "unknown"), v.getString("url")));
             }
-        } catch (Exception e) {
-            networkError = e;
-            progress("تعذر الوصول إلى فهرس الإنترنت؛ جارٍ فحص الإصدارات المثبتة محلياً...");
+        } else {
+            progress("جارٍ فحص الإصدارات المثبتة محلياً...");
         }
 
         File versionsDir = new File(gameDir, "versions");
