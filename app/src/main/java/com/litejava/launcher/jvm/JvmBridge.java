@@ -512,6 +512,8 @@ private static void installLibGl(Context context, File destDir) throws Exception
         values.put("resolution_height", "480");
 
         List<String> result = new ArrayList<>();
+        result.add("-Dorg.lwjgl.system.allocator=system");
+
         JSONArray modern = meta.optJSONObject("arguments") == null
                 ? null : meta.getJSONObject("arguments").optJSONArray("game");
 
