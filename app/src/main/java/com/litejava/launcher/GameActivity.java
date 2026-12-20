@@ -667,7 +667,7 @@ public class GameActivity extends Activity implements SurfaceHolder.Callback {
                 if (latched.remove(c.id)) setKey(c.x11, false);
             } else if (c.type == Control.TYPE_MOUSE_LEFT || c.type == Control.TYPE_MOUSE_RIGHT) {
                 latched.remove(c.id);
-                JvmBridge.pushMouseButton(c.type == Control.TYPE_MOUSE_LEFT ? 1 : 3, false);
+                sendMouseButton(c.type == Control.TYPE_MOUSE_LEFT ? 1 : 3, false);
             }
             mouseDragPoints.remove(c.id);
             View controlView = views.get(c.id);
@@ -913,15 +913,15 @@ public class GameActivity extends Activity implements SurfaceHolder.Callback {
                 mouseDragPoints.put(c.id, new float[] {e.getX(), e.getY()});
                 if (c.toggle) {
                     if (latched.remove(c.id)) {
-                        JvmBridge.pushMouseButton(button, false);
+                        sendMouseButton(button, false);
                     } else {
                         latched.add(c.id);
-                        JvmBridge.pushMouseButton(button, true);
+                        sendMouseButton(button, true);
                     }
                     if (v instanceof Button) ((Button) v).setText(labelFor(c));
                     v.setPressed(latched.contains(c.id));
                 } else {
-                    JvmBridge.pushMouseButton(button, true);
+                    sendMouseButton(button, true);
                     v.setPressed(true);
                 }
                 return true;
@@ -945,7 +945,7 @@ public class GameActivity extends Activity implements SurfaceHolder.Callback {
             if (action == MotionEvent.ACTION_UP || action == MotionEvent.ACTION_CANCEL) {
                 mouseDragPoints.remove(c.id);
                 if (!c.toggle) {
-                    JvmBridge.pushMouseButton(button, false);
+                    sendMouseButton(button, false);
                     v.setPressed(false);
                 } else {
                     v.setPressed(latched.contains(c.id));
@@ -979,7 +979,7 @@ public class GameActivity extends Activity implements SurfaceHolder.Callback {
                     && overlay.getWidth() > 0 && overlay.getHeight() > 0) {
                 int gameDx = Math.round((e.getX() - last[0]) * GAME_WIDTH / overlay.getWidth());
                 int gameDy = Math.round((e.getY() - last[1]) * GAME_HEIGHT / overlay.getHeight());
-                if (gameDx != 0 || gameDy != 0) JvmBridge.pushMouseMove(gameDx, gameDy);
+                if (gameDx != 0 || gameDy != 0) CallbackBridge.moveCursorBy(gameDx, gameDy);
             }
             mouseDragPoints.put(c.id, new float[] {e.getX(), e.getY()});
             return true;
@@ -1415,7 +1415,7 @@ public class GameActivity extends Activity implements SurfaceHolder.Callback {
             recordUndo();
             latched.remove(selected.id);
             if (selected.type == Control.TYPE_MOUSE_LEFT || selected.type == Control.TYPE_MOUSE_RIGHT) {
-                JvmBridge.pushMouseButton(selected.type == Control.TYPE_MOUSE_LEFT ? 1 : 3, false);
+                sendMouseButton(selected.type == Control.TYPE_MOUSE_LEFT ? 1 : 3, false);
             }
             mouseDragPoints.remove(selected.id);
             controls.remove(selected);
@@ -1614,7 +1614,7 @@ public class GameActivity extends Activity implements SurfaceHolder.Callback {
                 View controlView = views.get(c.id);
                 if (latched.remove(c.id)) {
                     if (c.type == Control.TYPE_KEY) setKey(c.x11, false);
-                    else JvmBridge.pushMouseButton(c.type == Control.TYPE_MOUSE_LEFT ? 1 : 3, false);
+                    else sendMouseButton(c.type == Control.TYPE_MOUSE_LEFT ? 1 : 3, false);
                 }
                 mouseDragPoints.remove(c.id);
                 if (controlView != null) controlView.setPressed(false);
@@ -1851,7 +1851,7 @@ public class GameActivity extends Activity implements SurfaceHolder.Callback {
         }
 
         inventoryFrame.setVisibility(
-                editMode || (surfaceReady && JvmBridge.isGrabbed())
+                editMode || (surfaceReady && CallbackBridge.isGrabbing())
                         ? View.VISIBLE : View.GONE);
         inventoryFrame.setAlpha(editMode ? 1f : inventoryOpacity);
         inventoryFrame.setOnTouchListener((view, event) -> {
@@ -2208,7 +2208,7 @@ public class GameActivity extends Activity implements SurfaceHolder.Callback {
                         if (c.toggle != mouseToggle.isChecked()) {
                             View controlView = views.get(c.id);
                             if (latched.remove(c.id) || (controlView != null && controlView.isPressed())) {
-                                JvmBridge.pushMouseButton(c.type == Control.TYPE_MOUSE_LEFT ? 1 : 3, false);
+                                sendMouseButton(c.type == Control.TYPE_MOUSE_LEFT ? 1 : 3, false);
                             }
                             mouseDragPoints.remove(c.id);
                             if (controlView != null) controlView.setPressed(false);
@@ -2226,7 +2226,7 @@ public class GameActivity extends Activity implements SurfaceHolder.Callback {
                 recordUndo();
                 latched.remove(c.id);
                 if (c.type == Control.TYPE_MOUSE_LEFT || c.type == Control.TYPE_MOUSE_RIGHT) {
-                    JvmBridge.pushMouseButton(c.type == Control.TYPE_MOUSE_LEFT ? 1 : 3, false);
+                    sendMouseButton(c.type == Control.TYPE_MOUSE_LEFT ? 1 : 3, false);
                 }
                 mouseDragPoints.remove(c.id);
                 controls.remove(c);
