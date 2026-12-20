@@ -312,8 +312,7 @@ private static void installLibGl(Context context, File destDir) throws Exception
                     tempDir.getAbsolutePath(), gameDir.getAbsolutePath(),
                     context.getApplicationInfo().nativeLibraryDir);
             appendLaunchLog(log, "END: " + stage + " status=" + status);
-            Thread.sleep(10000);
-            appendLaunchLog(log, "INFO: returning launch status");
+            appendLaunchLog(log, "INFO: returning launch status without fixed delay");
 
             return "JVM: " + status + "\n" + lwjglStatus + "\n" + jnaStatus
                     + "\nالإصدار: " + id

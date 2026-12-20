@@ -27,6 +27,7 @@ import com.litejava.launcher.minecraft.MinecraftInstaller;
 import com.litejava.launcher.minecraft.RuntimeProbe;
 import com.litejava.launcher.minecraft.RuntimeStatus;
 import com.litejava.launcher.performance.WeakDeviceConfig;
+import org.json.JSONObject;
 import java.io.File;
 import java.io.FileInputStream;
 import java.io.FileOutputStream;
@@ -71,6 +72,7 @@ public class MainActivity extends Activity {
     private int totalRamMb;
     private boolean busy;
     private final ExecutorService executor = Executors.newSingleThreadExecutor();
+    private final ExecutorService versionExecutor = Executors.newSingleThreadExecutor();
     private final List<MinecraftInstaller.VersionInfo> versions = new ArrayList<>();
 
     @Override protected void onCreate(Bundle savedInstanceState) {
@@ -90,6 +92,10 @@ public class MainActivity extends Activity {
         setupAccount();
         setupActions();
         setupJavaManager();
+
+        // Restore the last selected version immediately; the online manifest may still be loading.
+        String savedVersion = prefs.getString(PREF_MINECRAFT_VERSION, "");
+        if (!savedVersion.isEmpty()) versionPicker.setText(savedVersion, false);
 
         appendLog("INFO", "تم تشغيل LiteJava Launcher.");
         loadVersions();
@@ -441,7 +447,7 @@ public class MainActivity extends Activity {
     private void loadVersions() {
         btnRefresh.setEnabled(false);
         appendLog("INFO", "جارٍ تحديث قائمة إصدارات Minecraft...");
-        executor.execute(() -> {
+        versionExecutor.execute(() -> {
             try {
                 MinecraftInstaller installer = new MinecraftInstaller(getApplicationContext(),
                         new MinecraftInstaller.Listener() {
@@ -470,6 +476,7 @@ public class MainActivity extends Activity {
                             }
                         }
                     }
+                    if (selectedLabel == null && !savedVersion.isEmpty()) selectedLabel = savedVersion;
                     if (selectedLabel == null) selectedLabel = latest;
                     if (selectedLabel != null) {
                         versionPicker.setText(selectedLabel, false);
@@ -504,7 +511,30 @@ public class MainActivity extends Activity {
         for (MinecraftInstaller.VersionInfo v : versions) {
             if (v.toString().equals(text) || v.id.equals(text)) return v;
         }
-        return null;
+
+        // The saved version can be launched from local metadata before the remote list loads.
+        String candidate = text.isEmpty()
+                ? prefs.getString(PREF_MINECRAFT_VERSION, "") : text;
+        if (candidate.isEmpty()
+                || !candidate.matches("[A-Za-z0-9._-]+")) return null;
+
+        File gameDir = new File(android.os.Environment.getExternalStorageDirectory(),
+                "LiteJavaLauncher/game");
+        File versionDir = new File(new File(gameDir, "versions"), candidate);
+        File metadataFile = new File(versionDir, candidate + ".json");
+        File clientJar = new File(versionDir, candidate + ".jar");
+        if (!metadataFile.isFile() || !clientJar.isFile()) return null;
+
+        String type = "release";
+        try (FileInputStream in = new FileInputStream(metadataFile)) {
+            byte[] buffer = new byte[(int) Math.min(metadataFile.length(), 1024 * 1024)];
+            int count = in.read(buffer);
+            if (count > 0) type = new JSONObject(
+                    new String(buffer, 0, count, "UTF-8")).optString("type", "release");
+        } catch (Exception ignored) {
+            return null;
+        }
+        return new MinecraftInstaller.VersionInfo(candidate, type, "");
     }
 
     /** Main action: make sure Java and the selected version are ready, then open the game. */

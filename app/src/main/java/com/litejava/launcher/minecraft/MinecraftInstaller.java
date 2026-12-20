@@ -32,10 +32,20 @@ public final class MinecraftInstaller {
 
     private final File gameDir;
     private final Listener listener;
+    private final Properties verifiedDownloads = new Properties();
+    private final File verificationFile;
 
     public MinecraftInstaller(Context context, Listener listener) {
         this.gameDir = new File(android.os.Environment.getExternalStorageDirectory(), "LiteJavaLauncher/game");
         this.listener = listener;
+        this.verificationFile = new File(gameDir, ".litejava-download-verification.properties");
+        if (verificationFile.isFile()) {
+            try (InputStream in = new FileInputStream(verificationFile)) {
+                verifiedDownloads.load(in);
+            } catch (IOException ignored) {
+                verifiedDownloads.clear();
+            }
+        }
     }
 
     /** Returns Mojang versions plus valid versions already present on local storage. */
@@ -155,7 +165,12 @@ public final class MinecraftInstaller {
         lock.put("clientSha1", client.optString("sha1", ""));
         writeJson(new File(versionDir, "lock.json"), lock.toString());
         downloadAssets(metadata.optJSONObject("assetIndex"));
-        progress("اكتمل تنزيل الملفات العامة للإصدار " + version.id + ".");
+        try {
+            saveDownloadVerificationCache();
+        } catch (IOException cacheError) {
+            progress("اكتمل تجهيز اللعبة؛ تعذر حفظ ذاكرة التحقق المؤقتة.");
+        }
+        progress("اكتمل تجهيز الملفات المحلية للإصدار " + version.id + ".");
         return version.id;
     }
 
@@ -267,7 +282,14 @@ public final class MinecraftInstaller {
         return c;
     }
     private void download(String url, File target, String expectedSha1) throws Exception {
-        if (target.isFile() && expectedSha1 != null && !expectedSha1.isEmpty() && sha1(target).equalsIgnoreCase(expectedSha1)) return;
+        if (target.isFile() && expectedSha1 != null && !expectedSha1.isEmpty()) {
+            String stamp = target.length() + ":" + target.lastModified();
+            if (stamp.equals(verifiedDownloads.getProperty(expectedSha1))) return;
+            if (sha1(target).equalsIgnoreCase(expectedSha1)) {
+                verifiedDownloads.setProperty(expectedSha1, stamp);
+                return;
+            }
+        }
         File parent = target.getParentFile();
         if (parent != null && !parent.exists() && !parent.mkdirs()) throw new IOException("تعذر إنشاء " + parent);
         File temp = new File(target.getPath() + ".part");
@@ -298,6 +320,19 @@ public final class MinecraftInstaller {
         }
         if (target.exists() && !target.delete()) throw new IOException("تعذر استبدال " + target.getName());
         if (!temp.renameTo(target)) throw new IOException("تعذر حفظ " + target.getName());
+        if (expectedSha1 != null && !expectedSha1.isEmpty()) {
+            verifiedDownloads.setProperty(expectedSha1,
+                    target.length() + ":" + target.lastModified());
+        }
+    }
+    private void saveDownloadVerificationCache() throws IOException {
+        File parent = verificationFile.getParentFile();
+        if (parent != null && !parent.isDirectory() && !parent.mkdirs()) {
+            throw new IOException("تعذر إنشاء مجلد سجل التحقق من الملفات");
+        }
+        try (OutputStream out = new FileOutputStream(verificationFile)) {
+            verifiedDownloads.store(out, "LiteJavaLauncher verified download stamps");
+        }
     }
     private String sha1(File f) throws Exception {
         MessageDigest md = MessageDigest.getInstance("SHA-1");
