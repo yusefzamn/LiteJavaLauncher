@@ -232,13 +232,29 @@ static int load_pojavexec_for_game_vm(JNIEnv *env) {
  * initialization, so both libraries use the same Android linker namespace.
  */
 static int load_jdk_net_for_boot_loader(JNIEnv *env) {
-    jclass owner_class = (*env)->FindClass(
-            env, "sun/nio/fs/UnixNativeDispatcher");
+    /* FindClass on a native-attached thread uses the system class loader,
+     * which cannot resolve JDK-internal sun.nio classes on this Java 8 build.
+     * java.lang.Class is guaranteed to be bootstrap-loaded; using it as the
+     * Runtime.loadLibrary0 owner resolves libnet in the bootstrap namespace. */
+    jclass owner_class = (*env)->FindClass(env, "java/lang/Class");
     if (owner_class == NULL || (*env)->ExceptionCheck(env)) {
-        report("JDK native preload: UnixNativeDispatcher class is unavailable; skipping");
+        report("JDK native preload: bootstrap java.lang.Class is unavailable");
         clear_exception(env);
-        return 1;
+        return -1;
     }
+    char net_path[1200];
+    snprintf(net_path, sizeof net_path, "%s/lib/aarch64/libnet.so", g_home);
+    if (access(net_path, R_OK) != 0) {
+        snprintf(net_path, sizeof net_path, "%s/lib/libnet.so", g_home);
+        if (access(net_path, R_OK) != 0) {
+            report("JDK native preload: libnet.so is missing from the Java runtime");
+            (*env)->DeleteLocalRef(env, owner_class);
+            return -1;
+        }
+    }
+    char net_msg[1400];
+    snprintf(net_msg, sizeof net_msg, "JDK native preload: resolving libnet.so from %s", net_path);
+    report(net_msg);
 
     jclass runtime_class = (*env)->FindClass(env, "java/lang/Runtime");
     if (runtime_class == NULL || (*env)->ExceptionCheck(env)) {

@@ -375,7 +375,16 @@ private static void installLibGl(Context context, File destDir) throws Exception
                 return launchFailure(log, "لم يُعثر على libjvm.so داخل " + root);
             }
             // libjvm.so is <javaHome>/lib/<arch>/server/libjvm.so; include all four parent levels.
-            File javaHome = libjvm.getParentFile().getParentFile().getParentFile().getParentFile();
+            // Runtime layouts differ: Java 8 uses lib/aarch64/server/libjvm.so,
+            // while Java 17+ uses lib/server/libjvm.so. Resolve the actual JDK root.
+            File serverDir = libjvm.getParentFile();
+            File archOrLibDir = serverDir == null ? null : serverDir.getParentFile();
+            File libDir = archOrLibDir != null && "aarch64".equals(archOrLibDir.getName())
+                    ? archOrLibDir.getParentFile() : archOrLibDir;
+            File javaHome = libDir == null ? null : libDir.getParentFile();
+            if (javaHome == null || !new File(javaHome, "lib").isDirectory()) {
+                return launchFailure(log, "تعذر تحديد مجلد Java الرئيسي من مسار libjvm.so: " + libjvm);
+            }
             appendLaunchLog(log, "END: " + stage + " libjvm=" + libjvm);
             appendLaunchLog(log, "java_home=" + javaHome);
 
