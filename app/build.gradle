@@ -38,8 +38,8 @@ android {
 }
 
 dependencies {
-    // Android native modules shipped by the matching Amethyst LWJGL 3.3.3 build.
-    implementation files('libs/lwjgl-3.3.3-natives-release.aar')
+    // Android OpenAL Soft native library required by LWJGL 3 audio.
+    implementation files('libs/openal-soft-release.aar')
     implementation files('../third_party/lwjgl2-src/libs/lwjgl-hybrid.jar')
     implementation 'org.apache.commons:commons-compress:1.27.1'
     implementation 'org.tukaani:xz:1.10'
