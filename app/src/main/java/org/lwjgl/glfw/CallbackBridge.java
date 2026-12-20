@@ -118,6 +118,7 @@ public final class CallbackBridge {
     private static native void nativeSendMouseButton(int button, int action, int modifiers);
     private static native void nativeSendScroll(double xOffset, double yOffset);
     private static native void nativeSendScreenSize(int width, int height);
+    public static native void nativeSetWindowAttrib(int attrib, int value);
 
     static {
         System.loadLibrary("pojavexec");
