@@ -9,6 +9,7 @@ on:
       - fix/mc-1.20.1-crash-diagnostics
       - fix/glfw-proc-address-fallback
       - fix/egl-config-fallback-diagnostics
+      - fix/mc-1.20.1-pojav-bridge
   workflow_dispatch:
 
 jobs:
@@ -28,6 +29,32 @@ jobs:
         uses: gradle/actions/setup-gradle@v3
         with:
           gradle-version: '8.4'
+
+      - name: Verify bundled LWJGL 3 Android native modules
+        run: |
+          python3 - <<'PY'
+          import zipfile
+          archive = "app/libs/lwjgl-3.3.3-natives-release.aar"
+          with zipfile.ZipFile(archive) as aar:
+              natives = sorted(
+                  name for name in aar.namelist()
+                  if name.startswith("jni/arm64-v8a/") and name.endswith(".so")
+              )
+          print("LWJGL 3.3.3 AAR ARM64 native libraries:")
+          print("\\n".join(natives) if natives else "No ARM64 native libraries found")
+          if not natives:
+              raise SystemExit("LWJGL 3.3.3 AAR contains no ARM64 native libraries")
+          PY
+
+      - name: Remove stale Termux RUNPATH from PojavExec
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y patchelf
+          patchelf --remove-rpath app/src/main/jniLibs/arm64-v8a/libpojavexec.so
+          if readelf -d app/src/main/jniLibs/arm64-v8a/libpojavexec.so | grep -E 'RPATH|RUNPATH'; then
+            echo "Unexpected RPATH/RUNPATH remains in libpojavexec.so"
+            exit 1
+          fi
 
       - name: Build Debug APK
         run: gradle assembleDebug
