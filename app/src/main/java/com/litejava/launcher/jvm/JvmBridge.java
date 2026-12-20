@@ -122,14 +122,41 @@ public final class JvmBridge {
 
     /** Copies libGL.so out of the APK and exposes its path to the native bridge through LITEJAVA_LIBGL. */
     
-    /** Sets GL4ES environment variables. LIBGL_ES=3 + LIBGL_GL=21 for Minecraft 1.17+. */
-    private static void setGl4esEnv() {
+    /**
+     * Prepares the renderer before PojavExec receives the Android Surface.
+     * The modified LWJGL 3 bridge requires AMETHYST_RENDERER and a valid
+     * native window before it creates Minecraft's GLFW context.
+     */
+    public static void prepareRendererEnvironment(Context context) {
+        File tempDir = new File(context.getCacheDir(), "jvm-tmp");
+        if (!tempDir.isDirectory() && !tempDir.mkdirs()) {
+            throw new IllegalStateException("تعذر إنشاء مجلد Java المؤقت: " + tempDir);
+        }
+        setGl4esEnv(context, tempDir);
         try {
+            // Load PojavExec through the Android ART class loader before HotSpot starts.
+            Class.forName("org.lwjgl.glfw.CallbackBridge", true,
+                    JvmBridge.class.getClassLoader());
+        } catch (ClassNotFoundException error) {
+            throw new IllegalStateException("تعذر تحميل جسر PojavExec الخاص بأندرويد", error);
+        }
+    }
+
+    /** Configures the Android GLES 3 renderer used by Minecraft 1.20.1. */
+    private static void setGl4esEnv(Context context, File tempDir) {
+        try {
+            android.system.Os.setenv("AMETHYST_RENDERER", "opengles3", true);
+            android.system.Os.setenv("POJAV_NATIVEDIR",
+                    context.getApplicationInfo().nativeLibraryDir, true);
+            android.system.Os.setenv("TMPDIR", tempDir.getAbsolutePath(), true);
             android.system.Os.setenv("LIBGL_ES", "3", true);
             android.system.Os.setenv("LIBGL_GL", "21", true);
+            android.system.Os.setenv("LIBGL_MIPMAP", "3", true);
+            android.system.Os.setenv("LIBGL_NOERROR", "1", true);
+            android.system.Os.setenv("LIBGL_NORMALIZE", "1", true);
             android.system.Os.setenv("LIBGL_NOINTOVLHACK", "1", true);
         } catch (Exception e) {
-            android.util.Log.w("LiteJavaLauncher", "GL4ES env failed: " + e);
+            android.util.Log.w("LiteJavaLauncher", "GL4ES/PojavExec environment failed: " + e);
         }
     }
 private static void installLibGl(Context context, File destDir) throws Exception {
@@ -264,9 +291,9 @@ private static void installLibGl(Context context, File destDir) throws Exception
             String lwjglStatus = installLwjgl(context, new File(javaHome, "lib"), meta);
             appendLaunchLog(log, "END: " + stage + " " + lwjglStatus);
 
-            if (usesLwjgl3(meta) && !new File(javaHome, "lib/libglfw.so").isFile()) {
-                return launchFailure(log, id + " يحتاج libglfw.so (GLFW لأندرويد) داخل " + javaHome
-                        + "/lib، وهو غير موجود بعد. ضعه في app/src/main/jniLibs/arm64-v8a ثم أعد البناء.");
+            if (usesLwjgl3(meta) && !new File(javaHome, "lib/libpojavexec.so").isFile()) {
+                return launchFailure(log, id + " يحتاج libpojavexec.so (جسر PojavExec لأندرويد) داخل "
+                        + javaHome + "/lib، ولم يتم تثبيته.");
             }
 
             stage = "install-libgl";
@@ -314,7 +341,7 @@ private static void installLibGl(Context context, File destDir) throws Exception
             stage = "start-jvm";
             appendLaunchLog(log, "BEGIN: " + stage + " nativeLibDir="
                     + context.getApplicationInfo().nativeLibraryDir);
-            setGl4esEnv();
+            setGl4esEnv(context, tempDir);
             String status = startJvm(javaHome.getAbsolutePath(), libjvm.getAbsolutePath(),
                     classpath, mainClass, args, log.getAbsolutePath(), ramMb,
                     tempDir.getAbsolutePath(), gameDir.getAbsolutePath(),
@@ -369,7 +396,7 @@ private static void installLibGl(Context context, File destDir) throws Exception
             // LWJGL 3 uses the Android GLFW bridge, PojavExec, and NG-GL4ES.
             // PojavRendererInit in the bundled LWJGL 3.3.3 jar recognizes libng_gl4es.so.
             // Keep these libraries beside the JVM so java.library.path resolves them consistently.
-            String[] packaged = {"libglfw.so", "libpojavexec.so", "libng_gl4es.so"};
+            String[] packaged = {"libpojavexec.so", "libng_gl4es.so"};
             StringBuilder copied = new StringBuilder();
             for (String lib : packaged) {
                 File src = new File(context.getApplicationInfo().nativeLibraryDir, lib);
@@ -390,8 +417,8 @@ private static void installLibGl(Context context, File destDir) throws Exception
 
         String apk = context.getApplicationInfo().sourceDir;
         try (ZipFile zip = new ZipFile(apk)) {
-            ZipEntry entry = zip.getEntry("lib/arm64-v8a/liblwjgl.so");
-            if (entry == null) throw new IllegalStateException("liblwjgl.so غير موجود داخل APK");
+            ZipEntry entry = zip.getEntry("lib/arm64-v8a/liblwjgl2.so");
+            if (entry == null) throw new IllegalStateException("liblwjgl2.so (LWJGL 2) غير موجود داخل APK");
             try (InputStream in = zip.getInputStream(entry);
                  OutputStream out = new FileOutputStream(target)) {
                 byte[] buf = new byte[32768];
