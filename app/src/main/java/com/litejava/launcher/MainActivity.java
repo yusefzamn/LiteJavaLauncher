@@ -635,14 +635,14 @@ public class MainActivity extends Activity {
         String javaSelection = prefs.getString(PREF_JAVA_SELECTION, "auto");
         String javaVersion = "auto".equals(javaSelection) ? "تلقائي" : javaSelection;
         StringBuilder report = new StringBuilder();
-        report.append("LiteJavaLauncher crash report\\n")
-                .append("Device: ").append(Build.MANUFACTURER).append(" ").append(Build.MODEL).append("\\n")
-                .append("Android: ").append(Build.VERSION.RELEASE).append(" (API ").append(Build.VERSION.SDK_INT).append(")\\n")
-                .append("Minecraft: ").append(version).append("\\n")
-                .append("Java selection: ").append(javaVersion).append("\\n\\n")
-                .append("===== Sanitized jvm.log (last 260 lines) =====\\n")
+        report.append("LiteJavaLauncher crash report\n")
+                .append("Device: ").append(Build.MANUFACTURER).append(" ").append(Build.MODEL).append("\n")
+                .append("Android: ").append(Build.VERSION.RELEASE).append(" (API ").append(Build.VERSION.SDK_INT).append(")\n")
+                .append("Minecraft: ").append(version).append("\n")
+                .append("Java selection: ").append(javaVersion).append("\n\n")
+                .append("===== Sanitized jvm.log (last 260 lines) =====\n")
                 .append(readSanitizedTail(log, 260, 42000));
-        if (!log.isFile()) report.append("\\n[jvm.log not found]");
+        if (!log.isFile()) report.append("\n[jvm.log not found]");
         Intent send = new Intent(Intent.ACTION_SEND);
         send.setType("text/plain");
         send.putExtra(Intent.EXTRA_SUBJECT, "LiteJavaLauncher crash report - Minecraft " + version);
@@ -675,9 +675,9 @@ public class MainActivity extends Activity {
             return "[Unable to read jvm.log: " + error.getClass().getSimpleName() + "]";
         }
         StringBuilder result = new StringBuilder();
-        for (String line : lines) result.append(line).append('\\n');
+        for (String line : lines) result.append(line).append('\n');
         if (result.length() > maxChars) {
-            return "[Earlier report text omitted]\\n" + result.substring(result.length() - maxChars);
+            return "[Earlier report text omitted]\n" + result.substring(result.length() - maxChars);
         }
         return result.toString();
     }
