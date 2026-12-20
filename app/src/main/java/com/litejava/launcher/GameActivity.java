@@ -583,7 +583,10 @@ public class GameActivity extends Activity implements SurfaceHolder.Callback {
         lastCameraGameX = gx;
         lastCameraGameY = gy;
         if (cameraGestureInGame) {
-            // In-game movement is relative to the captured cursor; taps place blocks.
+            // LWJGL2 must anchor this finger before the first drag delta is applied.
+            // pushTouch(kind=1) updates tx/ty without moving the grabbed virtual cursor
+            // or pressing a mouse button, preventing a jump from a stale touch position.
+            if (!usesLwjgl3) JvmBridge.pushTouch(1, gx, gy);
         } else if (usesLwjgl3) {
             CallbackBridge.sendCursorPos(gx, gy);
             CallbackBridge.sendMouseButton(0, true);
