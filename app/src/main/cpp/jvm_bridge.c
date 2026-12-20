@@ -38,8 +38,13 @@ static void preload_dir(const char *dir) {
     char path[1280];
     while ((e = readdir(d)) != NULL) {
         /* GL4ES renderers must load only after the EGL context is current. */
+        /* These libraries must be loaded by their owning JVM/class loader.
+         * In particular, libpojavexec.so needs JNI_OnLoad once from Android ART
+         * and again from the embedded game JVM to initialize both VM pointers.
+         */
         if (strcmp(e->d_name, "libGL.so") == 0 ||
-            strcmp(e->d_name, "libng_gl4es.so") == 0) continue;
+            strcmp(e->d_name, "libng_gl4es.so") == 0 ||
+            strcmp(e->d_name, "libpojavexec.so") == 0) continue;
         size_t n = strlen(e->d_name);
         if (n < 4 || strcmp(e->d_name + n - 3, ".so") != 0) continue;
         snprintf(path, sizeof path, "%s/%s", dir, e->d_name);

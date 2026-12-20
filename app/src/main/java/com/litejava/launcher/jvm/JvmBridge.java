@@ -212,6 +212,12 @@ private static void installLibGl(Context context, File destDir) throws Exception
             }
 
             appendLaunchLog(log, "START: launch request");
+            stage = "initialize-pojavexec-android-bridge";
+            appendLaunchLog(log, "BEGIN: " + stage);
+            Class.forName("org.lwjgl.glfw.CallbackBridge", true,
+                    JvmBridge.class.getClassLoader());
+            appendLaunchLog(log, "END: " + stage
+                    + " (Android ART registered before the game JVM)");
             stage = "push-focus";
             appendLaunchLog(log, "BEGIN: " + stage);
             pushFocusIn();
