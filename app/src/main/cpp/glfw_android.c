@@ -13,6 +13,9 @@
 #include <string.h>
 #include <time.h>
 #include <dlfcn.h>
+#include <stdint.h>
+#include <pthread.h>
+#include "touch_queue.h"
 
 #define GLFW_EXPORT __attribute__((visibility("default")))
 #define GLFW_TRUE 1
@@ -24,19 +27,60 @@
 extern ANativeWindow *litejava_acquire_window(void);
 extern void litejava_release_window(ANativeWindow *window);
 
-typedef struct GLFWwindow {
+typedef struct GLFWwindow GLFWwindow;
+typedef void (*GLFWcursorposfun)(GLFWwindow *, double, double);
+typedef void (*GLFWmousebuttonfun)(GLFWwindow *, int, int, int);
+typedef void (*GLFWkeyfun)(GLFWwindow *, int, int, int, int);
+typedef void (*GLFWscrollfun)(GLFWwindow *, double, double);
+typedef void (*GLFWwindowfocusfun)(GLFWwindow *, int);
+typedef void (*GLFWwindowsizefun)(GLFWwindow *, int, int);
+
+struct GLFWwindow {
     ANativeWindow *win;
     EGLSurface surf;
     EGLContext ctx;
     int width;
     int height;
     int should_close;
-} GLFWwindow;
+    int focused;
+    int cursor_mode;
+    double cursor_x;
+    double cursor_y;
+    unsigned char keys[512];
+    unsigned char mouse_buttons[8];
+    GLFWcursorposfun cursor_pos_callback;
+    GLFWmousebuttonfun mouse_button_callback;
+    GLFWkeyfun key_callback;
+    GLFWscrollfun scroll_callback;
+    GLFWwindowfocusfun focus_callback;
+    GLFWwindowsizefun window_size_callback;
+    GLFWwindowsizefun framebuffer_size_callback;
+};
+
+#define GLFW_RELEASE 0
+#define GLFW_PRESS 1
+#define GLFW_REPEAT 2
+#define GLFW_CURSOR 0x00033001
+#define GLFW_CURSOR_NORMAL 0x00034001
+#define GLFW_CURSOR_HIDDEN 0x00034002
+#define GLFW_CURSOR_DISABLED 0x00034003
+#define GLFW_FOCUSED 0x00020001
+#define GLFW_VISIBLE 0x00020004
+#define GLFW_RESIZABLE 0x00020003
+#define GLFW_DECORATED 0x00020005
+#define GLFW_MOUSE_BUTTON_LEFT 0
+#define GLFW_MOUSE_BUTTON_RIGHT 1
+#define GLFW_MOUSE_BUTTON_MIDDLE 2
+#define GLFW_KEY_UNKNOWN -1
+
+/* The Android Java layer writes X11-style input records into liblitejava. */
+extern touch_queue_t g_touch;
 
 static EGLDisplay g_dpy = EGL_NO_DISPLAY;
 static EGLConfig g_cfg;
 static int g_inited = 0;
 static GLFWwindow *g_current = NULL;
+static GLFWwindow *g_window = NULL;
 static struct timespec g_start;
 static int g_major = 3;
 static int g_config_client_version = 3;
@@ -76,6 +120,9 @@ GLFW_EXPORT int glfwInit(void) {
 
 GLFW_EXPORT void glfwTerminate(void) {
     if (!g_inited) return;
+    pthread_mutex_lock(&g_touch.lock);
+    g_touch.grabbed = 0;
+    pthread_mutex_unlock(&g_touch.lock);
     eglTerminate(g_dpy);
     g_inited = 0;
 }
@@ -203,6 +250,9 @@ GLFW_EXPORT GLFWwindow *glfwCreateWindow(int width, int height, const char *titl
     w->ctx = ctx;
     w->width = ANativeWindow_getWidth(win);
     w->height = ANativeWindow_getHeight(win);
+    w->focused = GLFW_TRUE;
+    w->cursor_mode = GLFW_CURSOR_NORMAL;
+    g_window = w;
     __android_log_print(ANDROID_LOG_INFO, "litejava-glfw",
                         "glfwCreateWindow ok: window=%p EGL surface=%p context=%p size=%dx%d",
                         (void *) w, (void *) surf, (void *) ctx,
@@ -217,6 +267,10 @@ GLFW_EXPORT void glfwDestroyWindow(GLFWwindow *w) {
     eglDestroySurface(g_dpy, w->surf);
     litejava_release_window(w->win);
     if (g_current == w) g_current = NULL;
+    if (g_window == w) g_window = NULL;
+    pthread_mutex_lock(&g_touch.lock);
+    g_touch.grabbed = 0;
+    pthread_mutex_unlock(&g_touch.lock);
     free(w);
 }
 
@@ -266,6 +320,112 @@ GLFW_EXPORT void glfwSwapInterval(int interval) {
     eglSwapInterval(g_dpy, interval);
 }
 
+GLFW_EXPORT void glfwSetInputMode(GLFWwindow *w, int mode, int value) {
+    if (w == NULL) return;
+    if (mode == GLFW_CURSOR) {
+        if (value != GLFW_CURSOR_NORMAL && value != GLFW_CURSOR_HIDDEN
+                && value != GLFW_CURSOR_DISABLED) return;
+        w->cursor_mode = value;
+        pthread_mutex_lock(&g_touch.lock);
+        g_touch.grabbed = value == GLFW_CURSOR_DISABLED ? 1 : 0;
+        pthread_mutex_unlock(&g_touch.lock);
+        __android_log_print(ANDROID_LOG_INFO, "litejava-glfw",
+                            "Cursor mode changed: %s",
+                            value == GLFW_CURSOR_DISABLED ? "disabled/grabbed" : "normal");
+    }
+}
+
+GLFW_EXPORT int glfwGetInputMode(GLFWwindow *w, int mode) {
+    if (w == NULL) return 0;
+    if (mode == GLFW_CURSOR) return w->cursor_mode;
+    return 0;
+}
+
+GLFW_EXPORT void glfwSetCursorPos(GLFWwindow *w, double x, double y) {
+    if (w == NULL) return;
+    w->cursor_x = x;
+    w->cursor_y = y;
+}
+
+GLFW_EXPORT void glfwGetCursorPos(GLFWwindow *w, double *x, double *y) {
+    if (w == NULL) return;
+    if (x != NULL) *x = w->cursor_x;
+    if (y != NULL) *y = w->cursor_y;
+}
+
+GLFW_EXPORT int glfwGetKey(GLFWwindow *w, int key) {
+    if (w == NULL || key < 0 || key >= (int) sizeof(w->keys)) return GLFW_RELEASE;
+    return w->keys[key] ? GLFW_PRESS : GLFW_RELEASE;
+}
+
+GLFW_EXPORT int glfwGetMouseButton(GLFWwindow *w, int button) {
+    if (w == NULL || button < 0 || button >= (int) sizeof(w->mouse_buttons))
+        return GLFW_RELEASE;
+    return w->mouse_buttons[button] ? GLFW_PRESS : GLFW_RELEASE;
+}
+
+GLFW_EXPORT int glfwGetWindowAttrib(GLFWwindow *w, int attrib) {
+    if (w == NULL) return GLFW_FALSE;
+    if (attrib == GLFW_FOCUSED) return w->focused ? GLFW_TRUE : GLFW_FALSE;
+    if (attrib == GLFW_VISIBLE) return GLFW_TRUE;
+    if (attrib == GLFW_RESIZABLE || attrib == GLFW_DECORATED) return GLFW_FALSE;
+    return GLFW_FALSE;
+}
+
+GLFW_EXPORT GLFWcursorposfun glfwSetCursorPosCallback(
+        GLFWwindow *w, GLFWcursorposfun callback) {
+    if (w == NULL) return NULL;
+    GLFWcursorposfun previous = w->cursor_pos_callback;
+    w->cursor_pos_callback = callback;
+    return previous;
+}
+
+GLFW_EXPORT GLFWmousebuttonfun glfwSetMouseButtonCallback(
+        GLFWwindow *w, GLFWmousebuttonfun callback) {
+    if (w == NULL) return NULL;
+    GLFWmousebuttonfun previous = w->mouse_button_callback;
+    w->mouse_button_callback = callback;
+    return previous;
+}
+
+GLFW_EXPORT GLFWkeyfun glfwSetKeyCallback(GLFWwindow *w, GLFWkeyfun callback) {
+    if (w == NULL) return NULL;
+    GLFWkeyfun previous = w->key_callback;
+    w->key_callback = callback;
+    return previous;
+}
+
+GLFW_EXPORT GLFWscrollfun glfwSetScrollCallback(GLFWwindow *w, GLFWscrollfun callback) {
+    if (w == NULL) return NULL;
+    GLFWscrollfun previous = w->scroll_callback;
+    w->scroll_callback = callback;
+    return previous;
+}
+
+GLFW_EXPORT GLFWwindowfocusfun glfwSetWindowFocusCallback(
+        GLFWwindow *w, GLFWwindowfocusfun callback) {
+    if (w == NULL) return NULL;
+    GLFWwindowfocusfun previous = w->focus_callback;
+    w->focus_callback = callback;
+    return previous;
+}
+
+GLFW_EXPORT GLFWwindowsizefun glfwSetWindowSizeCallback(
+        GLFWwindow *w, GLFWwindowsizefun callback) {
+    if (w == NULL) return NULL;
+    GLFWwindowsizefun previous = w->window_size_callback;
+    w->window_size_callback = callback;
+    return previous;
+}
+
+GLFW_EXPORT GLFWwindowsizefun glfwSetFramebufferSizeCallback(
+        GLFWwindow *w, GLFWwindowsizefun callback) {
+    if (w == NULL) return NULL;
+    GLFWwindowsizefun previous = w->framebuffer_size_callback;
+    w->framebuffer_size_callback = callback;
+    return previous;
+}
+
 static void *g_gles3_handle = NULL;
 
 GLFW_EXPORT void *glfwGetProcAddress(const char *name) {
@@ -292,8 +452,130 @@ GLFW_EXPORT void *glfwGetProcAddress(const char *name) {
     return proc;
 }
 
+static int x11_key_to_glfw(int code) {
+    switch (code) {
+        case 9: return 256;                 /* Escape */
+        case 10: return 49; case 11: return 50; case 12: return 51;
+        case 13: return 52; case 14: return 53; case 15: return 54;
+        case 16: return 55; case 17: return 56; case 18: return 57;
+        case 19: return 48; case 20: return 45; case 21: return 61;
+        case 22: return 259; case 23: return 258;
+        case 24: return 81; case 25: return 87; case 26: return 69;
+        case 27: return 82; case 28: return 84; case 29: return 89;
+        case 30: return 85; case 31: return 73; case 32: return 79;
+        case 33: return 80; case 34: return 91; case 35: return 93;
+        case 36: return 257; case 37: return 341;
+        case 38: return 65; case 39: return 83; case 40: return 68;
+        case 41: return 70; case 42: return 71; case 43: return 72;
+        case 44: return 74; case 45: return 75; case 46: return 76;
+        case 47: return 59; case 48: return 39; case 49: return 96;
+        case 50: return 340; case 51: return 92;
+        case 52: return 90; case 53: return 88; case 54: return 67;
+        case 55: return 86; case 56: return 66; case 57: return 78;
+        case 58: return 77; case 59: return 44; case 60: return 46;
+        case 61: return 47; case 62: return 344; case 64: return 342;
+        case 65: return 32; case 66: return 280;
+        case 67: return 290; case 68: return 291; case 69: return 292;
+        case 70: return 293; case 71: return 294; case 72: return 295;
+        case 73: return 296; case 74: return 297; case 75: return 298;
+        case 76: return 299; case 77: return 282; case 78: return 281;
+        case 79: return 327; case 80: return 328; case 81: return 329;
+        case 82: return 333; case 83: return 324; case 84: return 325;
+        case 85: return 326; case 86: return 334; case 87: return 321;
+        case 88: return 322; case 89: return 323; case 90: return 320;
+        case 91: return 330; case 95: return 300; case 96: return 301;
+        case 97: return 335; case 98: return 345; case 100: return 346;
+        case 102: return 268; case 103: return 265; case 104: return 266;
+        case 105: return 263; case 106: return 262; case 107: return 269;
+        case 108: return 264; case 109: return 267; case 110: return 260;
+        case 111: return 261; case 118: return 284; case 127: return 348;
+        default: return GLFW_KEY_UNKNOWN;
+    }
+}
+
+static int current_modifiers(const GLFWwindow *w) {
+    if (w == NULL) return 0;
+    int mods = 0;
+    if (w->keys[340] || w->keys[344]) mods |= 0x0001; /* GLFW_MOD_SHIFT */
+    if (w->keys[341] || w->keys[345]) mods |= 0x0002; /* GLFW_MOD_CONTROL */
+    if (w->keys[342] || w->keys[346]) mods |= 0x0004; /* GLFW_MOD_ALT */
+    if (w->keys[343] || w->keys[347]) mods |= 0x0008; /* GLFW_MOD_SUPER */
+    if (w->keys[280]) mods |= 0x0010;                 /* GLFW_MOD_CAPS_LOCK */
+    return mods;
+}
+
+static void dispatch_touch_event(GLFWwindow *w, const touch_xevent_t *event) {
+    if (w == NULL || event == NULL) return;
+
+    switch (event->type) {
+        case 6: /* MotionNotify */
+            w->cursor_x = (double) event->x;
+            w->cursor_y = (double) event->y;
+            if (w->cursor_pos_callback != NULL)
+                w->cursor_pos_callback(w, w->cursor_x, w->cursor_y);
+            break;
+
+        case 4: /* ButtonPress */
+        case 5: { /* ButtonRelease */
+            int button = event->button == 1 ? GLFW_MOUSE_BUTTON_LEFT
+                    : event->button == 3 ? GLFW_MOUSE_BUTTON_RIGHT
+                    : event->button == 2 ? GLFW_MOUSE_BUTTON_MIDDLE
+                    : -1;
+            if (button < 0 || button >= (int) sizeof(w->mouse_buttons)) break;
+            int action = event->type == 4 ? GLFW_PRESS : GLFW_RELEASE;
+            w->mouse_buttons[button] = action == GLFW_PRESS ? 1 : 0;
+            if (w->mouse_button_callback != NULL)
+                w->mouse_button_callback(w, button, action, current_modifiers(w));
+            break;
+        }
+
+        case 2: /* KeyPress */
+        case 3: { /* KeyRelease */
+            int key = x11_key_to_glfw(event->button);
+            if (key == GLFW_KEY_UNKNOWN || key < 0 || key >= (int) sizeof(w->keys)) break;
+            int action = event->type == 2 ? GLFW_PRESS : GLFW_RELEASE;
+            w->keys[key] = action == GLFW_PRESS ? 1 : 0;
+            if (w->key_callback != NULL)
+                w->key_callback(w, key, event->button - 8, action, current_modifiers(w));
+            break;
+        }
+
+        case 9: /* FocusIn */
+            w->focused = GLFW_TRUE;
+            if (w->focus_callback != NULL) w->focus_callback(w, GLFW_TRUE);
+            break;
+
+        case 10: /* FocusOut */
+            w->focused = GLFW_FALSE;
+            memset(w->keys, 0, sizeof(w->keys));
+            memset(w->mouse_buttons, 0, sizeof(w->mouse_buttons));
+            if (w->focus_callback != NULL) w->focus_callback(w, GLFW_FALSE);
+            break;
+
+        default:
+            break;
+    }
+}
+
 GLFW_EXPORT void glfwPollEvents(void) {
-    /* Input arrives through CallbackBridge in phase 2. */
+    GLFWwindow *w = g_current != NULL ? g_current : g_window;
+    if (w == NULL) return;
+
+    touch_xevent_t pending[TOUCH_QUEUE_CAP];
+    unsigned count = 0;
+
+    pthread_mutex_lock(&g_touch.lock);
+    count = g_touch.count;
+    if (count > TOUCH_QUEUE_CAP) count = TOUCH_QUEUE_CAP;
+    for (unsigned i = 0; i < count; i++) {
+        unsigned index = (g_touch.head + i) % TOUCH_QUEUE_CAP;
+        pending[i] = g_touch.ev[index];
+    }
+    g_touch.head = (g_touch.head + count) % TOUCH_QUEUE_CAP;
+    g_touch.count -= count;
+    pthread_mutex_unlock(&g_touch.lock);
+
+    for (unsigned i = 0; i < count; i++) dispatch_touch_event(w, &pending[i]);
 }
 
 GLFW_EXPORT double glfwGetTime(void) {
@@ -317,18 +599,15 @@ GLFW_EXPORT void *glfwDestroyCursor(void) { return NULL; }
 GLFW_EXPORT void *glfwExtensionSupported(void) { return NULL; }
 GLFW_EXPORT void *glfwFocusWindow(void) { return NULL; }
 GLFW_EXPORT void *glfwGetClipboardString(void) { return NULL; }
-GLFW_EXPORT void *glfwGetCursorPos(void) { return NULL; }
 GLFW_EXPORT void *glfwGetGamepadName(void) { return NULL; }
 GLFW_EXPORT void *glfwGetGamepadState(void) { return NULL; }
 GLFW_EXPORT void *glfwGetGammaRamp(void) { return NULL; }
-GLFW_EXPORT void *glfwGetInputMode(void) { return NULL; }
 GLFW_EXPORT void *glfwGetJoystickAxes(void) { return NULL; }
 GLFW_EXPORT void *glfwGetJoystickButtons(void) { return NULL; }
 GLFW_EXPORT void *glfwGetJoystickGUID(void) { return NULL; }
 GLFW_EXPORT void *glfwGetJoystickHats(void) { return NULL; }
 GLFW_EXPORT void *glfwGetJoystickName(void) { return NULL; }
 GLFW_EXPORT void *glfwGetJoystickUserPointer(void) { return NULL; }
-GLFW_EXPORT void *glfwGetKey(void) { return NULL; }
 GLFW_EXPORT void *glfwGetKeyName(void) { return NULL; }
 GLFW_EXPORT void *glfwGetKeyScancode(void) { return NULL; }
 GLFW_EXPORT void *glfwGetMonitorContentScale(void) { return NULL; }
@@ -338,7 +617,6 @@ GLFW_EXPORT void *glfwGetMonitorPos(void) { return NULL; }
 GLFW_EXPORT void *glfwGetMonitorUserPointer(void) { return NULL; }
 GLFW_EXPORT void *glfwGetMonitorWorkarea(void) { return NULL; }
 GLFW_EXPORT void *glfwGetMonitors(void) { return NULL; }
-GLFW_EXPORT void *glfwGetMouseButton(void) { return NULL; }
 GLFW_EXPORT void *glfwGetPlatform(void) { return NULL; }
 GLFW_EXPORT void *glfwGetPrimaryMonitor(void) { return NULL; }
 GLFW_EXPORT void *glfwGetTimerFrequency(void) { return NULL; }
@@ -347,7 +625,6 @@ GLFW_EXPORT void *glfwGetVersion(void) { return NULL; }
 GLFW_EXPORT void *glfwGetVersionString(void) { return NULL; }
 GLFW_EXPORT void *glfwGetVideoMode(void) { return NULL; }
 GLFW_EXPORT void *glfwGetVideoModes(void) { return NULL; }
-GLFW_EXPORT void *glfwGetWindowAttrib(void) { return NULL; }
 GLFW_EXPORT void *glfwGetWindowContentScale(void) { return NULL; }
 GLFW_EXPORT void *glfwGetWindowFrameSize(void) { return NULL; }
 GLFW_EXPORT void *glfwGetWindowMonitor(void) { return NULL; }
@@ -371,26 +648,18 @@ GLFW_EXPORT void *glfwSetCharModsCallback(void) { return NULL; }
 GLFW_EXPORT void *glfwSetClipboardString(void) { return NULL; }
 GLFW_EXPORT void *glfwSetCursor(void) { return NULL; }
 GLFW_EXPORT void *glfwSetCursorEnterCallback(void) { return NULL; }
-GLFW_EXPORT void *glfwSetCursorPos(void) { return NULL; }
-GLFW_EXPORT void *glfwSetCursorPosCallback(void) { return NULL; }
 GLFW_EXPORT void *glfwSetDropCallback(void) { return NULL; }
 GLFW_EXPORT void *glfwSetErrorCallback(void) { return NULL; }
-GLFW_EXPORT void *glfwSetFramebufferSizeCallback(void) { return NULL; }
 GLFW_EXPORT void *glfwSetGamma(void) { return NULL; }
 GLFW_EXPORT void *glfwSetGammaRamp(void) { return NULL; }
-GLFW_EXPORT void *glfwSetInputMode(void) { return NULL; }
 GLFW_EXPORT void *glfwSetJoystickCallback(void) { return NULL; }
 GLFW_EXPORT void *glfwSetJoystickUserPointer(void) { return NULL; }
-GLFW_EXPORT void *glfwSetKeyCallback(void) { return NULL; }
 GLFW_EXPORT void *glfwSetMonitorCallback(void) { return NULL; }
 GLFW_EXPORT void *glfwSetMonitorUserPointer(void) { return NULL; }
-GLFW_EXPORT void *glfwSetMouseButtonCallback(void) { return NULL; }
-GLFW_EXPORT void *glfwSetScrollCallback(void) { return NULL; }
 GLFW_EXPORT void *glfwSetTime(void) { return NULL; }
 GLFW_EXPORT void *glfwSetWindowAspectRatio(void) { return NULL; }
 GLFW_EXPORT void *glfwSetWindowAttrib(void) { return NULL; }
 GLFW_EXPORT void *glfwSetWindowCloseCallback(void) { return NULL; }
-GLFW_EXPORT void *glfwSetWindowFocusCallback(void) { return NULL; }
 GLFW_EXPORT void *glfwSetWindowIcon(void) { return NULL; }
 GLFW_EXPORT void *glfwSetWindowIconifyCallback(void) { return NULL; }
 GLFW_EXPORT void *glfwSetWindowMaximizeCallback(void) { return NULL; }
@@ -400,7 +669,6 @@ GLFW_EXPORT void *glfwSetWindowPos(void) { return NULL; }
 GLFW_EXPORT void *glfwSetWindowPosCallback(void) { return NULL; }
 GLFW_EXPORT void *glfwSetWindowRefreshCallback(void) { return NULL; }
 GLFW_EXPORT void *glfwSetWindowSize(void) { return NULL; }
-GLFW_EXPORT void *glfwSetWindowSizeCallback(void) { return NULL; }
 GLFW_EXPORT void *glfwSetWindowSizeLimits(void) { return NULL; }
 GLFW_EXPORT void *glfwSetWindowTitle(void) { return NULL; }
 GLFW_EXPORT void *glfwSetWindowUserPointer(void) { return NULL; }
