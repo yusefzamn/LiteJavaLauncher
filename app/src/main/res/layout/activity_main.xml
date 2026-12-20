@@ -452,6 +452,17 @@
             </LinearLayout>
         </LinearLayout>
 
+        <Button
+            android:id="@+id/btnShareCrashReport"
+            android:layout_width="match_parent"
+            android:layout_height="46dp"
+            android:layout_marginTop="10dp"
+            android:background="@drawable/bg_btn_play"
+            android:text="مشاركة تقرير الأعطال المنقّى"
+            android:textAllCaps="false"
+            android:textColor="#07140D"
+            android:textStyle="bold" />
+
         <TextView
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
