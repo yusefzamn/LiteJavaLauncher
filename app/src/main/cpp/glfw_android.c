@@ -6,6 +6,7 @@
  */
 #include <EGL/egl.h>
 #include <EGL/eglext.h>
+#include <GLES2/gl2.h>
 #include <android/native_window.h>
 #include <android/log.h>
 #include <stdlib.h>
@@ -38,6 +39,7 @@ static int g_inited = 0;
 static GLFWwindow *g_current = NULL;
 static struct timespec g_start;
 static int g_major = 3;
+static int g_config_client_version = 3;
 
 static void log_info(const char *msg) {
     __android_log_write(ANDROID_LOG_INFO, "litejava-glfw", msg);
@@ -90,30 +92,59 @@ GLFW_EXPORT void glfwWindowHint(int hint, int value) {
 }
 
 static int choose_config(void) {
-    static const EGLint attrs[] = {
+    /* Try a normal GLES3 framebuffer first, then less restrictive GLES3
+     * attributes. Only use an ES2 config as a diagnostic last resort. */
+    static const EGLint es3_full[] = {
         EGL_RED_SIZE, 8, EGL_GREEN_SIZE, 8, EGL_BLUE_SIZE, 8, EGL_ALPHA_SIZE, 8,
         EGL_DEPTH_SIZE, 24, EGL_STENCIL_SIZE, 8,
         EGL_SURFACE_TYPE, EGL_WINDOW_BIT,
         EGL_RENDERABLE_TYPE, EGL_OPENGL_ES3_BIT,
         EGL_NONE
     };
-    EGLint count = 0;
-    EGLBoolean ok = eglChooseConfig(g_dpy, attrs, &g_cfg, 1, &count);
-    if (!ok || count < 1) {
-        log_egl_error("eglChooseConfig(ES3, RGBA8 depth24 stencil8)");
-        __android_log_print(ANDROID_LOG_ERROR, "litejava-glfw",
-                            "eglChooseConfig result=%d count=%d", ok, count);
-        return 0;
+    static const EGLint es3_minimal[] = {
+        EGL_RED_SIZE, 8, EGL_GREEN_SIZE, 8, EGL_BLUE_SIZE, 8, EGL_ALPHA_SIZE, 8,
+        EGL_DEPTH_SIZE, 16, EGL_STENCIL_SIZE, 0,
+        EGL_SURFACE_TYPE, EGL_WINDOW_BIT,
+        EGL_RENDERABLE_TYPE, EGL_OPENGL_ES3_BIT,
+        EGL_NONE
+    };
+    static const EGLint es2_fallback[] = {
+        EGL_RED_SIZE, 8, EGL_GREEN_SIZE, 8, EGL_BLUE_SIZE, 8, EGL_ALPHA_SIZE, 8,
+        EGL_DEPTH_SIZE, 16, EGL_STENCIL_SIZE, 0,
+        EGL_SURFACE_TYPE, EGL_WINDOW_BIT,
+        EGL_RENDERABLE_TYPE, EGL_OPENGL_ES2_BIT,
+        EGL_NONE
+    };
+    const EGLint *candidates[] = { es3_full, es3_minimal, es2_fallback };
+    const char *names[] = { "GLES3 RGBA8 depth24 stencil8",
+                            "GLES3 RGBA8 depth16 stencil0",
+                            "GLES2 RGBA8 depth16 stencil0" };
+    g_config_client_version = 0;
+    for (int i = 0; i < 3; i++) {
+        EGLint count = 0;
+        EGLBoolean ok = eglChooseConfig(g_dpy, candidates[i], &g_cfg, 1, &count);
+        __android_log_print(ANDROID_LOG_INFO, "litejava-glfw",
+                            "eglChooseConfig[%s]: ok=%d count=%d",
+                            names[i], ok, count);
+        if (ok && count > 0) {
+            g_config_client_version = i == 2 ? 2 : 3;
+            EGLint config_id = 0, renderable = 0, depth = 0, stencil = 0;
+            eglGetConfigAttrib(g_dpy, g_cfg, EGL_CONFIG_ID, &config_id);
+            eglGetConfigAttrib(g_dpy, g_cfg, EGL_RENDERABLE_TYPE, &renderable);
+            eglGetConfigAttrib(g_dpy, g_cfg, EGL_DEPTH_SIZE, &depth);
+            eglGetConfigAttrib(g_dpy, g_cfg, EGL_STENCIL_SIZE, &stencil);
+            __android_log_print(ANDROID_LOG_INFO, "litejava-glfw",
+                                "Selected %s: id=%d renderable=0x%x depth=%d stencil=%d",
+                                names[i], config_id, renderable, depth, stencil);
+            if (g_config_client_version < g_major) {
+                __android_log_print(ANDROID_LOG_ERROR, "litejava-glfw",
+                                    "Only GLES2 config available; Minecraft 1.20.x requires GLES3");
+            }
+            return 1;
+        }
     }
-    EGLint config_id = 0, renderable = 0, depth = 0, stencil = 0;
-    eglGetConfigAttrib(g_dpy, g_cfg, EGL_CONFIG_ID, &config_id);
-    eglGetConfigAttrib(g_dpy, g_cfg, EGL_RENDERABLE_TYPE, &renderable);
-    eglGetConfigAttrib(g_dpy, g_cfg, EGL_DEPTH_SIZE, &depth);
-    eglGetConfigAttrib(g_dpy, g_cfg, EGL_STENCIL_SIZE, &stencil);
-    __android_log_print(ANDROID_LOG_INFO, "litejava-glfw",
-                        "EGL config id=%d renderable=0x%x depth=%d stencil=%d",
-                        config_id, renderable, depth, stencil);
-    return 1;
+    log_egl_error("eglChooseConfig(all GLES3/GLES2 candidates)");
+    return 0;
 }
 
 GLFW_EXPORT GLFWwindow *glfwCreateWindow(int width, int height, const char *title,
@@ -140,12 +171,15 @@ GLFW_EXPORT GLFWwindow *glfwCreateWindow(int width, int height, const char *titl
     if (!eglBindAPI(EGL_OPENGL_ES_API)) {
         log_egl_error("eglBindAPI(EGL_OPENGL_ES_API)");
     }
-    EGLint ctx_attrs[] = {EGL_CONTEXT_CLIENT_VERSION, g_major > 0 ? g_major : 3, EGL_NONE};
+    EGLint requested = g_config_client_version < g_major
+            ? g_config_client_version : (g_major > 0 ? g_major : 3);
+    EGLint ctx_attrs[] = {EGL_CONTEXT_CLIENT_VERSION, requested, EGL_NONE};
     __android_log_print(ANDROID_LOG_INFO, "litejava-glfw",
-                        "Creating EGL context: requested GLES%d", ctx_attrs[1]);
+                        "Creating EGL context: requested GLES%d (config supports GLES%d)",
+                        ctx_attrs[1], g_config_client_version);
     EGLContext ctx = eglCreateContext(g_dpy, g_cfg, EGL_NO_CONTEXT, ctx_attrs);
-    if (ctx == EGL_NO_CONTEXT) {
-        log_egl_error("eglCreateContext(requested version)");
+    if (ctx == EGL_NO_CONTEXT && requested == 3 && g_config_client_version == 3) {
+        log_egl_error("eglCreateContext(GLES3)");
         ctx_attrs[1] = 2;
         log_info("Retrying EGL context with GLES2");
         ctx = eglCreateContext(g_dpy, g_cfg, EGL_NO_CONTEXT, ctx_attrs);
@@ -206,7 +240,14 @@ GLFW_EXPORT void glfwMakeContextCurrent(GLFWwindow *w) {
     }
     if (eglMakeCurrent(g_dpy, w->surf, w->surf, w->ctx)) {
         g_current = w;
-        log_info("eglMakeCurrent succeeded");
+        const GLubyte *version = glGetString(GL_VERSION);
+        const GLubyte *renderer = glGetString(GL_RENDERER);
+        const GLubyte *vendor = glGetString(GL_VENDOR);
+        __android_log_print(ANDROID_LOG_INFO, "litejava-glfw",
+                            "eglMakeCurrent ok: GL_VERSION=%s GL_RENDERER=%s GL_VENDOR=%s",
+                            version ? (const char *)version : "(null)",
+                            renderer ? (const char *)renderer : "(null)",
+                            vendor ? (const char *)vendor : "(null)");
     } else {
         log_egl_error("eglMakeCurrent");
     }
