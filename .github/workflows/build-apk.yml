@@ -8,6 +8,7 @@ on:
       - development/amethyst-integration
       - fix/mc-1.20.1-crash-diagnostics
       - fix/glfw-proc-address-fallback
+      - fix/egl-config-fallback-diagnostics
   workflow_dispatch:
 
 jobs:
