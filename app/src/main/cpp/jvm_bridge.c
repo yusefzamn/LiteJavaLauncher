@@ -121,12 +121,12 @@ static void launch_main(JNIEnv *env) {
 static int load_pojavexec_for_game_vm(JNIEnv *env) {
     jclass glfw_class = (*env)->FindClass(env, "org/lwjgl/glfw/GLFW");
     if (glfw_class == NULL || (*env)->ExceptionCheck(env)) {
-        report("PojavExec: game GLFW class is missing from the JVM classpath");
+        /* LWJGL2 games do not ship GLFW and must not initialize PojavExec. */
+        report("PojavExec: GLFW is absent; skipping Android GLFW bridge for LWJGL2");
         if ((*env)->ExceptionCheck(env)) {
-            (*env)->ExceptionDescribe(env);
             (*env)->ExceptionClear(env);
         }
-        return -1;
+        return 1;
     }
 
     jclass bridge_class = (*env)->FindClass(env, "org/lwjgl/glfw/CallbackBridge");
@@ -270,7 +270,8 @@ static void *jvm_thread(void *unused) {
      * Do not rely on Android ART's earlier System.loadLibrary call: each VM
      * must load the bridge through its own owning class loader.
      */
-    if (load_pojavexec_for_game_vm(env) != 0) {
+    int pojavexec_status = load_pojavexec_for_game_vm(env);
+    if (pojavexec_status < 0) {
         snprintf(g_result, sizeof g_result,
                  "JVM أُنشئ لكن تعذر تحميل PojavExec داخل JVM اللعبة");
         report(g_result);
@@ -279,9 +280,11 @@ static void *jvm_thread(void *unused) {
         return NULL;
     }
 
-    /* Save shared-object address ranges after PojavExec is present, so the
-     * next native fault's absolute PC/LR can be resolved from jvm.log. */
-    litejava_crash_dump_maps("after-game-pojavexec-load");
+    /* LWJGL2 has no GLFW and continues through the legacy GL4ES path.
+     * Only dump the post-load map when the LWJGL3 bridge was actually loaded. */
+    if (pojavexec_status == 0) {
+        litejava_crash_dump_maps("after-game-pojavexec-load");
+    }
 
     jclass sys = (*env)->FindClass(env, "java/lang/System");
     jmethodID get_prop = NULL;
