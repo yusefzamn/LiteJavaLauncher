@@ -1,10 +1,10 @@
 /*
  * Native crash reporter for liblitejava.
  *
- * On a fatal signal it appends a backtrace to the game session log, then passes
- * the signal to the handler that was installed before it (the JVM's own handler
- * for implicit null checks, or the default one). So behaviour is unchanged,
- * except that the crash is written to the log first.
+ * Records watched signals before chaining them to the previous runtime handler.
+ * HotSpot and ART deliberately use SIGSEGV for implicit null checks and guard-page
+ * faults, so a logged signal is not necessarily a process crash. A returning
+ * previous handler means the runtime handled or deferred that signal.
  *
  * Lines look like:
  *   [NATIVE] fatal signal 11 (SIGSEGV) tid=30975 fault_addr=0x0
@@ -31,8 +31,11 @@ static const int k_signals[] = { SIGSEGV, SIGBUS, SIGABRT, SIGFPE, SIGILL };
 
 static char g_path[512];
 static struct sigaction g_old[WATCHED];
-static volatile int g_reports = 0;
-static volatile sig_atomic_t g_in_handler = 0;
+static int g_reports = 0;
+/* Signal handlers may run concurrently on different game/JVM threads. Keep the
+ * recursion guard thread-local so one thread cannot mistake another thread's
+ * normal HotSpot SIGSEGV for a recursive fault and reset the process handler. */
+static __thread volatile sig_atomic_t g_in_handler = 0;
 
 static int index_of(int sig) {
     for (int i = 0; i < WATCHED; i++)
@@ -133,24 +136,25 @@ static void crash_handler(int sig, siginfo_t *info, void *uctx) {
         return;
     }
     g_in_handler = 1;
-    if (g_path[0] != 0 && g_reports < MAX_REPORTS) {
-        g_reports++;
-        int fd = open(g_path, O_WRONLY | O_CREAT | O_APPEND, 0644);
-        if (fd >= 0) {
-            void *pcs[MAX_FRAMES];
-            put(fd, "[NATIVE] fatal signal ");
-            put_dec(fd, sig);
-            put(fd, " (");
-            put(fd, signal_name(sig));
-            put(fd, ") tid=");
-            put_dec(fd, (long)syscall(SYS_gettid));
-            put(fd, " fault_addr=");
-            put_hex(fd, (uintptr_t)(info ? info->si_addr : NULL));
-            put(fd, "\n");
-            int nframes = collect_frames(uctx, pcs, MAX_FRAMES);
-            for (int i = 0; i < nframes; i++) print_frame(fd, i, (uintptr_t)pcs[i]);
-            put(fd, "[NATIVE] end\n");
-            close(fd);
+    int fd = -1;
+    if (g_path[0] != 0) {
+        int report_number = __atomic_fetch_add(&g_reports, 1, __ATOMIC_RELAXED);
+        if (report_number < MAX_REPORTS) {
+            fd = open(g_path, O_WRONLY | O_CREAT | O_APPEND, 0644);
+            if (fd >= 0) {
+                void *pcs[MAX_FRAMES];
+                put(fd, "[NATIVE] observed signal ");
+                put_dec(fd, sig);
+                put(fd, " (");
+                put(fd, signal_name(sig));
+                put(fd, ") tid=");
+                put_dec(fd, (long)syscall(SYS_gettid));
+                put(fd, " fault_addr=");
+                put_hex(fd, (uintptr_t)(info ? info->si_addr : NULL));
+                put(fd, " forwarding to previous handler\n");
+                int nframes = collect_frames(uctx, pcs, MAX_FRAMES);
+                for (int i = 0; i < nframes; i++) print_frame(fd, i, (uintptr_t)pcs[i]);
+            }
         }
     }
 
@@ -158,16 +162,28 @@ static void crash_handler(int sig, siginfo_t *info, void *uctx) {
     struct sigaction *old = idx >= 0 ? &g_old[idx] : NULL;
     if (old != NULL && (old->sa_flags & SA_SIGINFO) && old->sa_sigaction) {
         old->sa_sigaction(sig, info, uctx);
+        if (fd >= 0) {
+            put(fd, "[NATIVE] previous handler returned; signal was handled or deferred\n");
+            close(fd);
+        }
         g_in_handler = 0;
         return;
     }
     if (old != NULL && !(old->sa_flags & SA_SIGINFO) && old->sa_handler != SIG_DFL
         && old->sa_handler != SIG_IGN && old->sa_handler != NULL) {
         old->sa_handler(sig);
+        if (fd >= 0) {
+            put(fd, "[NATIVE] previous handler returned; signal was handled or deferred\n");
+            close(fd);
+        }
         g_in_handler = 0;
         return;
     }
-    /* No previous handler: returning re-runs the faulting instruction, which then kills the process. */
+    if (fd >= 0) {
+        put(fd, "[NATIVE] no previous handler; restoring default action\n");
+        close(fd);
+    }
+    /* With no previous handler, restore the default action so the fault terminates normally. */
     g_in_handler = 0;
     signal(sig, SIG_DFL);
 }
