@@ -181,6 +181,40 @@ void litejava_crash_set_path(const char *path) {
     g_path[sizeof g_path - 1] = 0;
 }
 
+/* Capture process mappings at a safe point, outside the signal handler.
+ * The absolute PC/LR values in a later crash report can then be mapped to the
+ * owning shared object and its load range without calling dladdr() in a signal.
+ */
+void litejava_crash_dump_maps(const char *label) {
+    if (g_path[0] == 0) return;
+    int maps = open("/proc/self/maps", O_RDONLY);
+    if (maps < 0) return;
+    int out = open(g_path, O_WRONLY | O_CREAT | O_APPEND, 0644);
+    if (out < 0) { close(maps); return; }
+
+    put(out, "\\n[NATIVE] maps begin: ");
+    put(out, label != NULL ? label : "checkpoint");
+    put(out, "\\n");
+    char buffer[8192];
+    size_t total = 0;
+    const size_t limit = 512 * 1024;
+    ssize_t n;
+    while (total < limit && (n = read(maps, buffer,
+            (limit - total) < sizeof(buffer) ? (size_t)(limit - total) : sizeof(buffer))) > 0) {
+        ssize_t offset = 0;
+        while (offset < n) {
+            ssize_t written = write(out, buffer + offset, (size_t)(n - offset));
+            if (written <= 0) break;
+            offset += written;
+        }
+        total += (size_t)offset;
+        if (offset < n) break;
+    }
+    put(out, "[NATIVE] maps end\\n");
+    close(out);
+    close(maps);
+}
+
 void litejava_crash_install(void) {
     for (int i = 0; i < WATCHED; i++) {
         struct sigaction cur;
