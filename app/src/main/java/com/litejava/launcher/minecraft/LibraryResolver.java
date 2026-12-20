@@ -50,6 +50,16 @@ public final class LibraryResolver {
     }
 
     public static Artifact resolve(JSONObject library) throws IOException {
+
+        // Override: Mojang removed jinput-platform 2.0.5 (404) for Minecraft 1.12.2.
+        // Use Maven Central copy instead.
+        String jinputName = library.optString("name", "");
+        if (jinputName.startsWith("net.java.jinput:jinput-platform:")) {
+            String jinputPath = "net/java/jinput/jinput-platform/2.0.5/jinput-platform-2.0.5.jar";
+            String jinputUrl = "https://repo1.maven.org/maven2/" + jinputPath;
+            return new Artifact(jinputPath, jinputUrl, "");
+        }
+
         Artifact jnaOverride = jnaAndroidOverride(library);
         if (jnaOverride != null) return jnaOverride;
 
