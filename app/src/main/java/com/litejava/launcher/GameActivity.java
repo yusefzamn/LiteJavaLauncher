@@ -137,6 +137,15 @@ public class GameActivity extends Activity implements SurfaceHolder.Callback {
         boolean cameraHandled = false;
 
         if (overlay != null && !editMode) {
+            if (e.getActionMasked() == MotionEvent.ACTION_DOWN) {
+                // The first game touch may arrive after Android's initial focus callback,
+                // so refresh GLFW focus once a real game window is already visible.
+                try {
+                    CallbackBridge.setWindowFocused(true);
+                } catch (Throwable error) {
+                    logGameActivity("PojavExec touch-focus refresh failed", error);
+                }
+            }
             int[] decorLocation = new int[2];
             int[] overlayLocation = new int[2];
 
@@ -389,6 +398,8 @@ public class GameActivity extends Activity implements SurfaceHolder.Callback {
             logGameActivity("before-JvmBridge-setSurface", null);
             JvmBridge.setSurface(holder.getSurface());
             logGameActivity("after-setSurface", null);
+            CallbackBridge.sendScreenSize(GAME_WIDTH, GAME_HEIGHT);
+            logGameActivity("PojavExec logical input size set to 854x480", null);
             surfaceReady = true;
             ensureInventoryFrame();
         } catch (Throwable error) {
