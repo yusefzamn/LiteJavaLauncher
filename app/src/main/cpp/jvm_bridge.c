@@ -204,7 +204,7 @@ static void *jvm_thread(void *unused) {
 
     snprintf(home_opt, sizeof home_opt, "-Djava.home=%s", g_home);
     snprintf(cp_opt, sizeof cp_opt, "-Djava.class.path=%s", g_classpath);
-    JavaVMOption opts[8];
+    JavaVMOption opts[10];
     opts[0].optionString = home_opt;
     opts[0].extraInfo = NULL;
     opts[1].optionString = cp_opt;
@@ -213,7 +213,10 @@ static void *jvm_thread(void *unused) {
     snprintf(xmx_opt, sizeof xmx_opt, "-Xmx%dm", g_xmx_mb);
     opts[2].optionString = xmx_opt;
     opts[2].extraInfo = NULL;
-    snprintf(lib_opt, sizeof lib_opt, "-Djava.library.path=%s/lib", g_home);
+    /* LWJGL modules from the Android AAR live in nativeLibraryDir. Keep the
+     * runtime's private lib directory first, then expose the packaged modules. */
+    snprintf(lib_opt, sizeof lib_opt, "-Djava.library.path=%s/lib:%s",
+             g_home, g_native_lib_dir);
     opts[3].optionString = lib_opt;
     opts[3].extraInfo = NULL;
     snprintf(tmp_opt, sizeof tmp_opt, "-Djava.io.tmpdir=%s", g_tmp);
@@ -227,9 +230,13 @@ static void *jvm_thread(void *unused) {
     opts[6].extraInfo = NULL;
     opts[7].optionString = "-Dorg.lwjgl.system.allocator=system";
     opts[7].extraInfo = NULL;
+    opts[8].optionString = "-Dorg.lwjgl.opengl.libname=libng_gl4es.so";
+    opts[8].extraInfo = NULL;
+    opts[9].optionString = "-Dorg.lwjgl.freetype.libname=libfreetype.so";
+    opts[9].extraInfo = NULL;
     JavaVMInitArgs vm_args;
     vm_args.version = JNI_VERSION_1_6;
-    vm_args.nOptions = 8;
+    vm_args.nOptions = 10;
     vm_args.options = opts;
     vm_args.ignoreUnrecognized = JNI_TRUE;
 
