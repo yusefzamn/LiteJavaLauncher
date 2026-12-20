@@ -11,6 +11,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <time.h>
+#include <dlfcn.h>
 
 #define GLFW_EXPORT __attribute__((visibility("default")))
 #define GLFW_TRUE 1
@@ -224,8 +225,30 @@ GLFW_EXPORT void glfwSwapInterval(int interval) {
     eglSwapInterval(g_dpy, interval);
 }
 
+static void *g_gles3_handle = NULL;
+
 GLFW_EXPORT void *glfwGetProcAddress(const char *name) {
-    return (void *) eglGetProcAddress(name);
+    if (name == NULL || name[0] == '\0') return NULL;
+
+    /* EGL resolves extension entry points. Some Android EGL drivers do not
+     * return core GLES symbols here, so fall back to the process symbol table
+     * and then the public GLESv3 library used by the current context. */
+    void *proc = (void *) eglGetProcAddress(name);
+    if (proc != NULL) return proc;
+
+    proc = dlsym(RTLD_DEFAULT, name);
+    if (proc != NULL) return proc;
+
+    if (g_gles3_handle == NULL)
+        g_gles3_handle = dlopen("libGLESv3.so", RTLD_NOW | RTLD_LOCAL);
+    if (g_gles3_handle != NULL)
+        proc = dlsym(g_gles3_handle, name);
+
+    if (proc == NULL) {
+        __android_log_print(ANDROID_LOG_ERROR, "litejava-glfw",
+                            "OpenGL symbol unavailable: %s", name);
+    }
+    return proc;
 }
 
 GLFW_EXPORT void glfwPollEvents(void) {
