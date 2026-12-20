@@ -29,6 +29,8 @@ import com.litejava.launcher.minecraft.RuntimeStatus;
 import com.litejava.launcher.performance.WeakDeviceConfig;
 import org.json.JSONObject;
 import java.io.File;
+import java.io.BufferedReader;
+import java.io.InputStreamReader;
 import java.io.FileInputStream;
 import java.io.FileOutputStream;
 import java.io.FileWriter;
@@ -58,7 +60,7 @@ public class MainActivity extends Activity {
     private TextView tvDeviceInfo, tvJavaStatus, tvPlayStatus, tvRamValue, tvConfigSummary, tvLogs;
     private ProgressBar javaProgress, playProgress;
     private AutoCompleteTextView versionPicker;
-    private Button btnPlay, btnRefresh, btnDiagnostics, btnExportLogs, btnClearLogs;
+    private Button btnPlay, btnRefresh, btnDiagnostics, btnExportLogs, btnClearLogs, btnShareCrashReport;
     private Button btnInstallJava, btnCheckJava;
     private Spinner javaVersionPicker;
     private TextView tvJavaVersions;
@@ -123,6 +125,7 @@ public class MainActivity extends Activity {
         btnDiagnostics = findViewById(R.id.btnDiagnostics);
         btnExportLogs = findViewById(R.id.btnExportLogs);
         btnClearLogs = findViewById(R.id.btnClearLogs);
+        btnShareCrashReport = findViewById(R.id.btnShareCrashReport);
     }
 
     // ---------- Performance ----------
@@ -222,6 +225,7 @@ public class MainActivity extends Activity {
         btnCheckJava.setOnClickListener(v -> runDiagnostics());
         btnExportLogs.setOnClickListener(v -> chooseLogExport());
         btnClearLogs.setOnClickListener(v -> clearLogs());
+        btnShareCrashReport.setOnClickListener(v -> confirmShareCrashReport());
     }
 
     private void setBusy(boolean value) {
@@ -613,6 +617,69 @@ public class MainActivity extends Activity {
             w.write("");
         } catch (IOException ignored) { }
         appendLog("INFO", "تم مسح السجل.");
+    }
+
+    private void confirmShareCrashReport() {
+        new AlertDialog.Builder(this)
+                .setTitle("مشاركة تقرير الأعطال")
+                .setMessage("سيتم تجهيز تقرير مختصر من jvm.log بعد تنقية القيم الحساسة. لن يُرسل تلقائياً؛ اختر أنت تطبيق المشاركة. إذا نشرت التقرير في GitHub فسيكون مرئياً للعامة.")
+                .setNegativeButton("إلغاء", null)
+                .setPositiveButton("متابعة", (dialog, which) -> shareCrashReport())
+                .show();
+    }
+
+    private void shareCrashReport() {
+        File log = new File(android.os.Environment.getExternalStorageDirectory(),
+                "LiteJavaLauncher/jvm.log");
+        String version = prefs.getString(PREF_MINECRAFT_VERSION, "غير محدد");
+        String javaSelection = prefs.getString(PREF_JAVA_SELECTION, "auto");
+        String javaVersion = "auto".equals(javaSelection) ? "تلقائي" : javaSelection;
+        StringBuilder report = new StringBuilder();
+        report.append("LiteJavaLauncher crash report\\n")
+                .append("Device: ").append(Build.MANUFACTURER).append(" ").append(Build.MODEL).append("\\n")
+                .append("Android: ").append(Build.VERSION.RELEASE).append(" (API ").append(Build.VERSION.SDK_INT).append(")\\n")
+                .append("Minecraft: ").append(version).append("\\n")
+                .append("Java selection: ").append(javaVersion).append("\\n\\n")
+                .append("===== Sanitized jvm.log (last 260 lines) =====\\n")
+                .append(readSanitizedTail(log, 260, 42000));
+        if (!log.isFile()) report.append("\\n[jvm.log not found]");
+        Intent send = new Intent(Intent.ACTION_SEND);
+        send.setType("text/plain");
+        send.putExtra(Intent.EXTRA_SUBJECT, "LiteJavaLauncher crash report - Minecraft " + version);
+        send.putExtra(Intent.EXTRA_TEXT, report.toString());
+        try {
+            startActivity(Intent.createChooser(send, "مشاركة تقرير الأعطال"));
+        } catch (Exception error) {
+            Toast.makeText(this, "تعذرت مشاركة التقرير: " + error.getMessage(), Toast.LENGTH_LONG).show();
+        }
+    }
+
+    private String readSanitizedTail(File file, int maxLines, int maxChars) {
+        if (!file.isFile()) return "[jvm.log not found]";
+        ArrayList<String> lines = new ArrayList<>();
+        try (BufferedReader reader = new BufferedReader(
+                new InputStreamReader(new FileInputStream(file), "UTF-8"))) {
+            String line;
+            while ((line = reader.readLine()) != null) {
+                String clean;
+                if (line.matches("(?i).*(access[_-]?token|refresh[_-]?token|client[_-]?secret|authorization|password|passwd|bearer)\\s*[:=].*")) {
+                    clean = "[REDACTED: sensitive value]";
+                } else {
+                    clean = line.replaceAll("(?i)(token|code|secret|password)=([^&\\s]+)", "$1=[REDACTED]")
+                            .replaceAll("[A-Z0-9._%+-]+@[A-Z0-9.-]+\\.[A-Z]{2,}", "[EMAIL REDACTED]");
+                }
+                lines.add(clean);
+                if (lines.size() > maxLines) lines.remove(0);
+            }
+        } catch (IOException error) {
+            return "[Unable to read jvm.log: " + error.getClass().getSimpleName() + "]";
+        }
+        StringBuilder result = new StringBuilder();
+        for (String line : lines) result.append(line).append('\\n');
+        if (result.length() > maxChars) {
+            return "[Earlier report text omitted]\\n" + result.substring(result.length() - maxChars);
+        }
+        return result.toString();
     }
 
     private void chooseLogExport() {
