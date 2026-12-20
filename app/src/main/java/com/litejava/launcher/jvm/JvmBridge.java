@@ -212,6 +212,8 @@ private static void installLibGl(Context context, File destDir) throws Exception
             }
 
             appendLaunchLog(log, "START: launch request");
+            installCrashLog(log.getAbsolutePath());
+            appendLaunchLog(log, "NATIVE crash handler installed: " + log.getAbsolutePath());
             stage = "initialize-pojavexec-android-bridge";
             appendLaunchLog(log, "BEGIN: " + stage);
             Class.forName("org.lwjgl.glfw.CallbackBridge", true,
