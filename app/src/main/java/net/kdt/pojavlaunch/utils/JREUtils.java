@@ -7,6 +7,8 @@ package net.kdt.pojavlaunch.utils;
 public final class JREUtils {
     private JREUtils() {}
 
+    // Exact JNI API exported by Amethyst/PojavExec's libpojavexec.so.
+    public static native void setupBridgeWindow(Object surface);
     public static native void releaseBridgeWindow();
 
     static {
