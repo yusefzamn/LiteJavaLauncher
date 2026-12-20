@@ -7,6 +7,7 @@ on:
       - master
       - development/amethyst-integration
       - fix/mc-1.20.1-crash-diagnostics
+      - fix/glfw-proc-address-fallback
   workflow_dispatch:
 
 jobs:
