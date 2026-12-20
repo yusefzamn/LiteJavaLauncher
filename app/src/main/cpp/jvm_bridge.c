@@ -226,87 +226,61 @@ static int load_pojavexec_for_game_vm(JNIEnv *env) {
 }
 
 /*
- * Java's UnixNativeDispatcher initializes the default filesystem by loading
- * libnio.so. On Android, libnio.so has a DT_NEEDED dependency on libnet.so.
- * Load libnet through the same bootstrap class loader before filesystem
- * initialization, so both libraries use the same Android linker namespace.
+ * Preload the JDK's native filesystem dependency chain in the same Bionic
+ * linker namespace as the embedded JVM. Loading libnet through Runtime from
+ * the bootstrap loader can make the JVM report success while libnio.so,
+ * loaded from Android's class-loader namespace, still cannot resolve its
+ * DT_NEEDED entry for libnet.so.
+ *
+ * Keep the order explicit: libjava provides JDK JNI symbols, libnet depends
+ * on the JDK base library, and libnio depends on libnet. A direct dlopen here
+ * shares the namespace used by this JNI bridge and libjvm.
  */
-static int load_jdk_net_for_boot_loader(JNIEnv *env) {
-    /* FindClass on a native-attached thread uses the system class loader,
-     * which cannot resolve JDK-internal sun.nio classes on this Java 8 build.
-     * java.lang.Class is guaranteed to be bootstrap-loaded; using it as the
-     * Runtime.loadLibrary0 owner resolves libnet in the bootstrap namespace. */
-    jclass owner_class = (*env)->FindClass(env, "java/lang/Class");
-    if (owner_class == NULL || (*env)->ExceptionCheck(env)) {
-        report("JDK native preload: bootstrap java.lang.Class is unavailable");
-        clear_exception(env);
-        return -1;
-    }
-    char net_path[1200];
-    snprintf(net_path, sizeof net_path, "%s/lib/aarch64/libnet.so", g_home);
-    if (access(net_path, R_OK) != 0) {
-        snprintf(net_path, sizeof net_path, "%s/lib/libnet.so", g_home);
-        if (access(net_path, R_OK) != 0) {
-            report("JDK native preload: libnet.so is missing from the Java runtime");
-            (*env)->DeleteLocalRef(env, owner_class);
-            return -1;
+static int preload_jdk_native_dependencies(void) {
+    const char *names[] = {"libjava.so", "libnet.so", "libnio.so"};
+    const char *subdirs[] = {"lib/aarch64", "lib"};
+    int status = 0;
+
+    for (size_t i = 0; i < sizeof(names) / sizeof(names[0]); i++) {
+        char path[1200];
+        int found = 0;
+        for (size_t j = 0; j < sizeof(subdirs) / sizeof(subdirs[0]); j++) {
+            snprintf(path, sizeof path, "%s/%s/%s", g_home, subdirs[j], names[i]);
+            if (access(path, R_OK) == 0) {
+                found = 1;
+                break;
+            }
+        }
+        if (!found) {
+            char message[1400];
+            snprintf(message, sizeof message,
+                     "JDK linker preload: %s not present under runtime home", names[i]);
+            report(message);
+            if (strcmp(names[i], "libnet.so") == 0 ||
+                strcmp(names[i], "libnio.so") == 0) status = -1;
+            continue;
+        }
+
+        dlerror();
+        void *loaded = dlopen(path, RTLD_NOW | RTLD_GLOBAL);
+        if (loaded == NULL) {
+            const char *error = dlerror();
+            char message[1800];
+            snprintf(message, sizeof message,
+                     "JDK linker preload: failed %s: %s",
+                     names[i], error != NULL ? error : "unknown linker error");
+            report(message);
+            if (strcmp(names[i], "libnet.so") == 0 ||
+                strcmp(names[i], "libnio.so") == 0) status = -1;
+        } else {
+            char message[1400];
+            snprintf(message, sizeof message,
+                     "JDK linker preload: %s loaded in the JVM linker namespace from %s",
+                     names[i], path);
+            report(message);
         }
     }
-    char net_msg[1400];
-    snprintf(net_msg, sizeof net_msg, "JDK native preload: resolving libnet.so from %s", net_path);
-    report(net_msg);
-
-    jclass runtime_class = (*env)->FindClass(env, "java/lang/Runtime");
-    if (runtime_class == NULL || (*env)->ExceptionCheck(env)) {
-        report("JDK native preload: cannot resolve java.lang.Runtime");
-        clear_exception(env);
-        (*env)->DeleteLocalRef(env, owner_class);
-        return -1;
-    }
-
-    jmethodID get_runtime = (*env)->GetStaticMethodID(
-            env, runtime_class, "getRuntime", "()Ljava/lang/Runtime;");
-    jmethodID load_library = (*env)->GetMethodID(
-            env, runtime_class, "loadLibrary0",
-            "(Ljava/lang/Class;Ljava/lang/String;)V");
-    if (get_runtime == NULL || load_library == NULL || (*env)->ExceptionCheck(env)) {
-        report("JDK native preload: cannot resolve Runtime.loadLibrary0");
-        clear_exception(env);
-        (*env)->DeleteLocalRef(env, runtime_class);
-        (*env)->DeleteLocalRef(env, owner_class);
-        return -1;
-    }
-
-    jobject runtime = (*env)->CallStaticObjectMethod(env, runtime_class, get_runtime);
-    jstring library_name = (*env)->NewStringUTF(env, "net");
-    if (runtime == NULL || library_name == NULL || (*env)->ExceptionCheck(env)) {
-        report("JDK native preload: cannot prepare libnet.so load");
-        clear_exception(env);
-        if (library_name != NULL) (*env)->DeleteLocalRef(env, library_name);
-        if (runtime != NULL) (*env)->DeleteLocalRef(env, runtime);
-        (*env)->DeleteLocalRef(env, runtime_class);
-        (*env)->DeleteLocalRef(env, owner_class);
-        return -1;
-    }
-
-    (*env)->CallVoidMethod(env, runtime, load_library, owner_class, library_name);
-    if ((*env)->ExceptionCheck(env)) {
-        report("JDK native preload: loading libnet.so through bootstrap class loader failed");
-        (*env)->ExceptionDescribe(env);
-        clear_exception(env);
-        (*env)->DeleteLocalRef(env, library_name);
-        (*env)->DeleteLocalRef(env, runtime);
-        (*env)->DeleteLocalRef(env, runtime_class);
-        (*env)->DeleteLocalRef(env, owner_class);
-        return -1;
-    }
-
-    report("JDK native preload: libnet.so loaded by UnixNativeDispatcher class loader");
-    (*env)->DeleteLocalRef(env, library_name);
-    (*env)->DeleteLocalRef(env, runtime);
-    (*env)->DeleteLocalRef(env, runtime_class);
-    (*env)->DeleteLocalRef(env, owner_class);
-    return 0;
+    return status;
 }
 
 static void *jvm_thread(void *unused) {
@@ -329,6 +303,11 @@ static void *jvm_thread(void *unused) {
         sem_post(&g_done);
         return NULL;
     }
+    int jdk_native_status = preload_jdk_native_dependencies();
+    if (jdk_native_status < 0) {
+        report("JDK linker preload warning: filesystem native dependencies may still fail");
+    }
+
     CreateVM_t create = (CreateVM_t)dlsym(handle, "JNI_CreateJavaVM");
     if (create == NULL) {
         snprintf(g_result, sizeof g_result, "لم يُعثر على JNI_CreateJavaVM");
@@ -399,13 +378,6 @@ static void *jvm_thread(void *unused) {
         sem_post(&g_done);
         (*g_vm)->DetachCurrentThread(g_vm);
         return NULL;
-    }
-
-    /* Resolve libnet in the bootstrap class loader before URLClassLoader and
-     * FilePermission initialize UnixNativeDispatcher/libnio. */
-    int jdk_net_status = load_jdk_net_for_boot_loader(env);
-    if (jdk_net_status < 0) {
-        report("JDK native preload warning: Minecraft startup may still fail while loading libnio.so");
     }
 
     /* LWJGL2 has no GLFW and continues through the legacy GL4ES path.
