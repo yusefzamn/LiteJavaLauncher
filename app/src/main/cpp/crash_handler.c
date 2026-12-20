@@ -192,7 +192,7 @@ void litejava_crash_dump_maps(const char *label) {
     int out = open(g_path, O_WRONLY | O_CREAT | O_APPEND, 0644);
     if (out < 0) { close(maps); return; }
 
-    put(out, "\\n[NATIVE] maps begin: ");
+    put(out, "\n[NATIVE] maps begin: ");
     put(out, label != NULL ? label : "checkpoint");
     put(out, "\\n");
     char buffer[8192];
@@ -210,7 +210,7 @@ void litejava_crash_dump_maps(const char *label) {
         total += (size_t)offset;
         if (offset < n) break;
     }
-    put(out, "[NATIVE] maps end\\n");
+    put(out, "[NATIVE] maps end\n");
     close(out);
     close(maps);
 }
