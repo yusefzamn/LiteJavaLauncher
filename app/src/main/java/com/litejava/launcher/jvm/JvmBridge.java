@@ -117,6 +117,110 @@ public final class JvmBridge {
         return "JNA Android: تم تنزيل 5.13.0 والتحقق من SHA-1 بنجاح.";
     }
 
+
+    /**
+     * Verifies the actual Minecraft client archive before creating the JVM classpath.
+     * A missing or damaged client JAR is repaired from the URL in Mojang metadata.
+     */
+    private static String ensureClientMainJar(File versionDir, JSONObject meta,
+                                              String mainClass) throws Exception {
+        JSONObject downloads = meta.optJSONObject("downloads");
+        JSONObject client = downloads == null ? null : downloads.optJSONObject("client");
+        if (client == null) {
+            throw new IllegalStateException("بيانات الإصدار لا تحتوي على downloads.client");
+        }
+
+        File jar = new File(versionDir, versionDir.getName() + ".jar");
+        String expectedSha1 = client.optString("sha1", "");
+        long expectedSize = client.optLong("size", -1L);
+        String mainEntry = mainClass.replace('.', '/') + ".class";
+
+        boolean valid = jar.isFile() && jar.length() > 0;
+        if (valid && expectedSize > 0 && jar.length() != expectedSize) valid = false;
+        if (valid && !expectedSha1.isEmpty()
+                && !sha1File(jar).equalsIgnoreCase(expectedSha1)) valid = false;
+        if (valid) {
+            try (ZipFile zip = new ZipFile(jar)) {
+                valid = zip.getEntry(mainEntry) != null;
+            } catch (Exception corruptArchive) {
+                valid = false;
+            }
+        }
+        if (valid) {
+            return "Minecraft client JAR verified: " + jar.length()
+                    + " bytes; contains " + mainEntry;
+        }
+
+        String address = client.optString("url", "");
+        if (address.isEmpty()) {
+            throw new IllegalStateException("ملف اللعبة الأساسي مفقود أو تالف ولا يوجد رابط لإصلاحه: "
+                    + jar.getAbsolutePath());
+        }
+
+        File parent = jar.getParentFile();
+        if (parent != null && !parent.isDirectory() && !parent.mkdirs()) {
+            throw new java.io.IOException("تعذر إنشاء مجلد ملف اللعبة: " + parent);
+        }
+        File temp = new File(jar.getPath() + ".repair.part");
+        if (temp.exists() && !temp.delete()) {
+            throw new java.io.IOException("تعذر حذف ملف إصلاح Minecraft المؤقت: " + temp);
+        }
+
+        HttpURLConnection connection = (HttpURLConnection) new URL(address).openConnection();
+        connection.setConnectTimeout(20000);
+        connection.setReadTimeout(60000);
+        connection.setInstanceFollowRedirects(true);
+        connection.setRequestProperty("User-Agent", "LiteJavaLauncher/1.0");
+        try {
+            int code = connection.getResponseCode();
+            if (code < 200 || code >= 300) {
+                throw new java.io.IOException("HTTP " + code + " أثناء إصلاح ملف Minecraft");
+            }
+            try (InputStream in = connection.getInputStream();
+                 OutputStream out = new FileOutputStream(temp)) {
+                byte[] buffer = new byte[32768];
+                int count;
+                while ((count = in.read(buffer)) != -1) out.write(buffer, 0, count);
+            }
+        } catch (Exception error) {
+            temp.delete();
+            throw error;
+        } finally {
+            connection.disconnect();
+        }
+
+        if (expectedSize > 0 && temp.length() != expectedSize) {
+            temp.delete();
+            throw new java.io.IOException("حجم ملف Minecraft بعد التنزيل غير مطابق للبيانات الرسمية: "
+                    + temp.length() + " / " + expectedSize);
+        }
+        if (!expectedSha1.isEmpty() && !sha1File(temp).equalsIgnoreCase(expectedSha1)) {
+            temp.delete();
+            throw new java.io.IOException("فشل SHA-1 لملف Minecraft client بعد إعادة التنزيل");
+        }
+        try (ZipFile zip = new ZipFile(temp)) {
+            if (zip.getEntry(mainEntry) == null) {
+                temp.delete();
+                throw new java.io.IOException("ملف Minecraft الرسمي لا يحتوي على كلاس التشغيل "
+                        + mainEntry);
+            }
+        } catch (Exception invalidArchive) {
+            temp.delete();
+            throw invalidArchive;
+        }
+
+        if (jar.exists() && !jar.delete()) {
+            temp.delete();
+            throw new java.io.IOException("تعذر استبدال ملف Minecraft التالف: " + jar);
+        }
+        if (!temp.renameTo(jar)) {
+            temp.delete();
+            throw new java.io.IOException("تعذر تثبيت ملف Minecraft بعد إصلاحه: " + jar);
+        }
+        return "تم إصلاح ملف Minecraft client والتحقق منه: " + jar.length()
+                + " bytes; contains " + mainEntry;
+    }
+
     private static boolean attempted;
 
     private JvmBridge() {}
@@ -296,6 +400,11 @@ private static void installLibGl(Context context, File destDir) throws Exception
             boolean lwjgl3 = usesLwjgl3(meta);
             appendLaunchLog(log, "END: " + stage + " mainClass=" + mainClass
                     + " lwjgl3=" + lwjgl3);
+
+            stage = "verify-client-main-jar";
+            appendLaunchLog(log, "BEGIN: " + stage);
+            String clientJarStatus = ensureClientMainJar(versionDir, meta, mainClass);
+            appendLaunchLog(log, "END: " + stage + " " + clientJarStatus);
             if (lwjgl3) {
                 stage = "initialize-pojavexec-android-bridge";
                 appendLaunchLog(log, "BEGIN: " + stage);

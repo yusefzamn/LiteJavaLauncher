@@ -68,10 +68,43 @@ static void launch_main(JNIEnv *env) {
     for (char *p = internal; *p != '\0'; p++) {
         if (*p == '.') *p = '/';
     }
+    char loading_msg[384];
+    snprintf(loading_msg, sizeof loading_msg, "Loading Minecraft main class: %s", g_main);
+    report(loading_msg);
+
     jclass main_cls = (*env)->FindClass(env, internal);
     if (main_cls == NULL) {
-        clear_exception(env);
-        report("لم يُعثر على كلاس التشغيل");
+        if ((*env)->ExceptionCheck(env)) {
+            (*env)->ExceptionDescribe(env);
+            clear_exception(env);
+        }
+        char missing_msg[384];
+        snprintf(missing_msg, sizeof missing_msg,
+                 "لم يُعثر على كلاس التشغيل: %s", g_main);
+        report(missing_msg);
+
+        jclass system_cls = (*env)->FindClass(env, "java/lang/System");
+        if (system_cls != NULL) {
+            jmethodID get_property = (*env)->GetStaticMethodID(
+                    env, system_cls, "getProperty",
+                    "(Ljava/lang/String;)Ljava/lang/String;");
+            jstring property_name = (*env)->NewStringUTF(env, "java.class.path");
+            if (get_property != NULL && property_name != NULL) {
+                jstring property_value = (jstring)(*env)->CallStaticObjectMethod(
+                        env, system_cls, get_property, property_name);
+                if (property_value != NULL && !(*env)->ExceptionCheck(env)) {
+                    const char *value = (*env)->GetStringUTFChars(env, property_value, NULL);
+                    if (value != NULL) {
+                        char cp_msg[5000];
+                        snprintf(cp_msg, sizeof cp_msg,
+                                 "JVM effective classpath: %.4700s", value);
+                        report(cp_msg);
+                        (*env)->ReleaseStringUTFChars(env, property_value, value);
+                    }
+                }
+            }
+            clear_exception(env);
+        }
         return;
     }
     jmethodID main_id = (*env)->GetStaticMethodID(env, main_cls, "main", "([Ljava/lang/String;)V");
