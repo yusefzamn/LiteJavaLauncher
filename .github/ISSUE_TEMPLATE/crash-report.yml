@@ -1,0 +1,39 @@
+name: تقرير عطل في اللانشر
+description: إرسال تقرير تشخيصي منقّى لمشكلة تشغيل Minecraft.
+title: "[Crash] "
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        لا تضع كلمات مرور أو رموز تسجيل الدخول أو بيانات حساب Microsoft. التقارير المنشورة هنا عامة.
+  - type: input
+    id: minecraft_version
+    attributes:
+      label: إصدار Minecraft
+      placeholder: "1.20.1"
+    validations:
+      required: true
+  - type: input
+    id: java_version
+    attributes:
+      label: إصدار Java
+      placeholder: "17"
+    validations:
+      required: true
+  - type: textarea
+    id: crash_report
+    attributes:
+      label: تقرير الأعطال المنقّى
+      description: الصق النص الذي أنشأه زر «مشاركة تقرير الأعطال المنقّى».
+      render: text
+      placeholder: الصق التقرير هنا
+    validations:
+      required: true
+  - type: checkboxes
+    id: privacy
+    attributes:
+      label: تأكيد الخصوصية
+      options:
+        - label: راجعت التقرير ولن أنشر أي كلمات مرور أو رموز أو بيانات حساب.
+          required: true
