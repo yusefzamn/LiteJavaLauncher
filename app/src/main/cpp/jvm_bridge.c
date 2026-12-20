@@ -37,8 +37,9 @@ static void preload_dir(const char *dir) {
     struct dirent *e;
     char path[1280];
     while ((e = readdir(d)) != NULL) {
-        /* GL4ES must load only after the EGL context is current. */
-        if (strcmp(e->d_name, "libGL.so") == 0) continue;
+        /* GL4ES renderers must load only after the EGL context is current. */
+        if (strcmp(e->d_name, "libGL.so") == 0 ||
+            strcmp(e->d_name, "libng_gl4es.so") == 0) continue;
         size_t n = strlen(e->d_name);
         if (n < 4 || strcmp(e->d_name + n - 3, ".so") != 0) continue;
         snprintf(path, sizeof path, "%s/%s", dir, e->d_name);
