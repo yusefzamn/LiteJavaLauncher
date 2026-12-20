@@ -42,11 +42,29 @@ static void log_info(const char *msg) {
     __android_log_write(ANDROID_LOG_INFO, "litejava-glfw", msg);
 }
 
+static void log_egl_error(const char *operation) {
+    EGLint error = eglGetError();
+    __android_log_print(ANDROID_LOG_ERROR, "litejava-glfw",
+                        "%s failed: EGL error=0x%04x", operation,
+                        (unsigned) error);
+}
+
 GLFW_EXPORT int glfwInit(void) {
     if (g_inited) return GLFW_TRUE;
+    log_info("glfwInit: calling eglGetDisplay");
     g_dpy = eglGetDisplay(EGL_DEFAULT_DISPLAY);
-    if (g_dpy == EGL_NO_DISPLAY) return GLFW_FALSE;
-    if (!eglInitialize(g_dpy, NULL, NULL)) return GLFW_FALSE;
+    if (g_dpy == EGL_NO_DISPLAY) {
+        log_egl_error("eglGetDisplay");
+        return GLFW_FALSE;
+    }
+    EGLint major = 0, minor = 0;
+    if (!eglInitialize(g_dpy, &major, &minor)) {
+        log_egl_error("eglInitialize");
+        return GLFW_FALSE;
+    }
+    __android_log_print(ANDROID_LOG_INFO, "litejava-glfw",
+                        "EGL initialized: version=%d.%d display=%p",
+                        major, minor, (void *) g_dpy);
     clock_gettime(CLOCK_MONOTONIC, &g_start);
     g_inited = 1;
     log_info("glfwInit ok");
@@ -79,7 +97,21 @@ static int choose_config(void) {
         EGL_NONE
     };
     EGLint count = 0;
-    if (!eglChooseConfig(g_dpy, attrs, &g_cfg, 1, &count) || count < 1) return 0;
+    EGLBoolean ok = eglChooseConfig(g_dpy, attrs, &g_cfg, 1, &count);
+    if (!ok || count < 1) {
+        log_egl_error("eglChooseConfig(ES3, RGBA8 depth24 stencil8)");
+        __android_log_print(ANDROID_LOG_ERROR, "litejava-glfw",
+                            "eglChooseConfig result=%d count=%d", ok, count);
+        return 0;
+    }
+    EGLint config_id = 0, renderable = 0, depth = 0, stencil = 0;
+    eglGetConfigAttrib(g_dpy, g_cfg, EGL_CONFIG_ID, &config_id);
+    eglGetConfigAttrib(g_dpy, g_cfg, EGL_RENDERABLE_TYPE, &renderable);
+    eglGetConfigAttrib(g_dpy, g_cfg, EGL_DEPTH_SIZE, &depth);
+    eglGetConfigAttrib(g_dpy, g_cfg, EGL_STENCIL_SIZE, &stencil);
+    __android_log_print(ANDROID_LOG_INFO, "litejava-glfw",
+                        "EGL config id=%d renderable=0x%x depth=%d stencil=%d",
+                        config_id, renderable, depth, stencil);
     return 1;
 }
 
@@ -93,15 +125,30 @@ GLFW_EXPORT GLFWwindow *glfwCreateWindow(int width, int height, const char *titl
         log_info("glfwCreateWindow: no Surface yet");
         return NULL;
     }
+    __android_log_print(ANDROID_LOG_INFO, "litejava-glfw",
+                        "Creating EGL window surface: window=%p size=%dx%d",
+                        (void *) win, ANativeWindow_getWidth(win),
+                        ANativeWindow_getHeight(win));
     EGLSurface surf = eglCreateWindowSurface(g_dpy, g_cfg, (EGLNativeWindowType) win, NULL);
-    if (surf == EGL_NO_SURFACE) { litejava_release_window(win); return NULL; }
+    if (surf == EGL_NO_SURFACE) {
+        log_egl_error("eglCreateWindowSurface");
+        litejava_release_window(win);
+        return NULL;
+    }
 
-    eglBindAPI(EGL_OPENGL_ES_API);
+    if (!eglBindAPI(EGL_OPENGL_ES_API)) {
+        log_egl_error("eglBindAPI(EGL_OPENGL_ES_API)");
+    }
     EGLint ctx_attrs[] = {EGL_CONTEXT_CLIENT_VERSION, g_major > 0 ? g_major : 3, EGL_NONE};
+    __android_log_print(ANDROID_LOG_INFO, "litejava-glfw",
+                        "Creating EGL context: requested GLES%d", ctx_attrs[1]);
     EGLContext ctx = eglCreateContext(g_dpy, g_cfg, EGL_NO_CONTEXT, ctx_attrs);
     if (ctx == EGL_NO_CONTEXT) {
+        log_egl_error("eglCreateContext(requested version)");
         ctx_attrs[1] = 2;
+        log_info("Retrying EGL context with GLES2");
         ctx = eglCreateContext(g_dpy, g_cfg, EGL_NO_CONTEXT, ctx_attrs);
+        if (ctx == EGL_NO_CONTEXT) log_egl_error("eglCreateContext(GLES2 fallback)");
     }
     if (ctx == EGL_NO_CONTEXT) {
         eglDestroySurface(g_dpy, surf);
@@ -121,7 +168,10 @@ GLFW_EXPORT GLFWwindow *glfwCreateWindow(int width, int height, const char *titl
     w->ctx = ctx;
     w->width = ANativeWindow_getWidth(win);
     w->height = ANativeWindow_getHeight(win);
-    log_info("glfwCreateWindow ok");
+    __android_log_print(ANDROID_LOG_INFO, "litejava-glfw",
+                        "glfwCreateWindow ok: window=%p EGL surface=%p context=%p size=%dx%d",
+                        (void *) w, (void *) surf, (void *) ctx,
+                        w->width, w->height);
     return w;
 }
 
@@ -153,7 +203,12 @@ GLFW_EXPORT void glfwMakeContextCurrent(GLFWwindow *w) {
         g_current = NULL;
         return;
     }
-    if (eglMakeCurrent(g_dpy, w->surf, w->surf, w->ctx)) g_current = w;
+    if (eglMakeCurrent(g_dpy, w->surf, w->surf, w->ctx)) {
+        g_current = w;
+        log_info("eglMakeCurrent succeeded");
+    } else {
+        log_egl_error("eglMakeCurrent");
+    }
 }
 
 GLFW_EXPORT GLFWwindow *glfwGetCurrentContext(void) {
@@ -161,7 +216,8 @@ GLFW_EXPORT GLFWwindow *glfwGetCurrentContext(void) {
 }
 
 GLFW_EXPORT void glfwSwapBuffers(GLFWwindow *w) {
-    if (w) eglSwapBuffers(g_dpy, w->surf);
+    if (w && !eglSwapBuffers(g_dpy, w->surf))
+        log_egl_error("eglSwapBuffers");
 }
 
 GLFW_EXPORT void glfwSwapInterval(int interval) {
