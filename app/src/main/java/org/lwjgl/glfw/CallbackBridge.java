@@ -91,6 +91,11 @@ public final class CallbackBridge {
         nativeSetWindowAttrib(0x00020001, focused ? 1 : 0);
     }
 
+    /** Set the logical Minecraft window size used by GLFW cursor coordinates. */
+    public static void sendScreenSize(int width, int height) {
+        nativeSendScreenSize(width, height);
+    }
+
     public static void onDirectInputEnable() {
         // Direct gamepad input is not wired to this minimal launcher bridge yet.
     }
