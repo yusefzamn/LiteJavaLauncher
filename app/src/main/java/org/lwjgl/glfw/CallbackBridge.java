@@ -71,8 +71,13 @@ public final class CallbackBridge {
 
     /** Apply a relative touch delta to the virtual GLFW cursor. */
     public static void moveCursorBy(float dx, float dy) {
-        float x = Math.max(0.0f, Math.min(853.0f, mouseX + dx));
-        float y = Math.max(0.0f, Math.min(479.0f, mouseY + dy));
+        float x = mouseX + dx;
+        float y = mouseY + dy;
+        // In grabbed mode the cursor is virtual and must continue past window edges.
+        if (!grabbing) {
+            x = Math.max(0.0f, Math.min(853.0f, x));
+            y = Math.max(0.0f, Math.min(479.0f, y));
+        }
         sendCursorPos(x, y);
     }
 

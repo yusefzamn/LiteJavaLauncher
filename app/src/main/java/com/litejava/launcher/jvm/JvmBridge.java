@@ -7,6 +7,7 @@ import java.io.BufferedReader;
 import java.io.File;
 import java.io.FileInputStream;
 import java.io.FileOutputStream;
+import java.io.FileWriter;
 import java.io.InputStream;
 import java.io.InputStreamReader;
 import java.io.OutputStream;
@@ -127,36 +128,50 @@ public final class JvmBridge {
      * The modified LWJGL 3 bridge requires AMETHYST_RENDERER and a valid
      * native window before it creates Minecraft's GLFW context.
      */
-    public static void prepareRendererEnvironment(Context context) {
+    public static void prepareRendererEnvironment(Context context, boolean lwjgl3) {
         File tempDir = new File(context.getCacheDir(), "jvm-tmp");
         if (!tempDir.isDirectory() && !tempDir.mkdirs()) {
             throw new IllegalStateException("تعذر إنشاء مجلد Java المؤقت: " + tempDir);
         }
-        setGl4esEnv(context, tempDir);
-        try {
-            // Load PojavExec through the Android ART class loader before HotSpot starts.
-            Class.forName("org.lwjgl.glfw.CallbackBridge", true,
-                    JvmBridge.class.getClassLoader());
-        } catch (ClassNotFoundException error) {
-            throw new IllegalStateException("تعذر تحميل جسر PojavExec الخاص بأندرويد", error);
+        setGl4esEnv(context, tempDir, lwjgl3);
+        if (lwjgl3) {
+            try {
+                // Only modern versions initialize PojavExec/GLFW in Android ART.
+                Class.forName("org.lwjgl.glfw.CallbackBridge", true,
+                        JvmBridge.class.getClassLoader());
+            } catch (ClassNotFoundException error) {
+                throw new IllegalStateException("تعذر تحميل جسر PojavExec الخاص بأندرويد", error);
+            }
         }
     }
 
-    /** Configures the Android GLES 3 renderer used by Minecraft 1.20.1. */
-    private static void setGl4esEnv(Context context, File tempDir) {
+    /** Selects PojavExec GLES3 for LWJGL3, or the legacy GL4ES GLES2 path for LWJGL2. */
+    private static void setGl4esEnv(Context context, File tempDir, boolean lwjgl3) {
         try {
-            android.system.Os.setenv("AMETHYST_RENDERER", "opengles3", true);
-            android.system.Os.setenv("POJAV_NATIVEDIR",
-                    context.getApplicationInfo().nativeLibraryDir, true);
             android.system.Os.setenv("TMPDIR", tempDir.getAbsolutePath(), true);
-            android.system.Os.setenv("LIBGL_ES", "3", true);
-            android.system.Os.setenv("LIBGL_GL", "21", true);
-            android.system.Os.setenv("LIBGL_MIPMAP", "3", true);
-            android.system.Os.setenv("LIBGL_NOERROR", "1", true);
-            android.system.Os.setenv("LIBGL_NORMALIZE", "1", true);
-            android.system.Os.setenv("LIBGL_NOINTOVLHACK", "1", true);
+            if (lwjgl3) {
+                android.system.Os.setenv("AMETHYST_RENDERER", "opengles3", true);
+                android.system.Os.setenv("POJAV_NATIVEDIR",
+                        context.getApplicationInfo().nativeLibraryDir, true);
+                android.system.Os.setenv("LIBGL_ES", "3", true);
+                android.system.Os.setenv("LIBGL_GL", "21", true);
+                android.system.Os.setenv("LIBGL_MIPMAP", "3", true);
+                android.system.Os.setenv("LIBGL_NOERROR", "1", true);
+                android.system.Os.setenv("LIBGL_NORMALIZE", "1", true);
+                android.system.Os.setenv("LIBGL_NOINTOVLHACK", "1", true);
+            } else {
+                // Do not leave PojavExec's GLES3 renderer selected for old LWJGL2 games.
+                android.system.Os.unsetenv("AMETHYST_RENDERER");
+                android.system.Os.unsetenv("POJAV_NATIVEDIR");
+                android.system.Os.setenv("LIBGL_ES", "2", true);
+                android.system.Os.setenv("LIBGL_GL", "21", true);
+                android.system.Os.setenv("LIBGL_MIPMAP", "0", true);
+                android.system.Os.setenv("LIBGL_NOERROR", "1", true);
+                android.system.Os.setenv("LIBGL_NORMALIZE", "1", true);
+                android.system.Os.setenv("LIBGL_NOINTOVLHACK", "1", true);
+            }
         } catch (Exception e) {
-            android.util.Log.w("LiteJavaLauncher", "GL4ES/PojavExec environment failed: " + e);
+            android.util.Log.w("LiteJavaLauncher", "Renderer environment failed: " + e);
         }
     }
 private static void installLibGl(Context context, File destDir) throws Exception {
@@ -241,12 +256,6 @@ private static void installLibGl(Context context, File destDir) throws Exception
             appendLaunchLog(log, "START: launch request");
             installCrashLog(log.getAbsolutePath());
             appendLaunchLog(log, "NATIVE crash handler installed: " + log.getAbsolutePath());
-            stage = "initialize-pojavexec-android-bridge";
-            appendLaunchLog(log, "BEGIN: " + stage);
-            Class.forName("org.lwjgl.glfw.CallbackBridge", true,
-                    JvmBridge.class.getClassLoader());
-            appendLaunchLog(log, "END: " + stage
-                    + " (Android ART registered before the game JVM)");
             stage = "push-focus";
             appendLaunchLog(log, "BEGIN: " + stage);
             pushFocusIn();
@@ -283,8 +292,19 @@ private static void installLibGl(Context context, File destDir) throws Exception
             String id = versionDir.getName();
             JSONObject meta = new JSONObject(readAll(metadataFile));
             String mainClass = meta.getString("mainClass");
-            appendLaunchLog(log, "END: " + stage + " mainClass=" + mainClass);
-
+            boolean lwjgl3 = usesLwjgl3(meta);
+            appendLaunchLog(log, "END: " + stage + " mainClass=" + mainClass
+                    + " lwjgl3=" + lwjgl3);
+            if (lwjgl3) {
+                stage = "initialize-pojavexec-android-bridge";
+                appendLaunchLog(log, "BEGIN: " + stage);
+                Class.forName("org.lwjgl.glfw.CallbackBridge", true,
+                        JvmBridge.class.getClassLoader());
+                appendLaunchLog(log, "END: " + stage
+                        + " (Android ART registered before the game JVM)");
+            }
+            String performanceStatus = applyWeakDeviceOptions(gameDir);
+            appendLaunchLog(log, "PERFORMANCE: " + performanceStatus);
 
             stage = "install-lwjgl";
             appendLaunchLog(log, "BEGIN: " + stage);
@@ -341,7 +361,7 @@ private static void installLibGl(Context context, File destDir) throws Exception
             stage = "start-jvm";
             appendLaunchLog(log, "BEGIN: " + stage + " nativeLibDir="
                     + context.getApplicationInfo().nativeLibraryDir);
-            setGl4esEnv(context, tempDir);
+            setGl4esEnv(context, tempDir, lwjgl3);
             String status = startJvm(javaHome.getAbsolutePath(), libjvm.getAbsolutePath(),
                     classpath, mainClass, args, log.getAbsolutePath(), ramMb,
                     tempDir.getAbsolutePath(), gameDir.getAbsolutePath(),
@@ -359,6 +379,84 @@ private static void installLibGl(Context context, File destDir) throws Exception
                     + "\n--- سجل الجلسة السابقة ---\n" + previous
                     + "\n--- سجل هذه الجلسة ---\n" + tail(log, 40);
         }
+    }
+
+    /**
+     * Applies conservative chunk/render defaults once. Existing unrelated options are preserved,
+     * and a marker prevents later launches from overwriting the player's settings.
+     */
+    private static String applyWeakDeviceOptions(File gameDir) throws Exception {
+        File marker = new File(gameDir, ".litejava-performance-applied-v1");
+        if (marker.isFile()) return "إعدادات الأداء مطبقة مسبقاً؛ لم يتم تغيير إعدادات اللاعب.";
+        if (!gameDir.isDirectory() && !gameDir.mkdirs()) {
+            throw new IllegalStateException("تعذر إنشاء مجلد اللعبة لضبط الأداء: " + gameDir);
+        }
+
+        File options = new File(gameDir, "options.txt");
+        List<String> lines = new ArrayList<>();
+        if (options.isFile()) {
+            try (BufferedReader reader = new BufferedReader(
+                    new InputStreamReader(new FileInputStream(options), "UTF-8"))) {
+                String line;
+                while ((line = reader.readLine()) != null) lines.add(line);
+            }
+        }
+
+        String[][] settings = {
+                {"renderDistance", "4"},
+                {"simulationDistance", "4"},
+                {"maxFps", "45"},
+                {"graphics", "0"},
+                {"fancyGraphics", "false"},
+                {"cloudStatus", "0"},
+                {"clouds", "false"},
+                {"particles", "1"},
+                {"biomeBlendRadius", "0"},
+                {"entityDistanceScaling", "0.5"},
+                {"mipmapLevels", "0"},
+                {"ao", "0"},
+                {"enableVsync", "false"},
+                {"entityShadows", "false"}
+        };
+        boolean[] written = new boolean[settings.length];
+        List<String> output = new ArrayList<>();
+        for (String line : lines) {
+            int separator = line.indexOf(':');
+            if (separator > 0) {
+                String key = line.substring(0, separator);
+                int match = -1;
+                for (int i = 0; i < settings.length; i++) {
+                    if (settings[i][0].equals(key)) {
+                        match = i;
+                        break;
+                    }
+                }
+                if (match >= 0) {
+                    if (!written[match]) {
+                        output.add(settings[match][0] + ":" + settings[match][1]);
+                        written[match] = true;
+                    }
+                    continue;
+                }
+            }
+            output.add(line);
+        }
+        for (int i = 0; i < settings.length; i++) {
+            if (!written[i]) output.add(settings[i][0] + ":" + settings[i][1]);
+        }
+
+        try (FileWriter writer = new FileWriter(options, false)) {
+            for (String line : output) {
+                writer.write(line);
+                writer.write("\n");
+            }
+            writer.flush();
+        }
+        try (FileWriter writer = new FileWriter(marker, false)) {
+            writer.write("applied\n");
+            writer.flush();
+        }
+        return "تم ضبط مسافة الرؤية إلى 4 وتقليل المؤثرات ومعدل الإطارات إلى 45 مرة واحدة.";
     }
 
     /** True for versions that need LWJGL 3 (GLFW), such as Minecraft 1.19 and newer. */

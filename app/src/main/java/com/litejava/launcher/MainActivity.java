@@ -1,10 +1,12 @@
 package com.litejava.launcher;
 
+import android.Manifest;
 import android.app.Activity;
 import android.app.ActivityManager;
 import android.app.AlertDialog;
 import android.content.Intent;
 import android.content.SharedPreferences;
+import android.content.pm.PackageManager;
 import android.database.Cursor;
 import android.net.Uri;
 import android.os.Build;
@@ -27,6 +29,7 @@ import com.litejava.launcher.minecraft.MinecraftInstaller;
 import com.litejava.launcher.minecraft.RuntimeProbe;
 import com.litejava.launcher.minecraft.RuntimeStatus;
 import com.litejava.launcher.performance.WeakDeviceConfig;
+import org.json.JSONArray;
 import org.json.JSONObject;
 import java.io.File;
 import java.io.BufferedReader;
@@ -48,6 +51,7 @@ import java.util.concurrent.Executors;
 /** Single scrolling page: Java, Minecraft version, performance, account and logs. */
 public class MainActivity extends Activity {
     private static final int REQ_EXPORT_LOG = 104;
+    private static final int REQ_STORAGE_PERMISSION = 705;
     private static final String PREFS = "launcher_prefs";
     private static final String PREF_JAVA_SELECTION = "java_runtime_selection";
     private static final String PREF_MINECRAFT_VERSION = "minecraft_version_selection";
@@ -101,6 +105,39 @@ public class MainActivity extends Activity {
 
         appendLog("INFO", "تم تشغيل LiteJava Launcher.");
         loadVersions();
+    }
+
+    private boolean hasStoragePermissions() {
+        if (Build.VERSION.SDK_INT < 23) return true;
+        return checkSelfPermission(Manifest.permission.READ_EXTERNAL_STORAGE)
+                    == PackageManager.PERMISSION_GRANTED
+                && checkSelfPermission(Manifest.permission.WRITE_EXTERNAL_STORAGE)
+                    == PackageManager.PERMISSION_GRANTED;
+    }
+
+    private boolean ensureStoragePermissions() {
+        if (hasStoragePermissions()) return true;
+        requestPermissions(new String[] {
+                Manifest.permission.READ_EXTERNAL_STORAGE,
+                Manifest.permission.WRITE_EXTERNAL_STORAGE
+        }, REQ_STORAGE_PERMISSION);
+        return false;
+    }
+
+    @Override
+    public void onRequestPermissionsResult(int requestCode, String[] permissions,
+                                           int[] grantResults) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults);
+        if (requestCode == REQ_STORAGE_PERMISSION) {
+            if (hasStoragePermissions()) {
+                appendLog("INFO", "تم منح صلاحية قراءة وكتابة الملفات.");
+                loadVersions();
+            } else {
+                Toast.makeText(this,
+                        "يحتاج المشغّل صلاحية الملفات لتنزيل وتشغيل إصدارات Minecraft.",
+                        Toast.LENGTH_LONG).show();
+            }
+        }
     }
 
     private void bindViews() {
@@ -446,9 +483,40 @@ public class MainActivity extends Activity {
         });
     }
 
+    /** Reads installed version metadata and selects LWJGL2 or LWJGL3 accordingly. */
+    private boolean usesLwjgl3Version(String versionId) {
+        File metadataFile = new File(
+                new File(new File(android.os.Environment.getExternalStorageDirectory(),
+                        "LiteJavaLauncher/game"), "versions/" + versionId),
+                versionId + ".json");
+        try (FileInputStream in = new FileInputStream(metadataFile)) {
+            byte[] buffer = new byte[(int) Math.min(metadataFile.length(), 2 * 1024 * 1024)];
+            int count = in.read(buffer);
+            if (count > 0) {
+                JSONObject metadata = new JSONObject(new String(buffer, 0, count, "UTF-8"));
+                JSONArray libraries = metadata.optJSONArray("libraries");
+                if (libraries != null) {
+                    for (int i = 0; i < libraries.length(); i++) {
+                        JSONObject library = libraries.optJSONObject(i);
+                        if (library != null && library.optString("name", "")
+                                .startsWith("org.lwjgl:lwjgl:3.")) return true;
+                    }
+                }
+                return false;
+            }
+        } catch (Exception error) {
+            appendLog("WARN", "تعذر تحديد محرك الرسوم من metadata للإصدار "
+                    + versionId + ": " + error.getMessage());
+        }
+        java.util.regex.Matcher matcher = java.util.regex.Pattern
+                .compile("^1\\.(\\d+)").matcher(versionId == null ? "" : versionId);
+        return matcher.find() && Integer.parseInt(matcher.group(1)) >= 13;
+    }
+
     // ---------- Minecraft versions and play ----------
 
     private void loadVersions() {
+        if (!ensureStoragePermissions()) return;
         btnRefresh.setEnabled(false);
         appendLog("INFO", "جارٍ تحديث قائمة إصدارات Minecraft...");
         versionExecutor.execute(() -> {
@@ -543,6 +611,7 @@ public class MainActivity extends Activity {
 
     /** Main action: make sure Java and the selected version are ready, then open the game. */
     private void playSelected() {
+        if (!ensureStoragePermissions()) return;
         if (busy) return;
         final MinecraftInstaller.VersionInfo choice = selectedVersion();
         if (choice == null) {
@@ -586,6 +655,7 @@ public class MainActivity extends Activity {
                     game.putExtra("version_id", version);
                     game.putExtra("java_version", javaVersion);
                     game.putExtra("ram_mb", prefs.getInt(PREF_RAM, 256));
+                    game.putExtra("uses_lwjgl3", usesLwjgl3Version(version));
                     startActivity(game);
                 });
             } catch (Exception e) {

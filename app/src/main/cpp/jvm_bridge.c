@@ -502,7 +502,7 @@ Java_com_litejava_launcher_jvm_JvmBridge_pushTouch(JNIEnv *env, jclass cls, jint
             g_touch.vx = x;
             g_touch.vy = y;
         }
-        clamp_virtual_cursor();
+        if (!grabbed) clamp_virtual_cursor();
         g_touch.tx = x;
         g_touch.ty = y;
         queue_xevent_locked(6, g_touch.vx, g_touch.vy, 0, 0x100);
@@ -559,7 +559,7 @@ Java_com_litejava_launcher_jvm_JvmBridge_pushMouseMove(JNIEnv *env, jclass cls, 
     pthread_mutex_lock(&g_touch.lock);
     g_touch.vx += (int)dx;
     g_touch.vy += (int)dy;
-    clamp_virtual_cursor();
+    if (!g_touch.grabbed) clamp_virtual_cursor();
     queue_xevent_locked(6, g_touch.vx, g_touch.vy, 0, 0x100);
     pthread_mutex_unlock(&g_touch.lock);
 }

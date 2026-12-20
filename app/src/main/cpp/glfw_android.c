@@ -350,10 +350,6 @@ GLFW_EXPORT void glfwSetCursorPos(GLFWwindow *w, double x, double y) {
         pthread_mutex_lock(&g_touch.lock);
         g_touch.vx = (int) x;
         g_touch.vy = (int) y;
-        if (g_touch.vx < 0) g_touch.vx = 0;
-        if (g_touch.vx > 853) g_touch.vx = 853;
-        if (g_touch.vy < 0) g_touch.vy = 0;
-        if (g_touch.vy > 479) g_touch.vy = 479;
         pthread_mutex_unlock(&g_touch.lock);
     }
 }

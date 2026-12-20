@@ -89,6 +89,7 @@ public class GameActivity extends Activity implements SurfaceHolder.Callback {
     private boolean surfaceReady;
     private String versionId = "";
     private int javaVersion = 17;
+    private boolean usesLwjgl3 = true;
     private int ramMb = 256;
     private float density;
     private float screenWdp;
@@ -106,24 +107,44 @@ public class GameActivity extends Activity implements SurfaceHolder.Callback {
     private int lastCameraGameX;
     private int lastCameraGameY;
     private final Runnable longPress = () -> {
-        if (!CallbackBridge.isGrabbing() || !actionsEnabled) return;
+        if (!isMouseGrabbed() || !actionsEnabled) return;
         longFired = true;
         sendMouseButton(1, true);   // hold left button: break
     };
 
-    private static void setKey(int x11, boolean down) {
-        int index = KeyTable.indexOfX11(x11);
-        if (index >= 0) CallbackBridge.sendKeycode(KeyTable.GLFW[index], down);
+    private boolean isMouseGrabbed() {
+        return usesLwjgl3 ? CallbackBridge.isGrabbing() : JvmBridge.isGrabbed();
     }
 
-    /** Convert the launcher's legacy X11 button numbers to GLFW button indices. */
-    private static void sendMouseButton(int x11Button, boolean down) {
+    private void setKey(int x11, boolean down) {
+        if (usesLwjgl3) {
+            int index = KeyTable.indexOfX11(x11);
+            if (index >= 0) CallbackBridge.sendKeycode(KeyTable.GLFW[index], down);
+        } else {
+            JvmBridge.pushKeyCode(x11, down);
+        }
+    }
+
+    /** Send mouse buttons through the correct generation of LWJGL. */
+    private void sendMouseButton(int x11Button, boolean down) {
+        if (!usesLwjgl3) {
+            JvmBridge.pushMouseButton(x11Button, down);
+            return;
+        }
         int glfwButton;
-        if (x11Button == 1) glfwButton = 0;       // GLFW_MOUSE_BUTTON_LEFT
-        else if (x11Button == 3) glfwButton = 1;  // GLFW_MOUSE_BUTTON_RIGHT
-        else if (x11Button == 2) glfwButton = 2; // GLFW_MOUSE_BUTTON_MIDDLE
+        if (x11Button == 1) glfwButton = 0;
+        else if (x11Button == 3) glfwButton = 1;
+        else if (x11Button == 2) glfwButton = 2;
         else return;
         CallbackBridge.sendMouseButton(glfwButton, down);
+    }
+
+    private void moveCursorBy(float dx, float dy) {
+        if (usesLwjgl3) {
+            CallbackBridge.moveCursorBy(dx, dy);
+        } else {
+            JvmBridge.pushMouseMove(Math.round(dx), Math.round(dy));
+        }
     }
 
     private int dp(float v) {
@@ -141,7 +162,8 @@ public class GameActivity extends Activity implements SurfaceHolder.Callback {
                 // The first game touch may arrive after Android's initial focus callback,
                 // so refresh GLFW focus once a real game window is already visible.
                 try {
-                    CallbackBridge.setWindowFocused(true);
+                    if (usesLwjgl3) CallbackBridge.setWindowFocused(true);
+                    else JvmBridge.pushFocusIn();
                 } catch (Throwable error) {
                     logGameActivity("PojavExec touch-focus refresh failed", error);
                 }
@@ -317,6 +339,7 @@ public class GameActivity extends Activity implements SurfaceHolder.Callback {
         screenHdp = getResources().getDisplayMetrics().heightPixels / density;
         versionId = getIntent().getStringExtra("version_id");
         javaVersion = getIntent().getIntExtra("java_version", 17);
+        usesLwjgl3 = getIntent().getBooleanExtra("uses_lwjgl3", true);
         ramMb = getIntent().getIntExtra("ram_mb", 256);
         GameLog.start(versionId);
         prefs = getSharedPreferences(PREFS, MODE_PRIVATE);
@@ -386,28 +409,32 @@ public class GameActivity extends Activity implements SurfaceHolder.Callback {
 
         try {
             logGameActivity("before-prepare-PojavExec-renderer", null);
-            JvmBridge.prepareRendererEnvironment(getApplicationContext());
-            logGameActivity("after-prepare-PojavExec-renderer", null);
+            JvmBridge.prepareRendererEnvironment(getApplicationContext(), usesLwjgl3);
+            logGameActivity("after-prepare-renderer lwjgl3=" + usesLwjgl3, null);
 
-            // PojavExec keeps its own ANativeWindow; JvmBridge.setSurface() alone
-            // only updates LiteJava's separate input/legacy-renderer bridge.
-            logGameActivity("before-PojavExec-setWindow", null);
-            TauriBridge.nativeSetupBridgeWindow(holder.getSurface());
-            logGameActivity("after-PojavExec-setWindow", null);
+            if (usesLwjgl3) {
+                logGameActivity("before-PojavExec-setWindow", null);
+                TauriBridge.nativeSetupBridgeWindow(holder.getSurface());
+                logGameActivity("after-PojavExec-setWindow", null);
+            }
 
             logGameActivity("before-JvmBridge-setSurface", null);
             JvmBridge.setSurface(holder.getSurface());
             logGameActivity("after-setSurface", null);
-            CallbackBridge.sendScreenSize(GAME_WIDTH, GAME_HEIGHT);
-            logGameActivity("PojavExec logical input size set to 854x480", null);
+            if (usesLwjgl3) {
+                CallbackBridge.sendScreenSize(GAME_WIDTH, GAME_HEIGHT);
+                logGameActivity("PojavExec logical input size set to 854x480", null);
+            }
             surfaceReady = true;
             ensureInventoryFrame();
         } catch (Throwable error) {
             logGameActivity("FAIL-renderer-surface-initialization", error);
-            try {
-                JREUtils.releaseBridgeWindow();
-            } catch (Throwable cleanupError) {
-                logGameActivity("FAIL-release-PojavExec-window-after-init-error", cleanupError);
+            if (usesLwjgl3) {
+                try {
+                    JREUtils.releaseBridgeWindow();
+                } catch (Throwable cleanupError) {
+                    logGameActivity("FAIL-release-PojavExec-window-after-init-error", cleanupError);
+                }
             }
             try {
                 JvmBridge.clearSurface();
@@ -451,11 +478,13 @@ public class GameActivity extends Activity implements SurfaceHolder.Callback {
         logGameActivity("surfaceDestroyed-enter", null);
         surfaceReady = false;
         ensureInventoryFrame();
-        try {
-            JREUtils.releaseBridgeWindow();
-            logGameActivity("surfaceDestroyed-release-PojavExec-window-complete", null);
-        } catch (Throwable error) {
-            logGameActivity("FAIL-surfaceDestroyed-release-PojavExec-window", error);
+        if (usesLwjgl3) {
+            try {
+                JREUtils.releaseBridgeWindow();
+                logGameActivity("surfaceDestroyed-release-PojavExec-window-complete", null);
+            } catch (Throwable error) {
+                logGameActivity("FAIL-surfaceDestroyed-release-PojavExec-window", error);
+            }
         }
         try {
             JvmBridge.clearSurface();
@@ -505,17 +534,23 @@ public class GameActivity extends Activity implements SurfaceHolder.Callback {
     public void onWindowFocusChanged(boolean hasFocus) {
         super.onWindowFocusChanged(hasFocus);
         try {
-            CallbackBridge.setWindowFocused(hasFocus);
+            if (usesLwjgl3) CallbackBridge.setWindowFocused(hasFocus);
+            else if (hasFocus) JvmBridge.pushFocusIn();
         } catch (Throwable error) {
-            logGameActivity("PojavExec focus bridge failed", error);
+            logGameActivity("Game input focus bridge failed", error);
         }
         logGameActivity("onWindowFocusChanged hasFocus=" + hasFocus, null);
     }
 
     @Override
     public void onBackPressed() {
-        CallbackBridge.sendKeycode(256, true);
-        CallbackBridge.sendKeycode(256, false);
+        if (usesLwjgl3) {
+            CallbackBridge.sendKeycode(256, true);
+            CallbackBridge.sendKeycode(256, false);
+        } else {
+            JvmBridge.pushKey(true);
+            JvmBridge.pushKey(false);
+        }
     }
 
     // ---------- Surface touch: tap = place, long press = break, drag = camera ----------
@@ -535,12 +570,12 @@ public class GameActivity extends Activity implements SurfaceHolder.Callback {
         if (isControlAt(x, y)) return false;
 
         // In-world camera control is reserved for the right half.
-        return !CallbackBridge.isGrabbing() || x >= v.getWidth() * 0.50f;
+        return !isMouseGrabbed() || x >= v.getWidth() * 0.50f;
     }
 
     private void beginCameraPointer(View v, MotionEvent e, int pointerIndex) {
         cameraPointerId = e.getPointerId(pointerIndex);
-        cameraGestureInGame = CallbackBridge.isGrabbing();
+        cameraGestureInGame = isMouseGrabbed();
         float x = e.getX(pointerIndex);
         float y = e.getY(pointerIndex);
         int gx = gameX(v, x);
@@ -548,12 +583,13 @@ public class GameActivity extends Activity implements SurfaceHolder.Callback {
         lastCameraGameX = gx;
         lastCameraGameY = gy;
         if (cameraGestureInGame) {
-            // While the game owns the cursor, the finger controls relative camera motion.
-            // A tap is handled as a right-click on release; a long press breaks blocks.
-        } else {
-            // In menus, move the GLFW cursor to the touched control and click immediately.
+            // In-game movement is relative to the captured cursor; taps place blocks.
+        } else if (usesLwjgl3) {
             CallbackBridge.sendCursorPos(gx, gy);
             CallbackBridge.sendMouseButton(0, true);
+        } else {
+            // LWJGL2 consumes X11-style pointer events from LiteJava's native event queue.
+            JvmBridge.pushTouch(1, gx, gy);
         }
         longFired = false;
         moved = false;
@@ -572,15 +608,18 @@ public class GameActivity extends Activity implements SurfaceHolder.Callback {
         int gx = gameX(v, x);
         int gy = gameY(v, y);
         if (cameraGestureInGame) {
+            if (!usesLwjgl3) JvmBridge.pushTouch(2, gx, gy);
             if (longFired) {
                 sendMouseButton(1, false);
             } else if (allowTap && !moved && actionsEnabled) {
                 sendMouseButton(3, true);
                 sendMouseButton(3, false);
             }
-        } else {
+        } else if (usesLwjgl3) {
             CallbackBridge.sendCursorPos(gx, gy);
             CallbackBridge.sendMouseButton(0, false);
+        } else {
+            JvmBridge.pushTouch(2, gx, gy);
         }
         longFired = false;
         cameraPointerId = MotionEvent.INVALID_POINTER_ID;
@@ -617,10 +656,14 @@ public class GameActivity extends Activity implements SurfaceHolder.Callback {
                     float y = e.getY(index);
                     int gx = gameX(v, x);
                     int gy = gameY(v, y);
-                    if (cameraGestureInGame) {
-                        CallbackBridge.moveCursorBy(gx - lastCameraGameX, gy - lastCameraGameY);
+                    if (usesLwjgl3) {
+                        if (cameraGestureInGame) {
+                            moveCursorBy(gx - lastCameraGameX, gy - lastCameraGameY);
+                        } else {
+                            CallbackBridge.sendCursorPos(gx, gy);
+                        }
                     } else {
-                        CallbackBridge.sendCursorPos(gx, gy);
+                        JvmBridge.pushTouch(0, gx, gy);
                     }
                     lastCameraGameX = gx;
                     lastCameraGameY = gy;
@@ -654,7 +697,8 @@ public class GameActivity extends Activity implements SurfaceHolder.Callback {
                     sendMouseButton(1, false);
                 }
                 if (!cameraGestureInGame) {
-                    CallbackBridge.sendMouseButton(0, false);
+                    if (usesLwjgl3) CallbackBridge.sendMouseButton(0, false);
+                    else JvmBridge.pushTouch(2, lastCameraGameX, lastCameraGameY);
                 }
                 longFired = false;
                 cameraPointerId = MotionEvent.INVALID_POINTER_ID;
@@ -947,7 +991,7 @@ public class GameActivity extends Activity implements SurfaceHolder.Callback {
                     float dy = e.getY() - last[1];
                     int gameDx = Math.round(dx * GAME_WIDTH / overlay.getWidth());
                     int gameDy = Math.round(dy * GAME_HEIGHT / overlay.getHeight());
-                    if (gameDx != 0 || gameDy != 0) CallbackBridge.moveCursorBy(gameDx, gameDy);
+                    if (gameDx != 0 || gameDy != 0) moveCursorBy(gameDx, gameDy);
                 }
                 mouseDragPoints.put(c.id, new float[] {e.getX(), e.getY()});
                 return true;
@@ -990,7 +1034,7 @@ public class GameActivity extends Activity implements SurfaceHolder.Callback {
                     && overlay.getWidth() > 0 && overlay.getHeight() > 0) {
                 int gameDx = Math.round((e.getX() - last[0]) * GAME_WIDTH / overlay.getWidth());
                 int gameDy = Math.round((e.getY() - last[1]) * GAME_HEIGHT / overlay.getHeight());
-                if (gameDx != 0 || gameDy != 0) CallbackBridge.moveCursorBy(gameDx, gameDy);
+                if (gameDx != 0 || gameDy != 0) moveCursorBy(gameDx, gameDy);
             }
             mouseDragPoints.put(c.id, new float[] {e.getX(), e.getY()});
             return true;
@@ -1862,7 +1906,7 @@ public class GameActivity extends Activity implements SurfaceHolder.Callback {
         }
 
         inventoryFrame.setVisibility(
-                editMode || (surfaceReady && CallbackBridge.isGrabbing())
+                editMode || (surfaceReady && isMouseGrabbed())
                         ? View.VISIBLE : View.GONE);
         inventoryFrame.setAlpha(editMode ? 1f : inventoryOpacity);
         inventoryFrame.setOnTouchListener((view, event) -> {
