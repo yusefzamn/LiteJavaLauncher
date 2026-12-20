@@ -37,27 +37,82 @@ public final class MinecraftInstaller {
         this.listener = listener;
     }
 
-    /** Returns every entry in Mojang's manifest: release, snapshot, old_beta and old_alpha. */
+    /** Returns Mojang versions plus valid versions already present on local storage. */
     public List<VersionInfo> listAllVersions() throws Exception {
-        progress("جلب قائمة إصدارات Minecraft الرسمية...");
-        JSONObject manifest = getJson(MANIFEST);
-        JSONArray versions = manifest.getJSONArray("versions");
         List<VersionInfo> result = new ArrayList<>();
-        for (int i = 0; i < versions.length(); i++) {
-            JSONObject v = versions.getJSONObject(i);
-            result.add(new VersionInfo(v.getString("id"), v.optString("type", "unknown"), v.getString("url")));
+        Exception networkError = null;
+        try {
+            progress("جلب قائمة إصدارات Minecraft الرسمية...");
+            JSONObject manifest = getJson(MANIFEST);
+            JSONArray entries = manifest.getJSONArray("versions");
+            for (int i = 0; i < entries.length(); i++) {
+                JSONObject v = entries.getJSONObject(i);
+                result.add(new VersionInfo(v.getString("id"),
+                        v.optString("type", "unknown"), v.getString("url")));
+            }
+        } catch (Exception e) {
+            networkError = e;
+            progress("تعذر الوصول إلى فهرس الإنترنت؛ جارٍ فحص الإصدارات المثبتة محلياً...");
         }
-        progress("تم العثور على " + result.size() + " إصداراً/لقطة في فهرس Mojang.");
+
+        File versionsDir = new File(gameDir, "versions");
+        File[] localDirs = versionsDir.listFiles();
+        if (localDirs != null) {
+            for (File dir : localDirs) {
+                if (!dir.isDirectory()) continue;
+                File jsonFile = new File(dir, dir.getName() + ".json");
+                if (!jsonFile.isFile()) continue;
+                try {
+                    JSONObject local = new JSONObject(readText(jsonFile));
+                    JSONObject downloads = local.optJSONObject("downloads");
+                    if (downloads == null || !downloads.has("client")) continue;
+                    boolean exists = false;
+                    for (VersionInfo item : result) {
+                        if (item.id.equals(dir.getName())) { exists = true; break; }
+                    }
+                    if (!exists) {
+                        result.add(new VersionInfo(dir.getName(),
+                                local.optString("type", "release"), ""));
+                    }
+                } catch (Exception ignored) {
+                    // Ignore incomplete local metadata; it cannot be launched safely.
+                }
+            }
+        }
+
+        if (result.isEmpty() && networkError != null) throw networkError;
+        progress("الإصدارات المتاحة: " + result.size()
+                + " (تشمل النسخ المحلية).");
         return result;
     }
 
     public String installVersion(VersionInfo version) throws Exception {
         if (version == null) throw new IllegalArgumentException("اختر إصداراً أولاً.");
-        progress("تحميل بيانات Minecraft " + version.id);
-        JSONObject metadata = getJson(version.url);
         File versionDir = new File(new File(gameDir, "versions"), version.id);
         if (!versionDir.exists() && !versionDir.mkdirs()) throw new IOException("تعذر إنشاء مجلد الإصدار");
-        writeJson(new File(versionDir, version.id + ".json"), metadata.toString());
+        File metadataFile = new File(versionDir, version.id + ".json");
+        JSONObject metadata = null;
+        if (metadataFile.isFile()) {
+            try {
+                JSONObject cached = new JSONObject(readText(metadataFile));
+                JSONObject cachedDownloads = cached.optJSONObject("downloads");
+                if (version.id.equals(cached.optString("id", ""))
+                        && cachedDownloads != null && cachedDownloads.has("client")) {
+                    metadata = cached;
+                    progress("استخدام بيانات Minecraft المحلية للإصدار " + version.id + "...");
+                }
+            } catch (Exception ignored) {
+                // Invalid local metadata is refreshed from Mojang below.
+            }
+        }
+        if (metadata == null) {
+            if (version.url == null || version.url.isEmpty()) {
+                throw new IOException("بيانات الإصدار المحلي تالفة ولا يتوفر رابط لتجديدها: " + version.id);
+            }
+            progress("تحديث بيانات Minecraft " + version.id);
+            metadata = getJson(version.url);
+            writeJson(metadataFile, metadata.toString());
+        }
 
         JSONObject downloads = metadata.optJSONObject("downloads");
         if (downloads == null || !downloads.has("client")) {
