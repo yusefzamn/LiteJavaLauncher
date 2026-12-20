@@ -15,6 +15,9 @@ import android.util.DisplayMetrics;
  */
 public final class CallbackBridge {
     private static volatile Context applicationContext;
+    private static volatile boolean grabbing;
+    public static volatile float mouseX = 427.0f;
+    public static volatile float mouseY = 240.0f;
 
     private CallbackBridge() {}
 
@@ -46,8 +49,46 @@ public final class CallbackBridge {
         return "";
     }
 
-    public static void onGrabStateChanged(boolean grabbing) {
-        // The launcher's touch overlay manages its own pointer state.
+    public static void onGrabStateChanged(boolean value) {
+        grabbing = value;
+        if (value) {
+            // Match the initial virtual cursor used by the 854x480 game surface.
+            mouseX = 427.0f;
+            mouseY = 240.0f;
+        }
+    }
+
+    public static boolean isGrabbing() {
+        return grabbing;
+    }
+
+    /** Send absolute game-window coordinates through PojavExec's real GLFW event bridge. */
+    public static void sendCursorPos(float x, float y) {
+        mouseX = x;
+        mouseY = y;
+        nativeSendCursorPos(x, y);
+    }
+
+    /** Apply a relative touch delta to the virtual GLFW cursor. */
+    public static void moveCursorBy(float dx, float dy) {
+        float x = Math.max(0.0f, Math.min(853.0f, mouseX + dx));
+        float y = Math.max(0.0f, Math.min(479.0f, mouseY + dy));
+        sendCursorPos(x, y);
+    }
+
+    /** GLFW mouse button indices: 0=left, 1=right, 2=middle. */
+    public static void sendMouseButton(int button, boolean down) {
+        nativeSendMouseButton(button, down ? 1 : 0, 0);
+    }
+
+    /** GLFW key event with no character/text payload. */
+    public static void sendKeycode(int key, boolean down) {
+        nativeSendKey(key, 0, down ? 1 : 0, 0);
+    }
+
+    /** Keep the Java GLFW window's focus attribute in sync with Android. */
+    public static void setWindowFocused(boolean focused) {
+        nativeSetWindowAttrib(0x00020001, focused ? 1 : 0);
     }
 
     public static void onDirectInputEnable() {
