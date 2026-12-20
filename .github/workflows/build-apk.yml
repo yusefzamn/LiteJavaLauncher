@@ -6,6 +6,7 @@ on:
       - main
       - master
       - development/amethyst-integration
+      - fix/mc-1.20.1-crash-diagnostics
   workflow_dispatch:
 
 jobs:
