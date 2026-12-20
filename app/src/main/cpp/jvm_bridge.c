@@ -107,6 +107,76 @@ static void launch_main(JNIEnv *env) {
     report("انتهى main");
 }
 
+/* Load PojavExec through the HotSpot class loader that owns the game's
+ * org.lwjgl.glfw.CallbackBridge class. Loading it only from Android ART is
+ * insufficient: PojavExec must receive JNI_OnLoad from both JavaVM instances.
+ *
+ * Runtime.loadLibrary0(Class, String) associates the native library with the
+ * supplied game's class loader, so GLFW's later System.loadLibrary call sees
+ * the same library instead of a second/foreign loader instance.
+ */
+static int load_pojavexec_for_game_vm(JNIEnv *env) {
+    jclass bridge_class = (*env)->FindClass(env, "org/lwjgl/glfw/CallbackBridge");
+    if (bridge_class == NULL || (*env)->ExceptionCheck(env)) {
+        report("PojavExec: game CallbackBridge class is missing from the JVM classpath");
+        if ((*env)->ExceptionCheck(env)) {
+            (*env)->ExceptionDescribe(env);
+            (*env)->ExceptionClear(env);
+        }
+        return -1;
+    }
+
+    jclass runtime_class = (*env)->FindClass(env, "java/lang/Runtime");
+    if (runtime_class == NULL || (*env)->ExceptionCheck(env)) {
+        report("PojavExec: cannot resolve java.lang.Runtime");
+        if ((*env)->ExceptionCheck(env)) {
+            (*env)->ExceptionDescribe(env);
+            (*env)->ExceptionClear(env);
+        }
+        return -1;
+    }
+
+    jmethodID get_runtime = (*env)->GetStaticMethodID(
+            env, runtime_class, "getRuntime", "()Ljava/lang/Runtime;");
+    jmethodID load_library = (*env)->GetMethodID(
+            env, runtime_class, "loadLibrary0", "(Ljava/lang/Class;Ljava/lang/String;)V");
+    if (get_runtime == NULL || load_library == NULL || (*env)->ExceptionCheck(env)) {
+        report("PojavExec: cannot resolve Runtime.loadLibrary0(Class, String)");
+        if ((*env)->ExceptionCheck(env)) {
+            (*env)->ExceptionDescribe(env);
+            (*env)->ExceptionClear(env);
+        }
+        return -1;
+    }
+
+    jobject runtime = (*env)->CallStaticObjectMethod(env, runtime_class, get_runtime);
+    jstring library_name = (*env)->NewStringUTF(env, "pojavexec");
+    if (runtime == NULL || library_name == NULL || (*env)->ExceptionCheck(env)) {
+        report("PojavExec: cannot prepare game-classloader library load");
+        if ((*env)->ExceptionCheck(env)) {
+            (*env)->ExceptionDescribe(env);
+            (*env)->ExceptionClear(env);
+        }
+        return -1;
+    }
+
+    report("PojavExec: loading into the Minecraft JVM class loader");
+    (*env)->CallVoidMethod(env, runtime, load_library, bridge_class, library_name);
+    if ((*env)->ExceptionCheck(env)) {
+        report("PojavExec: HotSpot class-loader load failed");
+        (*env)->ExceptionDescribe(env);
+        (*env)->ExceptionClear(env);
+        return -1;
+    }
+
+    report("PojavExec: loaded by the Minecraft JVM class loader");
+    (*env)->DeleteLocalRef(env, library_name);
+    (*env)->DeleteLocalRef(env, runtime);
+    (*env)->DeleteLocalRef(env, runtime_class);
+    (*env)->DeleteLocalRef(env, bridge_class);
+    return 0;
+}
+
 static void *jvm_thread(void *unused) {
     (void)unused;
     char dir_server[1100], dir_lib[1100], home_opt[1100], cp_opt[16500], lib_opt[1200], tmp_opt[1100], user_opt[1100], jna_opt[1200];
@@ -173,6 +243,19 @@ static void *jvm_thread(void *unused) {
     }
 
     litejava_crash_install();   /* HotSpot has just installed its own handlers; chain on top of them */
+
+    /* Register the embedded HotSpot VM with PojavExec before GLFW initializes.
+     * Do not rely on Android ART's earlier System.loadLibrary call: each VM
+     * must load the bridge through its own owning class loader.
+     */
+    if (load_pojavexec_for_game_vm(env) != 0) {
+        snprintf(g_result, sizeof g_result,
+                 "JVM أُنشئ لكن تعذر تحميل PojavExec داخل JVM اللعبة");
+        report(g_result);
+        sem_post(&g_done);
+        (*g_vm)->DetachCurrentThread(g_vm);
+        return NULL;
+    }
 
     jclass sys = (*env)->FindClass(env, "java/lang/System");
     jmethodID get_prop = NULL;
