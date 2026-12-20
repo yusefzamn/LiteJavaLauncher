@@ -270,7 +270,8 @@ private static void installLibGl(Context context, File destDir) throws Exception
             if (libjvm == null) {
                 return launchFailure(log, "لم يُعثر على libjvm.so داخل " + root);
             }
-            File javaHome = libjvm.getParentFile().getParentFile().getParentFile();
+            // libjvm.so is <javaHome>/lib/<arch>/server/libjvm.so; include all four parent levels.
+            File javaHome = libjvm.getParentFile().getParentFile().getParentFile().getParentFile();
             appendLaunchLog(log, "END: " + stage + " libjvm=" + libjvm);
             appendLaunchLog(log, "java_home=" + javaHome);
 
