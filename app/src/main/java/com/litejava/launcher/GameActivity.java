@@ -36,6 +36,8 @@ import android.widget.SeekBar;
 import android.widget.TextView;
 import android.widget.Toast;
 import com.litejava.launcher.jvm.JvmBridge;
+import com.zhayi.qookix.tauri.TauriBridge;
+import net.kdt.pojavlaunch.utils.JREUtils;
 import java.io.BufferedReader;
 import java.io.File;
 import java.io.FileWriter;
@@ -357,13 +359,33 @@ public class GameActivity extends Activity implements SurfaceHolder.Callback {
         logGameActivity("surfaceCreated-enter", null);
 
         try {
+            logGameActivity("before-prepare-PojavExec-renderer", null);
+            JvmBridge.prepareRendererEnvironment(getApplicationContext());
+            logGameActivity("after-prepare-PojavExec-renderer", null);
+
+            // PojavExec keeps its own ANativeWindow; JvmBridge.setSurface() alone
+            // only updates LiteJava's separate input/legacy-renderer bridge.
+            logGameActivity("before-PojavExec-setWindow", null);
+            TauriBridge.nativeSetupBridgeWindow(holder.getSurface());
+            logGameActivity("after-PojavExec-setWindow", null);
+
             logGameActivity("before-JvmBridge-setSurface", null);
             JvmBridge.setSurface(holder.getSurface());
             logGameActivity("after-setSurface", null);
             surfaceReady = true;
             ensureInventoryFrame();
         } catch (Throwable error) {
-            logGameActivity("FAIL-JvmBridge-setSurface", error);
+            logGameActivity("FAIL-renderer-surface-initialization", error);
+            try {
+                JREUtils.releaseBridgeWindow();
+            } catch (Throwable cleanupError) {
+                logGameActivity("FAIL-release-PojavExec-window-after-init-error", cleanupError);
+            }
+            try {
+                JvmBridge.clearSurface();
+            } catch (Throwable cleanupError) {
+                logGameActivity("FAIL-clear-LiteJava-window-after-init-error", cleanupError);
+            }
             showGameActivityFailure(
                     "فشل تهيئة مكتبات اللعبة: " + error.getClass().getSimpleName());
             return;
@@ -401,6 +423,12 @@ public class GameActivity extends Activity implements SurfaceHolder.Callback {
         logGameActivity("surfaceDestroyed-enter", null);
         surfaceReady = false;
         ensureInventoryFrame();
+        try {
+            JREUtils.releaseBridgeWindow();
+            logGameActivity("surfaceDestroyed-release-PojavExec-window-complete", null);
+        } catch (Throwable error) {
+            logGameActivity("FAIL-surfaceDestroyed-release-PojavExec-window", error);
+        }
         try {
             JvmBridge.clearSurface();
             logGameActivity("surfaceDestroyed-clearSurface-complete", null);
