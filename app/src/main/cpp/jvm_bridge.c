@@ -257,6 +257,10 @@ static void *jvm_thread(void *unused) {
         return NULL;
     }
 
+    /* Save shared-object address ranges after PojavExec is present, so the
+     * next native fault's absolute PC/LR can be resolved from jvm.log. */
+    litejava_crash_dump_maps("after-game-pojavexec-load");
+
     jclass sys = (*env)->FindClass(env, "java/lang/System");
     jmethodID get_prop = NULL;
     if (sys != NULL) {
