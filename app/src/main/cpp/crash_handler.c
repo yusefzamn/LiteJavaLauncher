@@ -124,28 +124,6 @@ static int collect_frames(void *uctx, void **pcs, int max) {
 #endif
 }
 
-/* Diagnostic: reads the JNI caches that libpojavexec keeps in its environ struct.
- * Layout from disassembly: base+0x19c28 -> &pojav_environ; *(pojav_environ)+0x271a0 = cached jclass,
- * +0x27190 = cached jmethodID, +0x271e8 = recorded game JavaVM. */
-static void print_pojav_state(int fd) {
-    void *h = dlopen("libpojavexec.so", RTLD_NOW | RTLD_NOLOAD);
-    if (h == NULL) { put(fd, "[NATIVE] pojav: library not loaded\n"); return; }
-    void *sym = dlsym(h, "Java_org_lwjgl_glfw_CallbackBridge_nativeGetAndroidDPI");
-    Dl_info di;
-    memset(&di, 0, sizeof di);
-    if (sym == NULL || !dladdr(sym, &di) || di.dli_fbase == NULL) { put(fd, "[NATIVE] pojav: symbol not found\n"); return; }
-    uintptr_t base = (uintptr_t)di.dli_fbase;
-    uintptr_t var = *(uintptr_t *)(base + 0x19c28);
-    if (var == 0) { put(fd, "[NATIVE] pojav: environ variable address is NULL\n"); return; }
-    uintptr_t env = *(uintptr_t *)var;
-    put(fd, "[NATIVE] pojav: environ="); put_hex(fd, env);
-    if (env == 0) { put(fd, "\n"); return; }
-    put(fd, " class="); put_hex(fd, *(uintptr_t *)(env + 0x271a0));
-    put(fd, " method="); put_hex(fd, *(uintptr_t *)(env + 0x27190));
-    put(fd, " gameJvm="); put_hex(fd, *(uintptr_t *)(env + 0x271e8));
-    put(fd, "\n");
-}
-
 static void print_frame(int fd, int n, uintptr_t pc) {
     Dl_info di;
     memset(&di, 0, sizeof di);
@@ -193,7 +171,6 @@ static void crash_handler(int sig, siginfo_t *info, void *uctx) {
             put(fd, "\n");
             int nframes = collect_frames(uctx, pcs, MAX_FRAMES);
             for (int i = 0; i < nframes; i++) print_frame(fd, i, (uintptr_t)pcs[i]);
-            print_pojav_state(fd);
             put(fd, "[NATIVE] end\n");
             close(fd);
         }
