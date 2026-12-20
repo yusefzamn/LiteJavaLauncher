@@ -37,6 +37,7 @@ import android.widget.TextView;
 import android.widget.Toast;
 import com.litejava.launcher.jvm.JvmBridge;
 import net.kdt.pojavlaunch.utils.JREUtils;
+import com.zhayi.qookix.tauri.TauriBridge;
 import java.io.BufferedReader;
 import java.io.File;
 import java.io.FileWriter;
@@ -365,7 +366,7 @@ public class GameActivity extends Activity implements SurfaceHolder.Callback {
             // PojavExec keeps its own ANativeWindow; JvmBridge.setSurface() alone
             // only updates LiteJava's separate input/legacy-renderer bridge.
             logGameActivity("before-PojavExec-setWindow", null);
-            JREUtils.setupBridgeWindow(holder.getSurface());
+            TauriBridge.nativeSetupBridgeWindow(holder.getSurface());
             logGameActivity("after-PojavExec-setWindow", null);
 
             logGameActivity("before-JvmBridge-setSurface", null);
