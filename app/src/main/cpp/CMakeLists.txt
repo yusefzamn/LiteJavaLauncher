@@ -18,6 +18,8 @@ add_custom_command(
     COMMENT "Generating OpenGL JNI glue from LWJGL")
 
 add_library(lwjgl SHARED lwjgl_native.c lwjgl_display_stubs.c lwjgl_egl.c lwjgl_openal_stubs.c ${GL_GLUE_C})
+# Keep LWJGL 2's native library distinct from the LWJGL 3 Android AAR's liblwjgl.so.
+set_target_properties(lwjgl PROPERTIES OUTPUT_NAME "lwjgl2")
 target_link_libraries(lwjgl litejava_egl log dl android EGL GLESv2)
 
 # LWJGL 2.9.4 OpenGL ES native backend
