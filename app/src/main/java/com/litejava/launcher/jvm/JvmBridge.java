@@ -396,12 +396,12 @@ private static void installLibGl(Context context, File destDir) throws Exception
             // LWJGL 3 uses the Android GLFW bridge, PojavExec, and NG-GL4ES.
             // PojavRendererInit in the bundled LWJGL 3.3.3 jar recognizes libng_gl4es.so.
             // Keep these libraries beside the JVM so java.library.path resolves them consistently.
-            String[] packaged = {"libpojavexec.so", "libng_gl4es.so"};
+            String[] packaged = {"libpojavexec.so", "libng_gl4es.so", "libopenal.so"};
             StringBuilder copied = new StringBuilder();
             for (String lib : packaged) {
                 File src = new File(context.getApplicationInfo().nativeLibraryDir, lib);
                 if (!src.isFile()) {
-                    throw new IllegalStateException("مكتبة LWJGL 3 المطلوبة غير موجودة داخل APK: " + lib);
+                    throw new IllegalStateException("مكتبة تشغيل مطلوبة غير موجودة داخل APK: " + lib);
                 }
                 try (InputStream in = new FileInputStream(src);
                      OutputStream out = new FileOutputStream(new File(destDir, lib))) {
