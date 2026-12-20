@@ -213,7 +213,10 @@ public class GameActivity extends Activity implements SurfaceHolder.Callback {
         Rect rect = new Rect();
         for (int i = 0; i < overlay.getChildCount(); i++) {
             View child = overlay.getChildAt(i);
-            if (child == touchCatcher || child.getVisibility() != View.VISIBLE) continue;
+            // SelectionOverlay spans the whole screen but is only a drawing layer,
+            // not a HUD control. Counting it here blocks every game/menu touch.
+            if (child == touchCatcher || child instanceof SelectionOverlay
+                    || child.getVisibility() != View.VISIBLE) continue;
             child.getHitRect(rect);
             if (rect.contains((int) x, (int) y)) return true;
         }
