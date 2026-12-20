@@ -36,6 +36,7 @@ import android.widget.SeekBar;
 import android.widget.TextView;
 import android.widget.Toast;
 import com.litejava.launcher.jvm.JvmBridge;
+import org.lwjgl.glfw.CallbackBridge;
 import net.kdt.pojavlaunch.utils.JREUtils;
 import com.zhayi.qookix.tauri.TauriBridge;
 import java.io.BufferedReader;
@@ -102,14 +103,27 @@ public class GameActivity extends Activity implements SurfaceHolder.Callback {
     private boolean cameraGestureInGame;
     private float downX;
     private float downY;
+    private int lastCameraGameX;
+    private int lastCameraGameY;
     private final Runnable longPress = () -> {
-        if (!JvmBridge.isGrabbed() || !actionsEnabled) return;
+        if (!CallbackBridge.isGrabbing() || !actionsEnabled) return;
         longFired = true;
-        JvmBridge.pushMouseButton(1, true);   // hold left button: break
+        sendMouseButton(1, true);   // hold left button: break
     };
 
     private static void setKey(int x11, boolean down) {
-        JvmBridge.pushKeyCode(x11, down);
+        int index = KeyTable.indexOfX11(x11);
+        if (index >= 0) CallbackBridge.sendKeycode(KeyTable.GLFW[index], down);
+    }
+
+    /** Convert the launcher's legacy X11 button numbers to GLFW button indices. */
+    private static void sendMouseButton(int x11Button, boolean down) {
+        int glfwButton;
+        if (x11Button == 1) glfwButton = 0;       // GLFW_MOUSE_BUTTON_LEFT
+        else if (x11Button == 3) glfwButton = 1;  // GLFW_MOUSE_BUTTON_RIGHT
+        else if (x11Button == 2) glfwButton = 2; // GLFW_MOUSE_BUTTON_MIDDLE
+        else return;
+        CallbackBridge.sendMouseButton(glfwButton, down);
     }
 
     private int dp(float v) {
@@ -479,13 +493,18 @@ public class GameActivity extends Activity implements SurfaceHolder.Callback {
     @Override
     public void onWindowFocusChanged(boolean hasFocus) {
         super.onWindowFocusChanged(hasFocus);
+        try {
+            CallbackBridge.setWindowFocused(hasFocus);
+        } catch (Throwable error) {
+            logGameActivity("PojavExec focus bridge failed", error);
+        }
         logGameActivity("onWindowFocusChanged hasFocus=" + hasFocus, null);
     }
 
     @Override
     public void onBackPressed() {
-        JvmBridge.pushKey(true);
-        JvmBridge.pushKey(false);
+        CallbackBridge.sendKeycode(256, true);
+        CallbackBridge.sendKeycode(256, false);
     }
 
     // ---------- Surface touch: tap = place, long press = break, drag = camera ----------
@@ -505,17 +524,26 @@ public class GameActivity extends Activity implements SurfaceHolder.Callback {
         if (isControlAt(x, y)) return false;
 
         // In-world camera control is reserved for the right half.
-        return !JvmBridge.isGrabbed() || x >= v.getWidth() * 0.50f;
+        return !CallbackBridge.isGrabbing() || x >= v.getWidth() * 0.50f;
     }
 
     private void beginCameraPointer(View v, MotionEvent e, int pointerIndex) {
         cameraPointerId = e.getPointerId(pointerIndex);
-        cameraGestureInGame = JvmBridge.isGrabbed();
+        cameraGestureInGame = CallbackBridge.isGrabbing();
         float x = e.getX(pointerIndex);
         float y = e.getY(pointerIndex);
         int gx = gameX(v, x);
         int gy = gameY(v, y);
-        JvmBridge.pushTouch(1, gx, gy);
+        lastCameraGameX = gx;
+        lastCameraGameY = gy;
+        if (cameraGestureInGame) {
+            // While the game owns the cursor, the finger controls relative camera motion.
+            // A tap is handled as a right-click on release; a long press breaks blocks.
+        } else {
+            // In menus, move the GLFW cursor to the touched control and click immediately.
+            CallbackBridge.sendCursorPos(gx, gy);
+            CallbackBridge.sendMouseButton(0, true);
+        }
         longFired = false;
         moved = false;
         downX = x;
@@ -530,14 +558,18 @@ public class GameActivity extends Activity implements SurfaceHolder.Callback {
         handler.removeCallbacks(longPress);
         float x = e.getX(pointerIndex);
         float y = e.getY(pointerIndex);
-        JvmBridge.pushTouch(2, gameX(v, x), gameY(v, y));
-        if (cameraGestureInGame && actionsEnabled) {
+        int gx = gameX(v, x);
+        int gy = gameY(v, y);
+        if (cameraGestureInGame) {
             if (longFired) {
-                JvmBridge.pushMouseButton(1, false);
-            } else if (allowTap && !moved) {
-                JvmBridge.pushMouseButton(3, true);
-                JvmBridge.pushMouseButton(3, false);
+                sendMouseButton(1, false);
+            } else if (allowTap && !moved && actionsEnabled) {
+                sendMouseButton(3, true);
+                sendMouseButton(3, false);
             }
+        } else {
+            CallbackBridge.sendCursorPos(gx, gy);
+            CallbackBridge.sendMouseButton(0, false);
         }
         longFired = false;
         cameraPointerId = MotionEvent.INVALID_POINTER_ID;
@@ -572,7 +604,15 @@ public class GameActivity extends Activity implements SurfaceHolder.Callback {
                 if (index >= 0) {
                     float x = e.getX(index);
                     float y = e.getY(index);
-                    JvmBridge.pushTouch(0, gameX(v, x), gameY(v, y));
+                    int gx = gameX(v, x);
+                    int gy = gameY(v, y);
+                    if (cameraGestureInGame) {
+                        CallbackBridge.moveCursorBy(gx - lastCameraGameX, gy - lastCameraGameY);
+                    } else {
+                        CallbackBridge.sendCursorPos(gx, gy);
+                    }
+                    lastCameraGameX = gx;
+                    lastCameraGameY = gy;
                     if (Math.abs(x - downX) > dp(10) || Math.abs(y - downY) > dp(10)) {
                         moved = true;
                         handler.removeCallbacks(longPress);
@@ -600,7 +640,10 @@ public class GameActivity extends Activity implements SurfaceHolder.Callback {
             if (cameraPointerId != MotionEvent.INVALID_POINTER_ID) {
                 handler.removeCallbacks(longPress);
                 if (longFired) {
-                    JvmBridge.pushMouseButton(1, false);
+                    sendMouseButton(1, false);
+                }
+                if (!cameraGestureInGame) {
+                    CallbackBridge.sendMouseButton(0, false);
                 }
                 longFired = false;
                 cameraPointerId = MotionEvent.INVALID_POINTER_ID;
@@ -614,7 +657,7 @@ public class GameActivity extends Activity implements SurfaceHolder.Callback {
     private void releaseAll() {
         handler.removeCallbacks(longPress);
         if (longFired) {
-            JvmBridge.pushMouseButton(1, false);
+            sendMouseButton(1, false);
             longFired = false;
         }
         cameraPointerId = MotionEvent.INVALID_POINTER_ID;
@@ -893,7 +936,7 @@ public class GameActivity extends Activity implements SurfaceHolder.Callback {
                     float dy = e.getY() - last[1];
                     int gameDx = Math.round(dx * GAME_WIDTH / overlay.getWidth());
                     int gameDy = Math.round(dy * GAME_HEIGHT / overlay.getHeight());
-                    if (gameDx != 0 || gameDy != 0) JvmBridge.pushMouseMove(gameDx, gameDy);
+                    if (gameDx != 0 || gameDy != 0) CallbackBridge.moveCursorBy(gameDx, gameDy);
                 }
                 mouseDragPoints.put(c.id, new float[] {e.getX(), e.getY()});
                 return true;
