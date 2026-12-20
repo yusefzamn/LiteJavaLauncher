@@ -10,6 +10,7 @@ import java.security.MessageDigest;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
+import java.util.Properties;
 
 /** Downloads official Mojang version metadata and the selected version's common files. */
 public final class MinecraftInstaller {
@@ -177,20 +178,49 @@ public final class MinecraftInstaller {
         JSONObject objects = index.optJSONObject("objects");
         if (objects == null) return;
         File objectsDir = new File(gameDir, "assets/objects");
+        File verificationFile = new File(new File(gameDir, "assets"), ".litejava-asset-verification.properties");
+        Properties verified = new Properties();
+        if (verificationFile.isFile()) {
+            try (InputStream in = new FileInputStream(verificationFile)) {
+                verified.load(in);
+            } catch (IOException ignored) { }
+        }
         java.util.Iterator<String> keys = objects.keys();
         int count = 0;
+        boolean cacheChanged = false;
         while (keys.hasNext()) {
             String name = keys.next();
             JSONObject obj = objects.getJSONObject(name);
             String hash = obj.getString("hash");
             if (hash.length() < 2) continue;
             File target = new File(new File(objectsDir, hash.substring(0, 2)), hash);
-            if (!target.isFile() || !sha1(target).equalsIgnoreCase(hash)) {
+            boolean valid = false;
+            if (target.isFile()) {
+                String stamp = target.length() + ":" + target.lastModified();
+                valid = stamp.equals(verified.getProperty(hash));
+                if (!valid && sha1(target).equalsIgnoreCase(hash)) {
+                    verified.setProperty(hash, stamp);
+                    cacheChanged = true;
+                    valid = true;
+                }
+            }
+            if (!valid) {
                 String assetUrl = "https://resources.download.minecraft.net/" + hash.substring(0, 2) + "/" + hash;
                 download(assetUrl, target, hash);
+                verified.setProperty(hash, target.length() + ":" + target.lastModified());
+                cacheChanged = true;
             }
             count++;
             if (count % 100 == 0) progress("الأصول: " + count + " / " + objects.length());
+        }
+        if (cacheChanged) {
+            File parent = verificationFile.getParentFile();
+            if (parent != null && !parent.isDirectory() && !parent.mkdirs()) {
+                throw new IOException("تعذر إنشاء مجلد فهرس تحقق الأصول");
+            }
+            try (OutputStream out = new FileOutputStream(verificationFile)) {
+                verified.store(out, "Verified Minecraft asset file stamps");
+            }
         }
     }
 
