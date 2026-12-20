@@ -47,6 +47,7 @@ public class MainActivity extends Activity {
     private static final int REQ_EXPORT_LOG = 104;
     private static final String PREFS = "launcher_prefs";
     private static final String PREF_JAVA_SELECTION = "java_runtime_selection";
+    private static final String PREF_MINECRAFT_VERSION = "minecraft_version_selection";
     private static final String PREF_RAM = "ram_mb";
     private static final String PREF_ACCOUNT = "account_mode";
     private static final String PREF_PLAYER = "offline_player_name";
@@ -459,7 +460,33 @@ public class MainActivity extends Activity {
                     }
                     versionPicker.setAdapter(new ArrayAdapter<>(this,
                             android.R.layout.simple_dropdown_item_1line, labels));
-                    if (latest != null) versionPicker.setText(latest, false);
+                    String savedVersion = prefs.getString(PREF_MINECRAFT_VERSION, "");
+                    String selectedLabel = null;
+                    if (!savedVersion.isEmpty()) {
+                        for (MinecraftInstaller.VersionInfo v : found) {
+                            if (v.id.equals(savedVersion)) {
+                                selectedLabel = v.toString();
+                                break;
+                            }
+                        }
+                    }
+                    if (selectedLabel == null) selectedLabel = latest;
+                    if (selectedLabel != null) {
+                        versionPicker.setText(selectedLabel, false);
+                        MinecraftInstaller.VersionInfo initial = null;
+                        for (MinecraftInstaller.VersionInfo v : found) {
+                            if (v.toString().equals(selectedLabel)) { initial = v; break; }
+                        }
+                        if (initial != null) {
+                            prefs.edit().putString(PREF_MINECRAFT_VERSION, initial.id).apply();
+                        }
+                    }
+                    versionPicker.setOnItemClickListener((parent, view, position, id) -> {
+                        if (position >= 0 && position < versions.size()) {
+                            prefs.edit().putString(PREF_MINECRAFT_VERSION,
+                                    versions.get(position).id).apply();
+                        }
+                    });
                     btnRefresh.setEnabled(true);
                     appendLog("INFO", "الإصدارات جاهزة: " + found.size() + ".");
                 });
@@ -489,6 +516,7 @@ public class MainActivity extends Activity {
             return;
         }
         final int javaVersion = selectedJavaVersion(choice.id, choice.type);
+        prefs.edit().putString(PREF_MINECRAFT_VERSION, choice.id).apply();
 
         setBusy(true);
         playProgress.setVisibility(View.VISIBLE);
