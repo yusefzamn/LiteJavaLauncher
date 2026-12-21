@@ -79,6 +79,9 @@ public class GameActivity extends Activity implements SurfaceHolder.Callback {
     private final Handler handler = new Handler(Looper.getMainLooper());
     private SharedPreferences prefs;
     private FrameLayout overlay;
+    // Reused on the UI thread to avoid per-MotionEvent coordinate-array allocations.
+    private final int[] touchOverlayInWindow = new int[2];
+    private final int[] touchOverlayOnScreen = new int[2];
     // Full-screen background touch target. Keeping it as the bottom child lets Android
     // split a later pointer to a HUD button while the first pointer controls the camera.
     private View touchCatcher;
@@ -183,10 +186,8 @@ public class GameActivity extends Activity implements SurfaceHolder.Callback {
             // Activity.dispatchTouchEvent receives coordinates in the window's
             // coordinate space. Convert once to overlay-local pixels; using window
             // coordinates avoids status-bar/notch screen offsets and split-screen origins.
-            int[] overlayInWindow = new int[2];
-            int[] overlayOnScreen = new int[2];
-            overlay.getLocationInWindow(overlayInWindow);
-            overlay.getLocationOnScreen(overlayOnScreen);
+            overlay.getLocationInWindow(touchOverlayInWindow);
+            overlay.getLocationOnScreen(touchOverlayOnScreen);
 
             // Activity dispatch coordinates and View coordinates can differ when the
             // decor/window is inset or translated. Derive the event-to-screen offset
@@ -194,8 +195,8 @@ public class GameActivity extends Activity implements SurfaceHolder.Callback {
             // The offset is common to all pointers in a MotionEvent.
             float eventToScreenX = e.getRawX() - e.getX(0);
             float eventToScreenY = e.getRawY() - e.getY(0);
-            float screenToOverlayX = eventToScreenX - overlayOnScreen[0];
-            float screenToOverlayY = eventToScreenY - overlayOnScreen[1];
+            float screenToOverlayX = eventToScreenX - touchOverlayOnScreen[0];
+            float screenToOverlayY = eventToScreenY - touchOverlayOnScreen[1];
 
             MotionEvent adjusted = MotionEvent.obtain(e);
             adjusted.offsetLocation(screenToOverlayX, screenToOverlayY);
@@ -213,15 +214,15 @@ public class GameActivity extends Activity implements SurfaceHolder.Callback {
                         int logicalY = gameY(overlay, adjusted.getY(pointerIndex));
                         float eventScreenX = e.getX(pointerIndex) + eventToScreenX;
                         float eventScreenY = e.getY(pointerIndex) + eventToScreenY;
-                        float windowMappedX = e.getX(pointerIndex) - overlayInWindow[0];
-                        float windowMappedY = e.getY(pointerIndex) - overlayInWindow[1];
+                        float windowMappedX = e.getX(pointerIndex) - touchOverlayInWindow[0];
+                        float windowMappedY = e.getY(pointerIndex) - touchOverlayInWindow[1];
                         logGameActivity("TOUCH_MAP pointer=" + e.getPointerId(pointerIndex)
                                 + " eventWindow=(" + e.getX(pointerIndex) + ","
                                 + e.getY(pointerIndex) + ") eventScreen=("
                                 + eventScreenX + "," + eventScreenY + ")"
-                                + " overlayWindow=(" + overlayInWindow[0] + ","
-                                + overlayInWindow[1] + ") overlayScreen=("
-                                + overlayOnScreen[0] + "," + overlayOnScreen[1] + ")"
+                                + " overlayWindow=(" + touchOverlayInWindow[0] + ","
+                                + touchOverlayInWindow[1] + ") overlayScreen=("
+                                + touchOverlayOnScreen[0] + "," + touchOverlayOnScreen[1] + ")"
                                 + " windowMapped=(" + windowMappedX + "," + windowMappedY + ")"
                                 + " screenMapped=(" + adjusted.getX(pointerIndex) + ","
                                 + adjusted.getY(pointerIndex) + ")"
