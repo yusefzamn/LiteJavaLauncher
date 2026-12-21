@@ -83,7 +83,7 @@ jobs:
               ],
               "app/src/main/cpp/jvm_bridge.c": [
                   "TOUCH_NATIVE", "VM_DIAG", "Thread.getAllStackTraces",
-                  "JVM heap safety cap"
+                  "JVM heap selection"
               ],
           }
           for filename, needles in checks.items():
