@@ -184,24 +184,20 @@ public class MainActivity extends Activity {
     // ---------- Performance ----------
 
     /**
-     * Keep the slider aligned with the heap tiers enforced by JvmBridge.
-     * A 2.5–3 GB Android device must not offer 1024 MB if the launcher later
-     * silently clamps that value to a much smaller heap.
+     * Allocate at most 40% of physical RAM to the Java heap, in 64 MB steps.
+     * The remaining memory is reserved for Android, the launcher, EGL and GL4ES.
+     * For 2705 MB RAM this gives a user-selectable maximum of 1024 MB.
      */
     private int ramMaxMb() {
-        if (totalRamMb <= 2048) return 512;
-        if (totalRamMb <= 4096) return 768;
-        if (totalRamMb <= 6144) return 1280;
-        if (totalRamMb <= 8192) return 1536;
-        return 2048;
+        long proportionalCap = ((long) totalRamMb * 40L / 100L);
+        int steppedCap = (int) (proportionalCap / RAM_STEP_MB) * RAM_STEP_MB;
+        return Math.max(RAM_MIN_MB, Math.min(2048, steppedCap));
     }
 
     private int recommendedRamMb() {
-        if (totalRamMb > 8192) return 2048;
-        if (totalRamMb > 6144) return 1536;
-        if (totalRamMb > 4096) return 1280;
-        if (totalRamMb > 2048) return 768;
-        return 512;
+        int maximum = ramMaxMb();
+        int recommended = (int) (maximum * 75L / 100L / RAM_STEP_MB) * RAM_STEP_MB;
+        return Math.max(RAM_MIN_MB, Math.min(maximum, recommended));
     }
 
     private void setupRam() {
@@ -332,7 +328,8 @@ public class MainActivity extends Activity {
     }
 
     private void showRam(int mb) {
-        tvRamValue.setText("حد ذاكرة Java الفعلي (Xmx): " + mb + " MB");
+        tvRamValue.setText("ذاكرة Java للعبة: " + mb + " / " + ramMaxMb()
+                + " MB — RAM الجهاز: " + totalRamMb + " MB");
     }
 
     private void setupPresets() {
