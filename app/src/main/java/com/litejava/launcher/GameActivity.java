@@ -179,10 +179,21 @@ public class GameActivity extends Activity implements SurfaceHolder.Callback {
             // coordinate space. Convert once to overlay-local pixels; using window
             // coordinates avoids status-bar/notch screen offsets and split-screen origins.
             int[] overlayInWindow = new int[2];
+            int[] overlayOnScreen = new int[2];
             overlay.getLocationInWindow(overlayInWindow);
+            overlay.getLocationOnScreen(overlayOnScreen);
+
+            // Activity dispatch coordinates and View coordinates can differ when the
+            // decor/window is inset or translated. Derive the event-to-screen offset
+            // from the same MotionEvent, then subtract the overlay's screen origin.
+            // The offset is common to all pointers in a MotionEvent.
+            float eventToScreenX = e.getRawX() - e.getX(0);
+            float eventToScreenY = e.getRawY() - e.getY(0);
+            float screenToOverlayX = eventToScreenX - overlayOnScreen[0];
+            float screenToOverlayY = eventToScreenY - overlayOnScreen[1];
 
             MotionEvent adjusted = MotionEvent.obtain(e);
-            adjusted.offsetLocation(-overlayInWindow[0], -overlayInWindow[1]);
+            adjusted.offsetLocation(screenToOverlayX, screenToOverlayY);
 
             try {
                 int action = adjusted.getActionMasked();
@@ -195,15 +206,28 @@ public class GameActivity extends Activity implements SurfaceHolder.Callback {
                         lastTouchDiagnosticMs = now;
                         int logicalX = gameX(overlay, adjusted.getX(pointerIndex));
                         int logicalY = gameY(overlay, adjusted.getY(pointerIndex));
-                        logGameActivity("TOUCH_MAP window=(" + e.getX(pointerIndex) + ","
-                                + e.getY(pointerIndex) + ") overlayOriginInWindow=("
-                                + overlayInWindow[0] + "," + overlayInWindow[1]
-                                + ") overlay=(" + adjusted.getX(pointerIndex) + ","
-                                + adjusted.getY(pointerIndex) + ") overlaySize="
-                                + overlay.getWidth() + "x" + overlay.getHeight()
+                        float eventScreenX = e.getX(pointerIndex) + eventToScreenX;
+                        float eventScreenY = e.getY(pointerIndex) + eventToScreenY;
+                        float windowMappedX = e.getX(pointerIndex) - overlayInWindow[0];
+                        float windowMappedY = e.getY(pointerIndex) - overlayInWindow[1];
+                        logGameActivity("TOUCH_MAP pointer=" + e.getPointerId(pointerIndex)
+                                + " eventWindow=(" + e.getX(pointerIndex) + ","
+                                + e.getY(pointerIndex) + ") eventScreen=("
+                                + eventScreenX + "," + eventScreenY + ")"
+                                + " overlayWindow=(" + overlayInWindow[0] + ","
+                                + overlayInWindow[1] + ") overlayScreen=("
+                                + overlayOnScreen[0] + "," + overlayOnScreen[1] + ")"
+                                + " windowMapped=(" + windowMappedX + "," + windowMappedY + ")"
+                                + " screenMapped=(" + adjusted.getX(pointerIndex) + ","
+                                + adjusted.getY(pointerIndex) + ")"
+                                + " mappingDelta=("
+                                + (adjusted.getX(pointerIndex) - windowMappedX) + ","
+                                + (adjusted.getY(pointerIndex) - windowMappedY) + ")"
+                                + " overlaySize=" + overlay.getWidth() + "x" + overlay.getHeight()
                                 + " logical=" + inputWidth() + "x" + inputHeight()
                                 + " mapped=(" + logicalX + "," + logicalY + ")"
-                                + " buffer=" + renderWidth + "x" + renderHeight, null);
+                                + " actualBuffer=" + surfaceBufferWidth + "x" + surfaceBufferHeight
+                                + " scale=" + (usesLwjgl3 ? "logical-854x480" : "surface-buffer"), null);
                     }
                 }
                 cameraHandled = onSurfaceTouch(overlay, adjusted);
