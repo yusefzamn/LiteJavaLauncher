@@ -60,7 +60,7 @@ public class MainActivity extends Activity {
     private static final String PREF_ACCOUNT = "account_mode";
     private static final String PREF_PLAYER = "offline_player_name";
     private static final int RAM_STEP_MB = 64;
-    private static final int RAM_MIN_MB = 256;
+    private static final int RAM_MIN_MB = 512;
 
     private TextView tvDeviceInfo, tvJavaStatus, tvPlayStatus, tvRamValue, tvConfigSummary, tvLogs;
     private ProgressBar javaProgress, playProgress;

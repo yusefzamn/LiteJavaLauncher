@@ -300,7 +300,7 @@
                 android:id="@+id/tvRamValue"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:text="الرامات المخصصة للعبة: 256 MB"
+                android:text="الرامات المخصصة للعبة: 512 MB"
                 android:textColor="#E1EEE5"
                 android:textSize="14sp"
                 android:textStyle="bold" />
