@@ -460,7 +460,8 @@ jobs:
               "SDL EGL proxy": (proxy, [
                   "EGL_CONTEXT_MAJOR_VERSION_KHR 0x3098",
                   "EGL_CONTEXT_MINOR_VERSION_KHR 0x30FB",
-                  "g_real_choose_config(display, attributes, configs, config_size, num_config)",
+                  "g_real_choose_config(",
+                  "display, attributes, configs, config_size, num_config)",
                   "normalize_choose_config",
                   "g_real_create_context(display, config, share, normalized)",
                   "eglGetProcAddress",
