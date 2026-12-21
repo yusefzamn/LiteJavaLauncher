@@ -38,46 +38,6 @@ static GLFWwindow *g_current = NULL;
 static struct timespec g_start;
 static int g_major = 3;
 
-/* Low-overhead frame pacing diagnostics; no rendering settings are changed. */
-static long long g_last_swap_enter_ns = 0;
-static long long g_stats_start_ns = 0;
-static unsigned long long g_frame_samples = 0;
-static unsigned long long g_frame_sum_ns = 0;
-static unsigned long long g_frame_max_ns = 0;
-static unsigned long long g_frame_gt100 = 0;
-static unsigned long long g_frame_gt200 = 0;
-static unsigned long long g_swap_samples = 0;
-static unsigned long long g_swap_sum_ns = 0;
-static unsigned long long g_swap_max_ns = 0;
-static unsigned long long g_swap_gt16 = 0;
-static unsigned long long g_swap_gt50 = 0;
-static unsigned long long g_swap_gt100 = 0;
-static unsigned long long g_swap_failures = 0;
-static EGLint g_last_swap_error = EGL_SUCCESS;
-
-static long long monotonic_ns(void) {
-    struct timespec now;
-    clock_gettime(CLOCK_MONOTONIC, &now);
-    return (long long) now.tv_sec * 1000000000LL + now.tv_nsec;
-}
-
-static void reset_frame_stats(long long now_ns) {
-    g_stats_start_ns = now_ns;
-    g_frame_samples = 0;
-    g_frame_sum_ns = 0;
-    g_frame_max_ns = 0;
-    g_frame_gt100 = 0;
-    g_frame_gt200 = 0;
-    g_swap_samples = 0;
-    g_swap_sum_ns = 0;
-    g_swap_max_ns = 0;
-    g_swap_gt16 = 0;
-    g_swap_gt50 = 0;
-    g_swap_gt100 = 0;
-    g_swap_failures = 0;
-    g_last_swap_error = EGL_SUCCESS;
-}
-
 static void log_info(const char *msg) {
     __android_log_write(ANDROID_LOG_INFO, "litejava-glfw", msg);
 }
@@ -155,9 +115,6 @@ GLFW_EXPORT GLFWwindow *glfwCreateWindow(int width, int height, const char *titl
     w->ctx = ctx;
     w->width = ANativeWindow_getWidth(win);
     w->height = ANativeWindow_getHeight(win);
-    __android_log_print(ANDROID_LOG_INFO, "litejava-glfw",
-                        "GLFW_WINDOW request=%dx%d native_window=%dx%d format=%d",
-                        width, height, w->width, w->height, ANativeWindow_getFormat(win));
     log_info("glfwCreateWindow ok");
     return w;
 }
@@ -198,57 +155,7 @@ GLFW_EXPORT GLFWwindow *glfwGetCurrentContext(void) {
 }
 
 GLFW_EXPORT void glfwSwapBuffers(GLFWwindow *w) {
-    if (!w) return;
-
-    long long frame_enter_ns = monotonic_ns();
-    if (g_last_swap_enter_ns != 0) {
-        unsigned long long frame_ns =
-            (unsigned long long) (frame_enter_ns - g_last_swap_enter_ns);
-        g_frame_samples++;
-        g_frame_sum_ns += frame_ns;
-        if (frame_ns > g_frame_max_ns) g_frame_max_ns = frame_ns;
-        if (frame_ns > 100000000ULL) g_frame_gt100++;
-        if (frame_ns > 200000000ULL) g_frame_gt200++;
-    }
-    g_last_swap_enter_ns = frame_enter_ns;
-    if (g_stats_start_ns == 0) reset_frame_stats(frame_enter_ns);
-
-    long long swap_start_ns = monotonic_ns();
-    EGLBoolean swap_ok = eglSwapBuffers(g_dpy, w->surf);
-    unsigned long long swap_ns =
-        (unsigned long long) (monotonic_ns() - swap_start_ns);
-
-    g_swap_samples++;
-    g_swap_sum_ns += swap_ns;
-    if (swap_ns > g_swap_max_ns) g_swap_max_ns = swap_ns;
-    if (swap_ns > 16000000ULL) g_swap_gt16++;
-    if (swap_ns > 50000000ULL) g_swap_gt50++;
-    if (swap_ns > 100000000ULL) g_swap_gt100++;
-    if (!swap_ok) {
-        g_swap_failures++;
-        g_last_swap_error = eglGetError();
-    }
-
-    if (frame_enter_ns - g_stats_start_ns >= 5000000000LL) {
-        double frame_avg_ms = g_frame_samples
-            ? (double) g_frame_sum_ns / (double) g_frame_samples / 1000000.0 : 0.0;
-        double swap_avg_ms = g_swap_samples
-            ? (double) g_swap_sum_ns / (double) g_swap_samples / 1000000.0 : 0.0;
-        __android_log_print(
-            ANDROID_LOG_INFO, "litejava-glfw",
-            "LITEJAVA_PERF window=%dx%d frames=%llu "
-            "frame_avg_ms=%.2f frame_max_ms=%.2f frame_gt100=%llu frame_gt200=%llu "
-            "swap_avg_ms=%.2f swap_max_ms=%.2f swap_gt16=%llu swap_gt50=%llu "
-            "swap_gt100=%llu swap_fail=%llu egl_error=0x%x",
-            w->width, w->height,
-            g_frame_samples + 1,
-            frame_avg_ms, (double) g_frame_max_ns / 1000000.0,
-            g_frame_gt100, g_frame_gt200,
-            swap_avg_ms, (double) g_swap_max_ns / 1000000.0,
-            g_swap_gt16, g_swap_gt50, g_swap_gt100,
-            g_swap_failures, g_last_swap_error);
-        reset_frame_stats(frame_enter_ns);
-    }
+    if (w) eglSwapBuffers(g_dpy, w->surf);
 }
 
 GLFW_EXPORT void glfwSwapInterval(int interval) {
