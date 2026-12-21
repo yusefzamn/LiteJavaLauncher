@@ -806,6 +806,29 @@ static int prepare_sdl3_graphics_environment(void) {
     return 0;
 }
 
+/* Child processes such as the JDK's jspawnhelper are exec'd separately
+ * and do not inherit libraries already dlopen'd by the launcher process.
+ * Expose the APK native directory so their linker can resolve libc++_shared.so. */
+static void prepare_child_library_path(void) {
+    const char *current = getenv("LD_LIBRARY_PATH");
+    if (current != NULL && strstr(current, g_native_lib_dir) != NULL) return;
+
+    char path[4096];
+    int written = snprintf(path, sizeof(path), "%s%s%s",
+            g_native_lib_dir,
+            (current != NULL && current[0] != '\\0') ? ":" : "",
+            current != NULL ? current : "");
+    if (written < 0 || (size_t) written >= sizeof(path)) {
+        report("Child LD_LIBRARY_PATH could not be extended; jspawnhelper may miss libc++_shared.so.");
+        return;
+    }
+    if (setenv("LD_LIBRARY_PATH", path, 1) != 0) {
+        report("Failed to expose APK native libraries to child processes.");
+        return;
+    }
+    report("APK native library directory added to LD_LIBRARY_PATH for JDK child processes.");
+}
+
 static void *jvm_thread(void *unused) {
     (void)unused;
     char dir_server[1100], dir_lib[1100], dir_arch[1100];
@@ -814,6 +837,7 @@ static void *jvm_thread(void *unused) {
     snprintf(dir_server, sizeof dir_server, "%s/lib/aarch64/server", g_home);
     snprintf(dir_lib, sizeof dir_lib, "%s/lib", g_home);
     snprintf(dir_arch, sizeof dir_arch, "%s/lib/aarch64", g_home);
+    prepare_child_library_path();
     int sdl3_mode = getenv("LITEJAVA_SDL3") != NULL;
     if (sdl3_mode && prepare_sdl3_graphics_environment() < 0) {
         report("SDL3 graphics proxy setup failed; continuing with the platform EGL defaults.");
