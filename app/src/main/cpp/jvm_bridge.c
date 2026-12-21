@@ -883,6 +883,9 @@ JNIEXPORT void JNICALL
 Java_com_litejava_launcher_jvm_JvmBridge_pushTouch(JNIEnv *env, jclass cls, jint kind, jint x, jint y) {
     (void)env;
     (void)cls;
+    static unsigned long touch_diag_count = 0;
+    int diag = 0, diag_grabbed = 0, diag_vx = 0, diag_vy = 0;
+    unsigned diag_queue = 0;
     pthread_mutex_lock(&g_touch.lock);
     int grabbed = g_touch.grabbed;   /* the real grab state reported by LWJGL */
     if (kind == 1) {
@@ -911,7 +914,23 @@ Java_com_litejava_launcher_jvm_JvmBridge_pushTouch(JNIEnv *env, jclass cls, jint
         queue_xevent_locked(6, g_touch.vx, g_touch.vy, 0, 0x100);
         if (!grabbed) queue_xevent_locked(5, g_touch.vx, g_touch.vy, 1, 0x100);
     }
+    touch_diag_count++;
+    if (kind == 1 || kind == 2 || (kind == 0 && (touch_diag_count % 32UL) == 0)) {
+        diag = 1;
+        diag_grabbed = grabbed;
+        diag_vx = g_touch.vx;
+        diag_vy = g_touch.vy;
+        diag_queue = g_touch.count;
+    }
     pthread_mutex_unlock(&g_touch.lock);
+    if (diag) {
+        char message[240];
+        snprintf(message, sizeof(message),
+                 "TOUCH_NATIVE kind=%d mapped=(%d,%d) virtual=(%d,%d) grabbed=%d queue=%u",
+                 (int) kind, (int) x, (int) y, diag_vx, diag_vy,
+                 diag_grabbed, diag_queue);
+        report(message);
+    }
 }
 
 /* Android back button -> Esc. X11 keycode 9 is Esc (evdev 1 + 8). */
