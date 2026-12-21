@@ -113,6 +113,7 @@ public class GameActivity extends Activity implements SurfaceHolder.Callback {
     private int lastCameraGameX;
     private int lastCameraGameY;
     private long lastTouchDiagnosticMs;
+    private String lastHudLayoutDiagnostic = "";
     private final Runnable longPress = () -> {
         if (!isMouseGrabbed() || !actionsEnabled) return;
         longFired = true;
@@ -1014,6 +1015,44 @@ public class GameActivity extends Activity implements SurfaceHolder.Callback {
             int height = dp(c.type == Control.TYPE_JOYSTICK ? c.sizeDp : c.heightDp);
             v.setX(c.xFrac * Math.max(0, w - width));
             v.setY(c.yFrac * Math.max(0, h - height));
+        }
+
+        // Record the actual overlay geometry and anchor positions whenever Android
+        // relayouts the HUD. This identifies inset/available-height changes that can
+        // move bottom controls while the top-row controls appear stationary.
+        int[] windowOrigin = new int[2];
+        int[] screenOrigin = new int[2];
+        overlay.getLocationInWindow(windowOrigin);
+        overlay.getLocationOnScreen(screenOrigin);
+        android.graphics.Rect visible = new android.graphics.Rect();
+        getWindow().getDecorView().getWindowVisibleDisplayFrame(visible);
+        View root = overlay.getRootView();
+        StringBuilder diagnostic = new StringBuilder(320);
+        diagnostic.append("HUD_LAYOUT overlay=").append(w).append("x").append(h)
+                .append(" root=").append(root.getWidth()).append("x").append(root.getHeight())
+                .append(" windowOrigin=").append(windowOrigin[0]).append(",").append(windowOrigin[1])
+                .append(" screenOrigin=").append(screenOrigin[0]).append(",").append(screenOrigin[1])
+                .append(" visibleFrame=").append(visible.left).append(",").append(visible.top)
+                .append("-").append(visible.right).append(",").append(visible.bottom)
+                .append(" density=").append(density)
+                .append(" systemUi=0x").append(Integer.toHexString(
+                        getWindow().getDecorView().getSystemUiVisibility()));
+        for (Control control : controls) {
+            if (control.type != Control.TYPE_JOYSTICK
+                    && !"jump".equals(control.id) && !"sneak".equals(control.id)) continue;
+            View view = views.get(control.id);
+            if (view != null) {
+                diagnostic.append(" ").append(control.id).append("=")
+                        .append(Math.round(view.getX())).append(",")
+                        .append(Math.round(view.getY())).append(" ")
+                        .append(view.getWidth()).append("x").append(view.getHeight())
+                        .append(" frac=").append(control.xFrac).append(",").append(control.yFrac);
+            }
+        }
+        String signature = diagnostic.toString();
+        if (!signature.equals(lastHudLayoutDiagnostic)) {
+            lastHudLayoutDiagnostic = signature;
+            logGameActivity(signature, null);
         }
     }
 
