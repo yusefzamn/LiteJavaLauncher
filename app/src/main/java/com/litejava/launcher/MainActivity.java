@@ -463,6 +463,27 @@ public class MainActivity extends Activity {
         return javaVersionFor(minecraftVersion, minecraftType);
     }
 
+    /** Chooses the first bundled runtime that satisfies Mojang's declared Java minimum. */
+    private int resolveJavaRuntimeVersion(MinecraftInstaller installer,
+                                          MinecraftInstaller.VersionInfo choice) throws Exception {
+        String selection = prefs.getString(PREF_JAVA_SELECTION, "auto");
+        if (!"auto".equals(selection)) {
+            try {
+                int forced = Integer.parseInt(selection);
+                for (int supported : JAVA_VERSIONS) if (supported == forced) return forced;
+            } catch (NumberFormatException ignored) { }
+            throw new IllegalArgumentException("اختيار Java اليدوي غير مدعوم: " + selection);
+        }
+
+        int requiredMajor = installer.getDeclaredJavaMajorVersion(choice);
+        if (requiredMajor <= 0) return javaVersionFor(choice.id, choice.type);
+        for (int supported : JAVA_VERSIONS) {
+            if (supported >= requiredMajor) return supported;
+        }
+        throw new IllegalArgumentException("الإصدار " + choice.id + " يحتاج Java "
+                + requiredMajor + " أو أحدث، ولا توجد نسخة Runtime مناسبة مدمجة حالياً.");
+    }
+
     private void refreshJavaOverview() {
         StringBuilder status = new StringBuilder("حالة النسخ المثبتة:\n");
         for (int version : JAVA_VERSIONS) {
@@ -528,24 +549,26 @@ public class MainActivity extends Activity {
         });
     }
 
-    /** Java 8 for versions before 1.17, Java 17 through 1.20.4, Java 21 for newer versions. */
+    /**
+     * Fallback for old metadata that predates javaVersion.majorVersion.
+     * Prefer the official per-version Mojang field whenever it is available.
+     */
     static int javaVersionFor(String versionId, String type) {
         if ("old_beta".equals(type) || "old_alpha".equals(type)) return 8;
-
+        String id = versionId == null ? "" : versionId;
         java.util.regex.Matcher m = java.util.regex.Pattern
-                .compile("^1\\.(\\d+)(?:\\.(\\d+))?").matcher(
-                        versionId == null ? "" : versionId);
+                .compile("^(\\d+)\\.(\\d+)(?:\\.(\\d+))?").matcher(id);
+        if (!m.find()) return 25;
 
-        if (m.find()) {
-            int minor = Integer.parseInt(m.group(1));
-            int patch = m.group(2) == null ? 0 : Integer.parseInt(m.group(2));
+        int major = Integer.parseInt(m.group(1));
+        int minor = Integer.parseInt(m.group(2));
+        int patch = m.group(3) == null ? 0 : Integer.parseInt(m.group(3));
 
-            if (minor < 17) return 8;
-            if (minor < 20 || (minor == 20 && patch < 5)) return 17;
-            return 21;
-        }
-
-        return 21;
+        if (major == 1 && minor < 17) return 8;
+        if (major == 1 && minor == 17) return 17; // Mojang's Java 16 minimum; Java 17 runtime is compatible.
+        if (major == 1 && (minor < 20 || (minor == 20 && patch < 5))) return 17;
+        if (major == 1 && minor <= 21) return 21;
+        return 25;
     }
 
     private void installJavaBlocking(int javaVersion) throws Exception {
@@ -747,7 +770,6 @@ public class MainActivity extends Activity {
             Toast.makeText(this, "اختر إصداراً من القائمة أولاً", Toast.LENGTH_LONG).show();
             return;
         }
-        final int javaVersion = selectedJavaVersion(choice.id, choice.type);
         prefs.edit().putString(PREF_MINECRAFT_VERSION, choice.id).apply();
 
         setBusy(true);
@@ -755,11 +777,8 @@ public class MainActivity extends Activity {
         playProgress.setIndeterminate(true);
         tvPlayStatus.setText("جارٍ التجهيز للإصدار " + choice.id + "...");
         executor.execute(() -> {
+            final int[] javaVersion = {0};
             try {
-                if (!javaInstalled(javaVersion)) {
-                    runOnUiThread(() -> tvPlayStatus.setText("تنزيل Java " + javaVersion + " أولاً..."));
-                    installJavaBlocking(javaVersion);
-                }
                 MinecraftInstaller installer = new MinecraftInstaller(getApplicationContext(),
                         new MinecraftInstaller.Listener() {
                             @Override public void onProgress(String message) {
@@ -773,6 +792,15 @@ public class MainActivity extends Activity {
                                 });
                             }
                         });
+
+                // Resolve the Java minimum from the official version JSON before installing Java.
+                javaVersion[0] = resolveJavaRuntimeVersion(installer, choice);
+                if (!javaInstalled(javaVersion[0])) {
+                    final int requiredRuntime = javaVersion[0];
+                    runOnUiThread(() -> tvPlayStatus.setText("تنزيل Java " + requiredRuntime + " أولاً..."));
+                    installJavaBlocking(requiredRuntime);
+                }
+
                 String version = installer.installVersion(choice);
                 runOnUiThread(() -> {
                     playProgress.setIndeterminate(false);
@@ -782,7 +810,7 @@ public class MainActivity extends Activity {
                     setBusy(false);
                     Intent game = new Intent(this, GameActivity.class);
                     game.putExtra("version_id", version);
-                    game.putExtra("java_version", javaVersion);
+                    game.putExtra("java_version", javaVersion[0]);
                     game.putExtra("ram_mb", prefs.getInt(PREF_RAM, recommendedRamMb()));
                     game.putExtra("scale_factor_percent", prefs.getInt(PREF_SCALE_FACTOR, SCALE_DEFAULT_PERCENT));
                     game.putExtra("uses_lwjgl3", usesLwjgl3Version(version));
