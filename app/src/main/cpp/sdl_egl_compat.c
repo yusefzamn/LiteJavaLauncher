@@ -35,12 +35,16 @@ typedef EGLContext (EGLAPIENTRYP PFN_LITE_EGL_CREATE_CONTEXT)(
         EGLDisplay, EGLConfig, EGLContext, const EGLint *);
 typedef __eglMustCastToProperFunctionPointerType (EGLAPIENTRYP PFN_LITE_EGL_GET_PROC_ADDRESS)(
         const char *);
+typedef EGLBoolean (EGLAPIENTRYP PFN_LITE_EGL_BIND_API)(EGLenum);
+typedef EGLenum (EGLAPIENTRYP PFN_LITE_EGL_QUERY_API)(void);
 
 static pthread_once_t g_resolve_once = PTHREAD_ONCE_INIT;
 static void *g_system_egl;
 static PFN_LITE_EGL_CHOOSE_CONFIG g_real_choose_config;
 static PFN_LITE_EGL_CREATE_CONTEXT g_real_create_context;
 static PFN_LITE_EGL_GET_PROC_ADDRESS g_real_get_proc_address;
+static PFN_LITE_EGL_BIND_API g_real_bind_api;
+static PFN_LITE_EGL_QUERY_API g_real_query_api;
 
 static void resolve_egl_symbols(void) {
     g_system_egl = dlopen("libEGL.so", RTLD_NOW | RTLD_LOCAL);
@@ -59,6 +63,8 @@ static void resolve_egl_symbols(void) {
             dlsym(g_system_egl, "eglCreateContext");
     g_real_get_proc_address = (PFN_LITE_EGL_GET_PROC_ADDRESS)
             dlsym(g_system_egl, "eglGetProcAddress");
+    g_real_bind_api = (PFN_LITE_EGL_BIND_API) dlsym(g_system_egl, "eglBindAPI");
+    g_real_query_api = (PFN_LITE_EGL_QUERY_API) dlsym(g_system_egl, "eglQueryAPI");
 
     if (g_real_choose_config == NULL && g_real_get_proc_address != NULL) {
         g_real_choose_config = (PFN_LITE_EGL_CHOOSE_CONFIG)
@@ -68,10 +74,17 @@ static void resolve_egl_symbols(void) {
         g_real_create_context = (PFN_LITE_EGL_CREATE_CONTEXT)
                 g_real_get_proc_address("eglCreateContext");
     }
+    if (g_real_bind_api == NULL && g_real_get_proc_address != NULL) {
+        g_real_bind_api = (PFN_LITE_EGL_BIND_API) g_real_get_proc_address("eglBindAPI");
+    }
+    if (g_real_query_api == NULL && g_real_get_proc_address != NULL) {
+        g_real_query_api = (PFN_LITE_EGL_QUERY_API) g_real_get_proc_address("eglQueryAPI");
+    }
 
-    LOGI("System EGL resolved: chooseConfig=%s createContext=%s getProcAddress=%s",
+    LOGI("System EGL resolved: chooseConfig=%s createContext=%s bindAPI=%s getProcAddress=%s",
          g_real_choose_config != NULL ? "yes" : "no",
          g_real_create_context != NULL ? "yes" : "no",
+         g_real_bind_api != NULL ? "yes" : "no",
          g_real_get_proc_address != NULL ? "yes" : "no");
 }
 
@@ -150,12 +163,17 @@ static int normalize_context_attributes(const EGLint *attributes,
             if (requested_version == 0) requested_version = value;
             continue;
         }
-        if (key == EGL_CONTEXT_MINOR_VERSION_KHR) continue;
+        if (key == EGL_CONTEXT_MINOR_VERSION_KHR ||
+            key == EGL_CONTEXT_OPENGL_PROFILE_MASK_KHR ||
+            key == EGL_CONTEXT_FLAGS_KHR) {
+            continue;
+        }
 
         normalized[out++] = key;
         normalized[out++] = value;
     }
 
+    if (requested_version <= 0) requested_version = renderer_es_version();
     if (requested_version > 0) {
         if (out + 2 >= capacity) return 0;
         normalized[out++] = EGL_CONTEXT_CLIENT_VERSION;
@@ -203,6 +221,22 @@ EGLAPI EGLBoolean EGLAPIENTRY eglChooseConfig(
     return fallback;
 }
 
+EGLAPI EGLBoolean EGLAPIENTRY eglBindAPI(EGLenum api) {
+    pthread_once(&g_resolve_once, resolve_egl_symbols);
+    if (g_real_bind_api == NULL) return EGL_FALSE;
+    if (gles_compat_enabled() && api == EGL_OPENGL_API) {
+        LOGW("Converting SDL desktop OpenGL API request to native OpenGL ES API.");
+        api = EGL_OPENGL_ES_API;
+    }
+    return g_real_bind_api(api);
+}
+
+EGLAPI EGLenum EGLAPIENTRY eglQueryAPI(void) {
+    pthread_once(&g_resolve_once, resolve_egl_symbols);
+    if (gles_compat_enabled()) return EGL_OPENGL_ES_API;
+    return g_real_query_api != NULL ? g_real_query_api() : EGL_NONE;
+}
+
 EGLAPI EGLContext EGLAPIENTRY eglCreateContext(
         EGLDisplay display, EGLConfig config, EGLContext share,
         const EGLint *attributes) {
@@ -216,11 +250,20 @@ EGLAPI EGLContext EGLAPIENTRY eglCreateContext(
     if (context != EGL_NO_CONTEXT || !gles_compat_enabled()) return context;
 
     EGLint normalized[64];
-    int requested_version = normalize_context_attributes(
-            attributes, normalized, sizeof(normalized) / sizeof(normalized[0]));
+    int requested_version;
+    if (attributes == NULL) {
+        requested_version = renderer_es_version();
+        normalized[0] = EGL_CONTEXT_CLIENT_VERSION;
+        normalized[1] = requested_version;
+        normalized[2] = EGL_NONE;
+        normalized[3] = 0;
+    } else {
+        requested_version = normalize_context_attributes(
+                attributes, normalized, sizeof(normalized) / sizeof(normalized[0]));
+    }
     if (requested_version <= 0) return context;
 
-    LOGW("eglCreateContext retry without KHR minor attribute (client version=%d)",
+    LOGW("eglCreateContext retry with GLES-compatible attributes (client version=%d)",
          requested_version);
     context = g_real_create_context(display, config, share, normalized);
     if (context != EGL_NO_CONTEXT || requested_version <= 2) return context;
@@ -243,6 +286,12 @@ EGLAPI __eglMustCastToProperFunctionPointerType EGLAPIENTRY eglGetProcAddress(
     }
     if (strcmp(name, "eglCreateContext") == 0) {
         return (__eglMustCastToProperFunctionPointerType) eglCreateContext;
+    }
+    if (strcmp(name, "eglBindAPI") == 0) {
+        return (__eglMustCastToProperFunctionPointerType) eglBindAPI;
+    }
+    if (strcmp(name, "eglQueryAPI") == 0) {
+        return (__eglMustCastToProperFunctionPointerType) eglQueryAPI;
     }
 
     pthread_once(&g_resolve_once, resolve_egl_symbols);
