@@ -891,12 +891,24 @@ private static void installLibGl(Context context, File destDir) throws Exception
             cp.append(jar.getAbsolutePath());
         }
 
+        // The Android-compatible JNA jar is installed separately from Mojang metadata.
+        // Put it on the classpath explicitly and prefer it over desktop JNA artifacts.
+        File androidJna = new File(new File(gameDir, "libraries"), JNA_ANDROID_PATH);
+        if (!androidJna.isFile() || androidJna.length() == 0L) {
+            throw new IllegalStateException("JNA Android 5.13.0 is missing: " + androidJna);
+        }
+        if (cp.length() > 0) cp.append(File.pathSeparator);
+        cp.append(androidJna.getAbsolutePath());
+
         JSONArray libs = meta.optJSONArray("libraries");
         File libsRoot = new File(gameDir, "libraries");
 
         if (libs != null) {
             for (int i = 0; i < libs.length(); i++) {
                 JSONObject lib = libs.getJSONObject(i);
+                String libraryName = lib.optString("name", "");
+                // Do not add a second desktop JNA version beside the Android JNA jar above.
+                if (libraryName.startsWith("net.java.dev.jna:jna:")) continue;
                 if (!allowedRule(lib.optJSONArray("rules"))) continue;
 
                 LibraryResolver.Artifact artifact = LibraryResolver.resolve(lib);
