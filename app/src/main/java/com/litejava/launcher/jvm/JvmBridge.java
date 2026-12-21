@@ -532,7 +532,7 @@ private static void installLibGl(Context context, File destDir) throws Exception
 
     /**
      * The embedded HotSpot VM shares physical memory with Android and the GLES renderer.
-     * Recalculate the heap from current free memory and keep a reserve for the OS/graphics.
+     * Recalculate the heap from current free memory while leaving room for Android/graphics.
      */
     private static MemoryBudget calculateMemoryBudget(Context context, int requestedMb) {
         ActivityManager.MemoryInfo info = new ActivityManager.MemoryInfo();
@@ -542,14 +542,15 @@ private static void installLibGl(Context context, File destDir) throws Exception
 
         int totalMb = (int) Math.max(512L, info.totalMem / (1024L * 1024L));
         int availableMb = (int) Math.max(0L, info.availMem / (1024L * 1024L));
-        int thresholdMb = (int) Math.max(0L, info.threshold / (1024L * 1024L));
-        int reserveMb = Math.max(512, thresholdMb + 256);
-        int totalCapMb = (int) (totalMb * 0.60f);
-        int availableCapMb = availableMb - reserveMb;
+        // Avoid a fixed 512 MB reserve that can force the heap to 512 MB on
+        // otherwise usable devices. Keep 25% of currently available memory for Android/GLES.
+        int totalCapMb = (int) (totalMb * 0.55f);
+        int availableCapMb = (int) (availableMb * 0.75f);
+        int reserveMb = Math.max(0, availableMb - availableCapMb);
         int maximumMb = Math.min(totalCapMb, Math.max(512, availableCapMb));
 
         if (info.lowMemory) maximumMb = Math.min(maximumMb, 768);
-        maximumMb = Math.max(512, (Math.min(4096, maximumMb) / 64) * 64);
+        maximumMb = Math.max(512, (Math.min(2048, maximumMb) / 64) * 64);
 
         int requested = requestedMb < 512
                 ? (totalMb >= 2560 ? 1024 : 768) : requestedMb;

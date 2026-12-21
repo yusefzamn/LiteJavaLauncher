@@ -332,7 +332,7 @@ static void *jvm_thread(void *unused) {
     if (xms_mb < 128) xms_mb = 128;
     if (xms_mb > 512) xms_mb = 512;
 
-    JavaVMOption opts[17];
+    JavaVMOption opts[16];
     opts[0].optionString = home_opt;
     opts[0].extraInfo = NULL;
     opts[1].optionString = cp_opt;
@@ -369,7 +369,7 @@ static void *jvm_thread(void *unused) {
     opts[10].extraInfo = NULL;
     opts[11].optionString = "-XX:+UseG1GC";
     opts[11].extraInfo = NULL;
-    opts[12].optionString = "-XX:MaxGCPauseMillis=120";
+    opts[12].optionString = "-XX:MaxGCPauseMillis=200";
     opts[12].extraInfo = NULL;
     opts[13].optionString = gc_threads_opt;
     opts[13].extraInfo = NULL;
@@ -377,8 +377,6 @@ static void *jvm_thread(void *unused) {
     opts[14].extraInfo = NULL;
     opts[15].optionString = "-XX:+ParallelRefProcEnabled";
     opts[15].extraInfo = NULL;
-    opts[16].optionString = "-XX:+UseStringDeduplication";
-    opts[16].extraInfo = NULL;
 
     char tuning_msg[240];
     snprintf(tuning_msg, sizeof tuning_msg,
@@ -388,7 +386,7 @@ static void *jvm_thread(void *unused) {
 
     JavaVMInitArgs vm_args;
     vm_args.version = JNI_VERSION_1_6;
-    vm_args.nOptions = 17;
+    vm_args.nOptions = 16;
     vm_args.options = opts;
     vm_args.ignoreUnrecognized = JNI_TRUE;
 
