@@ -878,7 +878,7 @@ private static void installLibGl(Context context, File destDir) throws Exception
                 }
             }
         }
-        String[] required = {"liblwjgl.so", "liblwjgl_sdl.so", "liblwjgl_opengl.so"};
+        String[] required = {"liblwjgl.so", "liblwjgl_opengl.so", "liblwjgl_stb.so", "liblwjgl_vma.so", "libSDL3.so"};
         for (String name : required) {
             if (!copied.contains(name)) {
                 throw new IllegalStateException("حزمة LWJGL 3.4.3 ناقصة: " + name);
