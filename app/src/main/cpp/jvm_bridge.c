@@ -100,6 +100,50 @@ static void report_process_memory(void) {
     }
 }
 
+static void report_java_deadlocks(JNIEnv *env) {
+    jclass factory_cls = (*env)->FindClass(env, "java/lang/management/ManagementFactory");
+    jclass bean_cls = (*env)->FindClass(env, "java/lang/management/ThreadMXBean");
+    if (factory_cls == NULL || bean_cls == NULL || (*env)->ExceptionCheck(env)) {
+        clear_exception(env);
+        report("VM_DIAG deadlock inspection unavailable");
+        return;
+    }
+    jmethodID get_bean = (*env)->GetStaticMethodID(
+            env, factory_cls, "getThreadMXBean", "()Ljava/lang/management/ThreadMXBean;");
+    jmethodID find_deadlocked = (*env)->GetMethodID(
+            env, bean_cls, "findDeadlockedThreads", "()[J");
+    if (get_bean == NULL || find_deadlocked == NULL || (*env)->ExceptionCheck(env)) {
+        clear_exception(env);
+        report("VM_DIAG ThreadMXBean deadlock methods unavailable");
+        return;
+    }
+    jobject bean = (*env)->CallStaticObjectMethod(env, factory_cls, get_bean);
+    jlongArray ids = bean ? (jlongArray) (*env)->CallObjectMethod(
+            env, bean, find_deadlocked) : NULL;
+    if ((*env)->ExceptionCheck(env)) {
+        clear_exception(env);
+        report("VM_DIAG findDeadlockedThreads failed");
+    } else {
+        jsize count = ids ? (*env)->GetArrayLength(env, ids) : 0;
+        char message[512];
+        int used = snprintf(message, sizeof(message),
+                "VM_DIAG deadlockedJavaThreads=%d ids=", (int) count);
+        for (jsize i = 0; ids != NULL && i < count && i < 16 && used > 0
+                && (size_t) used < sizeof(message); i++) {
+            jlong id = 0;
+            (*env)->GetLongArrayRegion(env, ids, i, 1, &id);
+            used += snprintf(message + used, sizeof(message) - (size_t) used,
+                    "%s%lld", i == 0 ? "" : ",", (long long) id);
+        }
+        report(message);
+    }
+    if (ids) (*env)->DeleteLocalRef(env, ids);
+    if (bean) (*env)->DeleteLocalRef(env, bean);
+    (*env)->DeleteLocalRef(env, bean_cls);
+    (*env)->DeleteLocalRef(env, factory_cls);
+    clear_exception(env);
+}
+
 static void dump_game_vm_threads(JNIEnv *env, int sample) {
     jclass thread_cls = (*env)->FindClass(env, "java/lang/Thread");
     jclass runtime_cls = (*env)->FindClass(env, "java/lang/Runtime");
@@ -179,6 +223,7 @@ static void dump_game_vm_threads(JNIEnv *env, int sample) {
              (long long) (heap_total / (1024 * 1024)),
              (long long) (heap_max / (1024 * 1024)));
     report(summary);
+    report_java_deadlocks(env);
     report_process_memory();
 
     jobject entries = (*env)->CallObjectMethod(env, stacks, entry_set);
@@ -580,6 +625,8 @@ static void *jvm_thread(void *unused) {
     opts[14].extraInfo = NULL;
     opts[15].optionString = "-XX:+ParallelRefProcEnabled";
     opts[15].extraInfo = NULL;
+    opts[16].optionString = "-verbose:gc";
+    opts[16].extraInfo = NULL;
 
     char tuning_msg[240];
     snprintf(tuning_msg, sizeof tuning_msg,
@@ -589,7 +636,7 @@ static void *jvm_thread(void *unused) {
 
     JavaVMInitArgs vm_args;
     vm_args.version = JNI_VERSION_1_6;
-    vm_args.nOptions = 16;
+    vm_args.nOptions = 17;
     vm_args.options = opts;
     vm_args.ignoreUnrecognized = JNI_TRUE;
 
