@@ -761,21 +761,26 @@ Java_com_litejava_launcher_jvm_JvmBridge_startJvm(JNIEnv *env, jclass clazz, jst
     long long total_ram_mb = page_count > 0 && page_size > 0
             ? ((long long) page_count * (long long) page_size) / (1024 * 1024) : 0;
     g_xmx_mb = ramMb < 512 ? 512 : (int)ramMb;
-    /* Leave native/EGL/GL4ES headroom on phones with <=4GB physical RAM. */
-    if (total_ram_mb > 0 && total_ram_mb <= 4096 && g_xmx_mb > 768) {
-        char cap_message[192];
-        snprintf(cap_message, sizeof(cap_message),
-                 "JVM heap safety cap: requested=%dMB totalRAM=%lldMB capped=768MB",
-                 g_xmx_mb, total_ram_mb);
-        report(cap_message);
-        g_xmx_mb = 768;
-    } else {
-        char heap_message[160];
-        snprintf(heap_message, sizeof(heap_message),
-                 "JVM heap selection: Xmx=%dMB totalRAM=%lldMB",
-                 g_xmx_mb, total_ram_mb);
-        report(heap_message);
+    /* Match MainActivity/JvmBridge: max 40% of physical RAM, 64 MB steps. */
+    if (total_ram_mb > 0) {
+        long long proportional_cap = total_ram_mb * 40LL / 100LL;
+        int native_cap_mb = (int) (proportional_cap / 64LL) * 64;
+        if (native_cap_mb < 512) native_cap_mb = 512;
+        if (native_cap_mb > 2048) native_cap_mb = 2048;
+        if (g_xmx_mb > native_cap_mb) {
+            char cap_message[224];
+            snprintf(cap_message, sizeof(cap_message),
+                     "JVM heap safety cap: requested=%dMB totalRAM=%lldMB capped=%dMB",
+                     g_xmx_mb, total_ram_mb, native_cap_mb);
+            report(cap_message);
+            g_xmx_mb = native_cap_mb;
+        }
     }
+    char heap_message[192];
+    snprintf(heap_message, sizeof(heap_message),
+             "JVM heap selection: Xmx=%dMB totalRAM=%lldMB",
+             g_xmx_mb, total_ram_mb);
+    report(heap_message);
     const char *s_home = (*env)->GetStringUTFChars(env, javaHome, NULL);
     const char *s_lib = (*env)->GetStringUTFChars(env, libjvmPath, NULL);
     const char *s_cp = (*env)->GetStringUTFChars(env, classpath, NULL);
