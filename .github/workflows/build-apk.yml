@@ -262,6 +262,85 @@ jobs:
               print(f"Verified Android runtime path: {filename}")
           PY
 
+      - name: Fetch matched Android SDL 3.4.14 and LWJGL 3.4.3 ARM64 natives
+        run: |
+          python3 - <<'PY'
+          import hashlib, io, urllib.request, zipfile
+          from pathlib import Path
+
+          def download(url, target, expected_hash, algorithm):
+              data = urllib.request.urlopen(url, timeout=90).read()
+              digest = hashlib.new(algorithm, data).hexdigest()
+              if digest != expected_hash:
+                  raise SystemExit(f"Checksum mismatch for {target}: {digest}")
+              Path(target).parent.mkdir(parents=True, exist_ok=True)
+              Path(target).write_bytes(data)
+              print(f"Downloaded {target}: {len(data)} bytes; {algorithm} verified")
+
+          sdl_url = "https://github.com/libsdl-org/SDL/releases/download/release-3.4.14/SDL3-devel-3.4.14-android.zip"
+          sdl_path = "/tmp/SDL3-devel-3.4.14-android.zip"
+          download(sdl_url, sdl_path, "e41691e75433b2a0a75685781bed2160fe4a85f75f3803f7f43d1811e212e3ef", "sha256")
+          with zipfile.ZipFile(sdl_path) as outer:
+              matches = []
+              for aar_name in (n for n in outer.namelist() if n.lower().endswith(".aar")):
+                  try:
+                      with zipfile.ZipFile(io.BytesIO(outer.read(aar_name))) as aar:
+                          for name in aar.namelist():
+                              if name.endswith("/libSDL3.so") and "arm64-v8a" in name:
+                                  matches.append((aar_name, aar.read(name)))
+                  except zipfile.BadZipFile:
+                      continue
+          if len(matches) != 1:
+              raise SystemExit(f"Expected one SDL 3.4.14 arm64 libSDL3.so; found {len(matches)}")
+          sdl_aar, sdl_native = matches[0]
+          if len(sdl_native) < 20 or sdl_native[:4] != b"\x7fELF" or sdl_native[4] != 2 or sdl_native[5] != 1 or sdl_native[18:20] != (183).to_bytes(2, "little"):
+              raise SystemExit("SDL3 native is not an ARM64 little-endian ELF64 library")
+          Path("app/src/main/jniLibs/arm64-v8a/libSDL3.so").write_bytes(sdl_native)
+          print(f"Extracted ARM64 SDL3 from {sdl_aar}: {len(sdl_native)} bytes")
+
+          modules = {
+              "lwjgl": ("6d0f19afbcdda9a0c069c57d0f96095c463cf31e", 70572),
+              "lwjgl-freetype": ("b123e16282d07eeb7674c00353483c2e907affa8", 375582),
+              "lwjgl-jemalloc": ("6a3ff5451bd5fe85153ddd965d419b67e1d38a1b", 180497),
+              "lwjgl-openal": ("ac8d2f7fe76e5612d923c7989db0b15f93317eab", 579636),
+              "lwjgl-opengl": ("badaede0ebb325c318bd808d5ca729ab1a99e2c2", 77230),
+              "lwjgl-sdl": ("532f9b956ab257ad38724b5340bca509270cfd3b", 898023),
+              "lwjgl-shaderc": ("8b7a11ad05937072017f0e744418cded1292c4c6", 2468843),
+              "lwjgl-spvc": ("460a1a2d2c8ccfe09cab28cd2fd800d0b643c2ec", 1251422),
+              "lwjgl-stb": ("71ae1e335b93e5b3f7b718b9dbdce997eb99238c8", 204174),
+              "lwjgl-vma": ("bc4ace68a24f1247663e56530ff80e1523edd743", 114218),
+          }
+          commit = "f92c5918d3870682a76245e140ba5a42b4e79f7b"
+          base = f"https://raw.githubusercontent.com/Qomicex-Public/Qomicex.Libraries/{commit}/publish/lwjgl"
+          root = Path("app/src/main/assets/lwjgl3/3.4.3/natives")
+          native_names = set()
+          for module, (sha1, expected_size) in modules.items():
+              classifier = f"{module}-natives-android-arm64"
+              filename = f"{classifier}-3.4.3.jar"
+              url = f"{base}/{classifier}/3.4.3/{filename}"
+              target = root / filename
+              data = urllib.request.urlopen(url, timeout=90).read()
+              actual_sha1 = hashlib.sha1(data).hexdigest()
+              if len(data) != expected_size or actual_sha1 != sha1:
+                  raise SystemExit(f"Invalid {filename}: {len(data)} bytes / {actual_sha1}")
+              target.parent.mkdir(parents=True, exist_ok=True)
+              target.write_bytes(data)
+              with zipfile.ZipFile(target) as jar:
+                  entries = [n for n in jar.namelist() if n.endswith(".so")]
+                  if not entries:
+                      raise SystemExit(f"{filename} contains no native .so")
+                  for entry in entries:
+                      payload = jar.read(entry)
+                      if len(payload) < 20 or payload[:4] != b"\x7fELF" or payload[4] != 2 or payload[5] != 1 or payload[18:20] != (183).to_bytes(2, "little"):
+                          raise SystemExit(f"{filename}:{entry} is not ARM64 ELF64")
+                      name = Path(entry).name
+                      if name in native_names:
+                          raise SystemExit(f"Duplicate native library name: {name}")
+                      native_names.add(name)
+              print(f"Verified {filename}: {expected_size} bytes, {len(entries)} ARM64 native(s)")
+          print(f"Verified SDL 3.4.14 and all {len(modules)} LWJGL 3.4.3 Android ARM64 modules ({len(native_names)} unique .so files).")
+          PY
+
       - name: Verify Android libc++ shared-runtime linkage and LWJGL compatibility guard
         run: |
           python3 - <<'PY'
