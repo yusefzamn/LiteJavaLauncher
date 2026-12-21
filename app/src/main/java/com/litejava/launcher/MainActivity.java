@@ -891,7 +891,7 @@ public class MainActivity extends Activity {
         Intent intent = new Intent(Intent.ACTION_CREATE_DOCUMENT);
         intent.addCategory(Intent.CATEGORY_OPENABLE);
         intent.setType("text/plain");
-        intent.putExtra(Intent.EXTRA_TITLE, "launcher.log");
+        intent.putExtra(Intent.EXTRA_TITLE, "LiteJavaLauncher-diagnostics.txt");
         startActivityForResult(intent, REQ_EXPORT_LOG);
     }
 
@@ -905,20 +905,38 @@ public class MainActivity extends Activity {
     private void exportLogTo(Uri uri) {
         try (OutputStream out = getContentResolver().openOutputStream(uri)) {
             if (out == null) throw new IOException("تعذر فتح ملف الحفظ");
-            File log = pathManager.getLogFile();
-            if (log.isFile()) {
-                try (FileInputStream in = new FileInputStream(log)) {
-                    byte[] buf = new byte[8192];
-                    int n;
-                    while ((n = in.read(buf)) != -1) out.write(buf, 0, n);
-                }
-            } else {
+
+            int exported = 0;
+            exported += copyDiagnosticFile(out, "Launcher activity log",
+                    pathManager.getLogFile()) ? 1 : 0;
+            exported += copyDiagnosticFile(out, "Game process logcat and native/GLFW diagnostics",
+                    GameLog.latestFile(getApplicationContext())) ? 1 : 0;
+
+            File sharedRoot = new File(android.os.Environment.getExternalStorageDirectory(),
+                    "LiteJavaLauncher");
+            exported += copyDiagnosticFile(out, "JVM launch and native crash log",
+                    new File(sharedRoot, "jvm.log")) ? 1 : 0;
+            exported += copyDiagnosticFile(out, "Minecraft latest.log",
+                    new File(sharedRoot, "game/logs/latest.log")) ? 1 : 0;
+
+            if (exported == 0) {
                 out.write(tvLogs.getText().toString().getBytes("UTF-8"));
             }
-            Toast.makeText(this, "تم تصدير السجل", Toast.LENGTH_LONG).show();
+            Toast.makeText(this, "تم تصدير سجل التشخيص (" + exported + " ملفات)", Toast.LENGTH_LONG).show();
         } catch (Exception e) {
             Toast.makeText(this, "فشل التصدير: " + e.getMessage(), Toast.LENGTH_LONG).show();
         }
+    }
+
+    private boolean copyDiagnosticFile(OutputStream out, String title, File file) throws IOException {
+        if (file == null || !file.isFile()) return false;
+        out.write(("\\n\\n===== " + title + " =====\\n").getBytes("UTF-8"));
+        try (FileInputStream in = new FileInputStream(file)) {
+            byte[] buffer = new byte[8192];
+            int count;
+            while ((count = in.read(buffer)) != -1) out.write(buffer, 0, count);
+        }
+        return true;
     }
 
     // ---------- Helpers ----------

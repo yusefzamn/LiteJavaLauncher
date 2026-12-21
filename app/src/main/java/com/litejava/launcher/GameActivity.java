@@ -397,7 +397,7 @@ public class GameActivity extends Activity implements SurfaceHolder.Callback {
         renderHeight = Math.max(2, ((GAME_HEIGHT * renderScale / 100 + 1) / 2) * 2);
         surfaceBufferWidth = renderWidth;
         surfaceBufferHeight = renderHeight;
-        GameLog.start(versionId);
+        GameLog.start(versionId, getApplicationContext());
         prefs = getSharedPreferences(PREFS, MODE_PRIVATE);
         loadLayout();
         logGameActivity("onCreate-layout-ready", null);
@@ -598,8 +598,6 @@ public class GameActivity extends Activity implements SurfaceHolder.Callback {
     @Override
     protected void onDestroy() {
         logGameActivity("onDestroy-enter", null);
-        GameLog.appendFile("Minecraft latest.log",
-                new File("/storage/emulated/0/LiteJavaLauncher/game/logs/latest.log"));
         GameLog.close();
         super.onDestroy();
         logGameActivity("onDestroy-exit", null);

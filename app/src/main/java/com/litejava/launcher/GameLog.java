@@ -1,13 +1,12 @@
 package com.litejava.launcher;
 
+import android.content.Context;
 import android.os.Process;
 import android.util.Log;
 import com.litejava.launcher.jvm.JvmBridge;
-import java.io.BufferedReader;
 import java.io.File;
 import java.io.FileOutputStream;
 import java.io.IOException;
-import java.io.InputStreamReader;
 import java.io.OutputStreamWriter;
 import java.io.PrintWriter;
 import java.io.StringWriter;
@@ -24,9 +23,9 @@ import java.util.Locale;
  * Location: /storage/emulated/0/LiteJavaLauncher/logs/session-<time>.log
  */
 final class GameLog {
-    private static final String DIR = "/storage/emulated/0/LiteJavaLauncher/logs";
+    private static final String DIR = "LiteJavaLauncherLogs";
     private static final SimpleDateFormat STAMP = new SimpleDateFormat("HH:mm:ss.SSS", Locale.US);
-    private static final SimpleDateFormat FILE_STAMP = new SimpleDateFormat("yyyyMMdd-HHmmss", Locale.US);
+    private static final SimpleDateFormat FILE_STAMP = new SimpleDateFormat("yyyyMMdd-HHmmss-SSS", Locale.US);
 
     private static Writer writer;
     private static File file;
@@ -35,11 +34,11 @@ final class GameLog {
 
     private GameLog() { }
 
-    /** Opens the session file and starts copying this process's logcat into it. Call once per launch. */
-    static synchronized void start(String version) {
-        if (writer != null) return;
+    /** Opens a private per-session file and captures only this launcher's own process logcat. */
+    static synchronized void start(String version, Context context) {
+        if (writer != null) close();
         try {
-            File dir = new File(DIR);
+            File dir = new File(context.getFilesDir(), DIR);
             if (!dir.isDirectory()) dir.mkdirs();
             file = new File(dir, "session-" + FILE_STAMP.format(new Date()) + ".log");
             writer = new OutputStreamWriter(new FileOutputStream(file, true), "UTF-8");
@@ -78,7 +77,7 @@ final class GameLog {
     /** Copies this process's logcat, all levels and tags, into the session file. */
     private static void startLogcat() {
         try {
-            logcat = new ProcessBuilder("logcat", "-v", "threadtime", "--pid=" + Process.myPid())
+            logcat = new ProcessBuilder("/system/bin/logcat", "-v", "threadtime", "--pid=" + Process.myPid())
                     .redirectErrorStream(true).start();
         } catch (IOException e) {
             write("LOGCAT", "cannot start logcat: " + e.getMessage());
@@ -102,20 +101,6 @@ final class GameLog {
         logcatThread.start();
     }
 
-    /** Copies Minecraft's own log into the session file (call when the game activity ends). */
-    static synchronized void appendFile(String title, File source) {
-        if (writer == null || source == null || !source.isFile()) return;
-        write("FILE", title + " (" + source.getAbsolutePath() + ")");
-        try (BufferedReader in = new BufferedReader(new InputStreamReader(
-                new java.io.FileInputStream(source), "UTF-8"))) {
-            String line;
-            while ((line = in.readLine()) != null) writer.write(line + "\n");
-            writer.flush();
-        } catch (IOException e) {
-            write("FILE", "cannot read " + source + ": " + e.getMessage());
-        }
-    }
-
     /** Stops logcat and closes the file. */
     static synchronized void close() {
         if (logcat != null) logcat.destroy();
@@ -129,7 +114,17 @@ final class GameLog {
         writer = null;
     }
 
-    static File currentFile() {
-        return file;
+    /** Returns the newest saved game-session log for export. */
+    static synchronized File latestFile(Context context) {
+        if (file != null && file.isFile()) return file;
+        File dir = new File(context.getFilesDir(), DIR);
+        File[] files = dir.listFiles((parent, name) ->
+                name.startsWith("session-") && name.endsWith(".log"));
+        if (files == null || files.length == 0) return null;
+        File latest = files[0];
+        for (File candidate : files) {
+            if (candidate.lastModified() > latest.lastModified()) latest = candidate;
+        }
+        return latest;
     }
 }
