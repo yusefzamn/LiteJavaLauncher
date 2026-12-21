@@ -94,6 +94,9 @@ public class GameActivity extends Activity implements SurfaceHolder.Callback {
     private int ramMb = 256;
     private int renderWidth = GAME_WIDTH;
     private int renderHeight = GAME_HEIGHT;
+    // Actual SurfaceHolder buffer dimensions; for LWJGL2 these are also native input dimensions.
+    private int surfaceBufferWidth = GAME_WIDTH;
+    private int surfaceBufferHeight = GAME_HEIGHT;
     private float density;
     private float screenWdp;
     private float screenHdp;
@@ -368,6 +371,8 @@ public class GameActivity extends Activity implements SurfaceHolder.Callback {
                 getIntent().getIntExtra("render_scale_percent", 60)));
         renderWidth = Math.max(2, ((GAME_WIDTH * renderScale / 100 + 1) / 2) * 2);
         renderHeight = Math.max(2, ((GAME_HEIGHT * renderScale / 100 + 1) / 2) * 2);
+        surfaceBufferWidth = renderWidth;
+        surfaceBufferHeight = renderHeight;
         GameLog.start(versionId);
         prefs = getSharedPreferences(PREFS, MODE_PRIVATE);
         loadLayout();
@@ -504,8 +509,19 @@ public class GameActivity extends Activity implements SurfaceHolder.Callback {
 
     @Override
     public void surfaceChanged(SurfaceHolder holder, int format, int width, int height) {
+        if (width > 0 && height > 0) {
+            surfaceBufferWidth = width;
+            surfaceBufferHeight = height;
+            // LWJGL2 reports the EGL/NativeWindow buffer as its display mode. Keep
+            // the native event queue clamp and Java mapping tied to that real size.
+            if (!usesLwjgl3) {
+                JvmBridge.setDisplaySize(width, height);
+            }
+        }
         logGameActivity("surfaceChanged format=" + format
-                + " size=" + width + "x" + height, null);
+                + " actualBuffer=" + width + "x" + height
+                + " logicalInput=" + inputWidth() + "x" + inputHeight()
+                + " selectedBuffer=" + renderWidth + "x" + renderHeight, null);
     }
 
     @Override
@@ -591,11 +607,11 @@ public class GameActivity extends Activity implements SurfaceHolder.Callback {
     // ---------- Surface touch: tap = place, long press = break, drag = camera ----------
 
     private int inputWidth() {
-        return usesLwjgl3 ? GAME_WIDTH : renderWidth;
+        return usesLwjgl3 ? GAME_WIDTH : surfaceBufferWidth;
     }
 
     private int inputHeight() {
-        return usesLwjgl3 ? GAME_HEIGHT : renderHeight;
+        return usesLwjgl3 ? GAME_HEIGHT : surfaceBufferHeight;
     }
 
     private int gameX(View v, float x) {
