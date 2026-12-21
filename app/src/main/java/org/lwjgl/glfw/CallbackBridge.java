@@ -62,10 +62,17 @@ public final class CallbackBridge {
         return grabbing;
     }
 
+    private static int cursorDiagnosticCount;
+
     /** Send absolute game-window coordinates through PojavExec's real GLFW event bridge. */
     public static void sendCursorPos(float x, float y) {
         mouseX = x;
         mouseY = y;
+        int count = ++cursorDiagnosticCount;
+        if (count == 1 || (count % 32) == 0) {
+            android.util.Log.i("LiteJavaTouch", "TOUCH_GLFW mapped=(" + x + "," + y
+                    + ") grabbed=" + grabbing + " eventCount=" + count);
+        }
         nativeSendCursorPos(x, y);
     }
 
