@@ -852,8 +852,17 @@ public class MainActivity extends Activity {
                 .append("Minecraft: ").append(version).append("\n")
                 .append("Java selection: ").append(javaVersion).append("\n\n")
                 .append("===== Sanitized jvm.log (last 260 lines) =====\n")
-                .append(readSanitizedTail(log, 260, 42000));
+                .append(readSanitizedTail(log, 260, 32000));
         if (!log.isFile()) report.append("\n[jvm.log not found]");
+
+        // The session log contains TOUCH_MAP/TOUCH_GLFW records and the process
+        // logcat. Include its newest tail so a shared report is sufficient to
+        // diagnose Android -> GLFW coordinate mismatches without a second export.
+        File sessionLog = latestGameSessionLog();
+        report.append("\n===== Sanitized game session log (last 500 lines) =====\n")
+                .append(sessionLog == null
+                        ? "[game session log not found]"
+                        : readSanitizedTail(sessionLog, 500, 42000));
         Intent send = new Intent(Intent.ACTION_SEND);
         send.setType("text/plain");
         send.putExtra(Intent.EXTRA_SUBJECT, "LiteJavaLauncher crash report - Minecraft " + version);
@@ -863,6 +872,20 @@ public class MainActivity extends Activity {
         } catch (Exception error) {
             Toast.makeText(this, "تعذرت مشاركة التقرير: " + error.getMessage(), Toast.LENGTH_LONG).show();
         }
+    }
+
+    private File latestGameSessionLog() {
+        File directory = new File(
+                android.os.Environment.getExternalStorageDirectory(),
+                "LiteJavaLauncher/logs");
+        File[] files = directory.listFiles((dir, name) ->
+                name.startsWith("session-") && name.endsWith(".log"));
+        if (files == null || files.length == 0) return null;
+        File latest = files[0];
+        for (int i = 1; i < files.length; i++) {
+            if (files[i].lastModified() > latest.lastModified()) latest = files[i];
+        }
+        return latest;
     }
 
     private String readSanitizedTail(File file, int maxLines, int maxChars) {
