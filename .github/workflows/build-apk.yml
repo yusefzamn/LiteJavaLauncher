@@ -12,6 +12,7 @@ on:
       - fix/mc-1.20.1-pojav-bridge
       - fix/touch-world-load-watchdog
       - feat/pojav-resolution-scaling
+      - perf/input-queue-latency
   workflow_dispatch:
 
 jobs:
@@ -110,6 +111,31 @@ jobs:
               if missing:
                   raise SystemExit(f"{filename} missing diagnostics/scaling contract: {missing}")
               print(f"Verified diagnostics/scaling: {filename}")
+          PY
+
+      - name: Verify low-latency input and frame telemetry
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          checks = {
+              "app/src/main/java/com/litejava/launcher/GameActivity.java": [
+                  "touchOverlayInWindow", "touchOverlayOnScreen"
+              ],
+              "app/src/main/cpp/jvm_bridge.c": [
+                  "type == 6 && g_touch.count > 0", "last->type == 6",
+                  "Never merge across key, button, or focus events"
+              ],
+              "app/src/main/cpp/glfw_android.c": [
+                  "avgBetweenSwap", "maxBetweenSwap",
+                  "perf_between_swap_total_ns"
+              ],
+          }
+          for filename, needles in checks.items():
+              source = Path(filename).read_text()
+              missing = [needle for needle in needles if needle not in source]
+              if missing:
+                  raise SystemExit(f"{filename}: missing low-latency checks: {missing}")
+              print(f"Verified low-latency path: {filename}")
           PY
 
       - name: Build Debug APK

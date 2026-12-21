@@ -869,6 +869,20 @@ JNIEXPORT jint JNI_OnLoad(JavaVM *vm, void *reserved) {
 }
 
 static void queue_xevent_locked(int type, int x, int y, int button, int state) {
+    /* Drop stale consecutive cursor positions when the game event loop lags.
+     * Never merge across key, button, or focus events: their order is significant. */
+    if (type == 6 && g_touch.count > 0) {
+        unsigned last_idx = (g_touch.head + g_touch.count - 1) % TOUCH_QUEUE_CAP;
+        touch_xevent_t *last = &g_touch.ev[last_idx];
+        if (last->type == 6) {
+            last->x = x;
+            last->y = y;
+            last->button = button;
+            last->state = state;
+            last->atom = 0;
+            return;
+        }
+    }
     if (g_touch.count < TOUCH_QUEUE_CAP) {
         unsigned idx = (g_touch.head + g_touch.count) % TOUCH_QUEUE_CAP;
         touch_xevent_t *e = &g_touch.ev[idx];

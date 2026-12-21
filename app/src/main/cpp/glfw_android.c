@@ -339,6 +339,9 @@ static uint64_t perf_interval_total_ns;
 static uint64_t perf_interval_max_ns;
 static uint64_t perf_swap_total_ns;
 static uint64_t perf_swap_max_ns;
+static uint64_t perf_previous_swap_end_ns;
+static uint64_t perf_between_swap_total_ns;
+static uint64_t perf_between_swap_max_ns;
 /* Sampled on the render thread only; never query GL from Android's touch thread. */
 static uint64_t perf_touch_motion_events;
 static uint64_t perf_touch_button_events;
@@ -357,7 +360,8 @@ static int perf_previous_native_height = -1;
 static int perf_previous_egl_width = -1;
 static int perf_previous_egl_height = -1;
 
-static void record_frame_metrics(GLFWwindow *w, uint64_t frame_start_ns, uint64_t swap_ns) {
+static void record_frame_metrics(GLFWwindow *w, uint64_t frame_start_ns, uint64_t swap_start_ns, uint64_t swap_end_ns) {
+    uint64_t swap_ns = swap_end_ns >= swap_start_ns ? swap_end_ns - swap_start_ns : 0;
     if (perf_window_start_ns == 0) {
         perf_window_start_ns = frame_start_ns;
         perf_previous_frame_ns = frame_start_ns;
@@ -366,6 +370,16 @@ static void record_frame_metrics(GLFWwindow *w, uint64_t frame_start_ns, uint64_
     uint64_t frame_gap_ns = frame_start_ns >= perf_previous_frame_ns
             ? frame_start_ns - perf_previous_frame_ns : 0;
     perf_previous_frame_ns = frame_start_ns;
+
+    /* Time between eglSwapBuffers returning and the next swap call. Includes
+     * render/client work and scheduler waits; it is not pure CPU execution time. */
+    uint64_t between_swap_ns = perf_previous_swap_end_ns > 0
+            && swap_start_ns >= perf_previous_swap_end_ns
+            ? swap_start_ns - perf_previous_swap_end_ns : 0;
+    perf_between_swap_total_ns += between_swap_ns;
+    if (between_swap_ns > perf_between_swap_max_ns)
+        perf_between_swap_max_ns = between_swap_ns;
+    perf_previous_swap_end_ns = swap_end_ns;
     perf_frames++;
     if (frame_gap_ns > 0) {
         perf_interval_count++;
@@ -382,6 +396,9 @@ static void record_frame_metrics(GLFWwindow *w, uint64_t frame_start_ns, uint64_
                 ? (double) perf_interval_total_ns / (double) perf_interval_count / 1000000.0 : 0.0;
         double avg_swap_ms = perf_frames
                 ? (double) perf_swap_total_ns / (double) perf_frames / 1000000.0 : 0.0;
+        double avg_between_swap_ms = perf_interval_count
+                ? (double) perf_between_swap_total_ns
+                    / (double) perf_interval_count / 1000000.0 : 0.0;
         uint64_t touch_moves = perf_touch_motion_events;
         uint64_t touch_buttons = perf_touch_button_events;
         long long touch_age_ms = perf_last_touch_ns
@@ -460,18 +477,22 @@ static void record_frame_metrics(GLFWwindow *w, uint64_t frame_start_ns, uint64_
 
         fprintf(stderr,
                 "[LITEJAVA_PERF] LWJGL3 frame stats: fps=%.1f avgFrame=%.2fms "
-                "maxFrameGap=%.2fms avgEglSwap=%.2fms maxEglSwap=%.2fms "
+                "maxFrameGap=%.2fms avgBetweenSwap=%.2fms maxBetweenSwap=%.2fms "
+                "avgEglSwap=%.2fms maxEglSwap=%.2fms "
                 "touchMove=%llu touchButton=%llu touchAgeMs=%lld\n",
                 fps, avg_frame_ms, (double) perf_interval_max_ns / 1000000.0,
+                avg_between_swap_ms, (double) perf_between_swap_max_ns / 1000000.0,
                 avg_swap_ms, (double) perf_swap_max_ns / 1000000.0,
                 (unsigned long long)touch_moves, (unsigned long long)touch_buttons,
                 touch_age_ms);
         fflush(stderr);
         __android_log_print(ANDROID_LOG_INFO, "litejava-perf",
                 "LWJGL3 frame stats: fps=%.1f avgFrame=%.2fms maxFrameGap=%.2fms "
+                "avgBetweenSwap=%.2fms maxBetweenSwap=%.2fms "
                 "avgEglSwap=%.2fms maxEglSwap=%.2fms touchMove=%llu touchButton=%llu "
                 "touchAgeMs=%lld",
                 fps, avg_frame_ms, (double) perf_interval_max_ns / 1000000.0,
+                avg_between_swap_ms, (double) perf_between_swap_max_ns / 1000000.0,
                 avg_swap_ms, (double) perf_swap_max_ns / 1000000.0,
                 (unsigned long long)touch_moves, (unsigned long long)touch_buttons,
                 touch_age_ms);
@@ -500,6 +521,8 @@ static void record_frame_metrics(GLFWwindow *w, uint64_t frame_start_ns, uint64_
         perf_interval_max_ns = 0;
         perf_swap_total_ns = 0;
         perf_swap_max_ns = 0;
+        perf_between_swap_total_ns = 0;
+        perf_between_swap_max_ns = 0;
     }
 }
 
@@ -510,7 +533,7 @@ GLFW_EXPORT void glfwSwapBuffers(GLFWwindow *w) {
     EGLBoolean swapped = eglSwapBuffers(g_dpy, w->surf);
     uint64_t swap_end_ns = perf_now_ns();
     if (!swapped) log_egl_error("eglSwapBuffers");
-    record_frame_metrics(w, frame_start_ns, swap_end_ns - swap_start_ns);
+    record_frame_metrics(w, frame_start_ns, swap_start_ns, swap_end_ns);
 }
 
 GLFW_EXPORT void glfwSwapInterval(int interval) {
