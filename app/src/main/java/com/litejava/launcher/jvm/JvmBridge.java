@@ -892,41 +892,42 @@ private static void installLibGl(Context context, File destDir) throws Exception
         }
 
         JSONArray libs = meta.optJSONArray("libraries");
-        if (libs == null) return cp.toString();
-
         File libsRoot = new File(gameDir, "libraries");
 
-        for (int i = 0; i < libs.length(); i++) {
-            JSONObject lib = libs.getJSONObject(i);
-            if (!allowedRule(lib.optJSONArray("rules"))) continue;
+        if (libs != null) {
+            for (int i = 0; i < libs.length(); i++) {
+                JSONObject lib = libs.getJSONObject(i);
+                if (!allowedRule(lib.optJSONArray("rules"))) continue;
 
-            LibraryResolver.Artifact artifact = LibraryResolver.resolve(lib);
-            if (artifact == null) continue;
+                LibraryResolver.Artifact artifact = LibraryResolver.resolve(lib);
+                if (artifact == null) continue;
 
-            String path = artifact.path;
-            File global = new File(libsRoot, path);
-            File own = new File(versionDir, "libs/" + path);
-            String sha = artifact.sha1;
-            File selected = null;
+                String path = artifact.path;
+                File global = new File(libsRoot, path);
+                File own = new File(versionDir, "libs/" + path);
+                String sha = artifact.sha1;
+                File selected = null;
 
-            if (sha == null || sha.isEmpty()) {
-                if (own.isFile()) selected = own;
-                else if (global.isFile()) selected = global;
-            } else {
-                if (own.isFile() && sha1File(own).equalsIgnoreCase(sha)) {
-                    selected = own;
-                } else if (global.isFile() && sha1File(global).equalsIgnoreCase(sha)) {
-                    selected = global;
+                if (sha == null || sha.isEmpty()) {
+                    if (own.isFile()) selected = own;
+                    else if (global.isFile()) selected = global;
+                } else {
+                    if (own.isFile() && sha1File(own).equalsIgnoreCase(sha)) {
+                        selected = own;
+                    } else if (global.isFile() && sha1File(global).equalsIgnoreCase(sha)) {
+                        selected = global;
+                    }
                 }
-            }
 
-            if (selected != null) {
-                File root = selected.equals(own) ? versionDir : libsRoot;
-                String rootPath = root.getCanonicalPath() + File.separator;
-                if (!selected.getCanonicalPath().startsWith(rootPath)) {
-                    throw new IllegalStateException("مسار مكتبة خارج مجلدها: " + path);
+                if (selected != null) {
+                    File root = selected.equals(own) ? versionDir : libsRoot;
+                    String rootPath = root.getCanonicalPath() + File.separator;
+                    if (!selected.getCanonicalPath().startsWith(rootPath)) {
+                        throw new IllegalStateException("مسار مكتبة خارج مجلدها: " + path);
+                    }
+                    if (cp.length() > 0) cp.append(File.pathSeparator);
+                    cp.append(selected.getAbsolutePath());
                 }
-                cp.append(File.pathSeparator).append(selected.getAbsolutePath());
             }
         }
         File clientJar = new File(versionDir, versionDir.getName() + ".jar");
