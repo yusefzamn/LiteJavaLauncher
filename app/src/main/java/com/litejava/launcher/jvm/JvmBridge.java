@@ -512,29 +512,34 @@ private static void installLibGl(Context context, File destDir) throws Exception
         final int heapMb;
         final int availableMb;
         final int totalMb;
-        final int reservedMb;
+        final int deviceCapMb;
+        final int availableCapMb;
         final boolean lowMemory;
 
         MemoryBudget(int requestedMb, int heapMb, int availableMb, int totalMb,
-                     int reservedMb, boolean lowMemory) {
+                     int deviceCapMb, int availableCapMb, boolean lowMemory) {
             this.requestedMb = requestedMb;
             this.heapMb = heapMb;
             this.availableMb = availableMb;
             this.totalMb = totalMb;
-            this.reservedMb = reservedMb;
+            this.deviceCapMb = deviceCapMb;
+            this.availableCapMb = availableCapMb;
             this.lowMemory = lowMemory;
         }
 
         String toLogLine() {
             return "requested=" + requestedMb + "MB effective-Xmx=" + heapMb
                     + "MB available=" + availableMb + "MB total=" + totalMb
-                    + "MB reserved=" + reservedMb + "MB lowMemory=" + lowMemory;
+                    + "MB device-cap=" + deviceCapMb + "MB availability-cap="
+                    + availableCapMb + "MB lowMemory=" + lowMemory;
         }
     }
 
     /**
-     * The embedded HotSpot VM shares physical memory with Android and the GLES renderer.
-     * Recalculate the heap from current free memory while leaving room for Android/graphics.
+     * The HotSpot heap shares physical RAM with Android, EGL and GL4ES.
+     * Use the same fixed device tiers as the launcher slider so a 1024 MB
+     * slider choice cannot silently become 576 MB at JVM creation time.
+     * Live free memory is an emergency guard only, not a percentage clamp.
      */
     private static MemoryBudget calculateMemoryBudget(Context context, int requestedMb) {
         ActivityManager.MemoryInfo info = new ActivityManager.MemoryInfo();
@@ -544,24 +549,31 @@ private static void installLibGl(Context context, File destDir) throws Exception
 
         int totalMb = (int) Math.max(512L, info.totalMem / (1024L * 1024L));
         int availableMb = (int) Math.max(0L, info.availMem / (1024L * 1024L));
-        // Avoid a fixed 512 MB reserve that can force the heap to 512 MB on
-        // otherwise usable devices. Keep 25% of currently available memory for Android/GLES.
-        int totalCapMb = (int) (totalMb * 0.55f);
-        int availableCapMb = (int) (availableMb * 0.75f);
-        int reserveMb = Math.max(0, availableMb - availableCapMb);
-        int maximumMb = Math.min(totalCapMb, Math.max(512, availableCapMb));
 
-        if (info.lowMemory) maximumMb = Math.min(maximumMb, 768);
-        maximumMb = Math.max(512, (Math.min(2048, maximumMb) / 64) * 64);
+        int deviceCapMb;
+        if (totalMb <= 2048) deviceCapMb = 512;
+        else if (totalMb <= 4096) deviceCapMb = 768;
+        else if (totalMb <= 6144) deviceCapMb = 1280;
+        else if (totalMb <= 8192) deviceCapMb = 1536;
+        else deviceCapMb = 2048;
 
-        int requested = requestedMb < 512
-                ? (totalMb >= 2560 ? 1024 : 768) : requestedMb;
+        int availableCapMb = deviceCapMb;
+        if (info.lowMemory || availableMb < 384) {
+            availableCapMb = 512;
+        } else if (availableMb < 512) {
+            availableCapMb = 576;
+        } else if (availableMb < 640) {
+            availableCapMb = 640;
+        }
+
+        int maximumMb = Math.max(512, Math.min(deviceCapMb, availableCapMb));
+        int requested = requestedMb < 512 ? Math.min(768, deviceCapMb) : requestedMb;
         int effective = Math.max(512, Math.min(requested, maximumMb));
         effective = (effective / 64) * 64;
-        return new MemoryBudget(requested, effective, availableMb, totalMb,
-                reserveMb, info.lowMemory);
-    }
 
+        return new MemoryBudget(requested, effective, availableMb, totalMb,
+                deviceCapMb, availableCapMb, info.lowMemory);
+    }
     /**
      * Applies conservative chunk/render defaults once. Existing unrelated options are preserved,
      * and a marker prevents later launches from overwriting the player's settings.
