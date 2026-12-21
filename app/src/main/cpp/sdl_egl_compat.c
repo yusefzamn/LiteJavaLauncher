@@ -1,0 +1,251 @@
+/*
+ * SDL3 EGL compatibility proxy for Android.
+ *
+ * SDL 3.4.x resolves EGL entry points from SDL_EGL_LIBRARY. This proxy keeps
+ * the system libEGL implementation as the owner of all EGL objects, while
+ * normalizing only GLES config/context requests that older Android EGL
+ * implementations reject.
+ */
+#include <EGL/egl.h>
+#include <EGL/eglext.h>
+#include <android/log.h>
+#include <dlfcn.h>
+#include <pthread.h>
+#include <stdbool.h>
+#include <stdint.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+#define TAG "LiteJava-SDL-EGL"
+#define LOGI(...) __android_log_print(ANDROID_LOG_INFO, TAG, __VA_ARGS__)
+#define LOGW(...) __android_log_print(ANDROID_LOG_WARN, TAG, __VA_ARGS__)
+#define LOGE(...) __android_log_print(ANDROID_LOG_ERROR, TAG, __VA_ARGS__)
+
+#ifndef EGL_CONTEXT_MAJOR_VERSION_KHR
+#define EGL_CONTEXT_MAJOR_VERSION_KHR 0x3098
+#endif
+#ifndef EGL_CONTEXT_MINOR_VERSION_KHR
+#define EGL_CONTEXT_MINOR_VERSION_KHR 0x30FB
+#endif
+
+typedef EGLBoolean (EGLAPIENTRYP PFN_LITE_EGL_CHOOSE_CONFIG)(
+        EGLDisplay, const EGLint *, EGLConfig *, EGLint, EGLint *);
+typedef EGLContext (EGLAPIENTRYP PFN_LITE_EGL_CREATE_CONTEXT)(
+        EGLDisplay, EGLConfig, EGLContext, const EGLint *);
+typedef __eglMustCastToProperFunctionPointerType (EGLAPIENTRYP PFN_LITE_EGL_GET_PROC_ADDRESS)(
+        const char *);
+
+static pthread_once_t g_resolve_once = PTHREAD_ONCE_INIT;
+static void *g_system_egl;
+static PFN_LITE_EGL_CHOOSE_CONFIG g_real_choose_config;
+static PFN_LITE_EGL_CREATE_CONTEXT g_real_create_context;
+static PFN_LITE_EGL_GET_PROC_ADDRESS g_real_get_proc_address;
+
+static void resolve_egl_symbols(void) {
+    g_system_egl = dlopen("libEGL.so", RTLD_NOW | RTLD_LOCAL);
+    if (g_system_egl == NULL) {
+        g_system_egl = dlopen("/system/lib64/libEGL.so", RTLD_NOW | RTLD_LOCAL);
+    }
+    if (g_system_egl == NULL) {
+        const char *error = dlerror();
+        LOGE("Cannot open system libEGL.so: %s", error != NULL ? error : "unknown");
+        return;
+    }
+
+    g_real_choose_config = (PFN_LITE_EGL_CHOOSE_CONFIG)
+            dlsym(g_system_egl, "eglChooseConfig");
+    g_real_create_context = (PFN_LITE_EGL_CREATE_CONTEXT)
+            dlsym(g_system_egl, "eglCreateContext");
+    g_real_get_proc_address = (PFN_LITE_EGL_GET_PROC_ADDRESS)
+            dlsym(g_system_egl, "eglGetProcAddress");
+
+    if (g_real_choose_config == NULL && g_real_get_proc_address != NULL) {
+        g_real_choose_config = (PFN_LITE_EGL_CHOOSE_CONFIG)
+                g_real_get_proc_address("eglChooseConfig");
+    }
+    if (g_real_create_context == NULL && g_real_get_proc_address != NULL) {
+        g_real_create_context = (PFN_LITE_EGL_CREATE_CONTEXT)
+                g_real_get_proc_address("eglCreateContext");
+    }
+
+    LOGI("System EGL resolved: chooseConfig=%s createContext=%s getProcAddress=%s",
+         g_real_choose_config != NULL ? "yes" : "no",
+         g_real_create_context != NULL ? "yes" : "no",
+         g_real_get_proc_address != NULL ? "yes" : "no");
+}
+
+static bool gles_compat_enabled(void) {
+    if (getenv("LITEJAVA_SDL3") == NULL) return false;
+
+    const char *renderer = getenv("POJAV_RENDERER");
+    if (renderer == NULL || renderer[0] == '\0') return true;
+    if (strstr(renderer, "desktopgl") != NULL) return false;
+    if (strncmp(renderer, "gallium_", 8) == 0) return false;
+    if (strcmp(renderer, "custom_gallium") == 0 ||
+        strcmp(renderer, "vulkan_zink") == 0) return false;
+    return strncmp(renderer, "opengles", 8) == 0;
+}
+
+static int renderer_es_version(void) {
+    const char *value = getenv("LIBGL_ES");
+    if (value == NULL || value[0] == '\0') return 3;
+    char *end = NULL;
+    long version = strtol(value, &end, 0);
+    if (end == value || version < 2 || version > 3) return 3;
+    return (int) version;
+}
+
+/*
+ * Some Android EGL implementations reject ES3/desktop renderable bits in
+ * eglChooseConfig even though an ES3 context can still be created from the
+ * selected config. Retry only after the original request fails.
+ */
+static bool normalize_choose_config(const EGLint *attributes,
+                                    EGLint *normalized, size_t capacity) {
+    if (attributes == NULL || capacity < 2) return false;
+
+    bool changed = false;
+    size_t out = 0;
+    for (size_t in = 0; out + 2 <= capacity; in += 2) {
+        EGLint key = attributes[in];
+        EGLint value = attributes[in + 1];
+        if (key == EGL_NONE) {
+            normalized[out++] = EGL_NONE;
+            normalized[out] = 0;
+            return changed;
+        }
+
+        if (key == EGL_RENDERABLE_TYPE &&
+            (value & (EGL_OPENGL_ES3_BIT_KHR | EGL_OPENGL_BIT)) != 0 &&
+            (value & EGL_OPENGL_ES2_BIT) == 0) {
+            value = (value & ~(EGL_OPENGL_ES3_BIT_KHR | EGL_OPENGL_BIT))
+                    | EGL_OPENGL_ES2_BIT;
+            changed = true;
+        }
+
+        normalized[out++] = key;
+        normalized[out++] = value;
+    }
+    return false;
+}
+
+/*
+ * EGL_KHR_create_context version attributes are not accepted consistently
+ * by older vendor drivers. Under GLES semantics, translate the requested
+ * major version to EGL_CONTEXT_CLIENT_VERSION and omit the minor attribute.
+ */
+static int normalize_context_attributes(const EGLint *attributes,
+                                       EGLint *normalized, size_t capacity) {
+    if (attributes == NULL || capacity < 2) return 0;
+
+    size_t out = 0;
+    int requested_version = 0;
+    for (size_t in = 0; out + 2 <= capacity; in += 2) {
+        EGLint key = attributes[in];
+        EGLint value = attributes[in + 1];
+        if (key == EGL_NONE) break;
+
+        if (key == EGL_CONTEXT_MAJOR_VERSION_KHR) {
+            if (requested_version == 0) requested_version = value;
+            continue;
+        }
+        if (key == EGL_CONTEXT_MINOR_VERSION_KHR) continue;
+
+        normalized[out++] = key;
+        normalized[out++] = value;
+    }
+
+    if (requested_version > 0) {
+        if (out + 2 >= capacity) return 0;
+        normalized[out++] = EGL_CONTEXT_CLIENT_VERSION;
+        normalized[out++] = requested_version;
+    }
+    if (out + 2 > capacity) return 0;
+    normalized[out++] = EGL_NONE;
+    normalized[out] = 0;
+    return requested_version;
+}
+
+EGLAPI EGLBoolean EGLAPIENTRY eglChooseConfig(
+        EGLDisplay display, const EGLint *attributes, EGLConfig *configs,
+        EGLint config_size, EGLint *num_config) {
+    pthread_once(&g_resolve_once, resolve_egl_symbols);
+    if (g_real_choose_config == NULL) {
+        LOGE("eglChooseConfig: system EGL entry point is unavailable");
+        return EGL_FALSE;
+    }
+
+    EGLBoolean result = g_real_choose_config(
+            display, attributes, configs, config_size, num_config);
+    if ((result == EGL_TRUE && (num_config == NULL || *num_config > 0)) ||
+        !gles_compat_enabled() || num_config == NULL) {
+        return result;
+    }
+
+    EGLint normalized[64];
+    if (!normalize_choose_config(attributes, normalized,
+                                 sizeof(normalized) / sizeof(normalized[0]))) {
+        return result;
+    }
+
+    EGLint fallback_count = 0;
+    EGLBoolean fallback = g_real_choose_config(
+            display, normalized, configs, config_size, &fallback_count);
+    if (fallback == EGL_TRUE) {
+        *num_config = fallback_count;
+        LOGW("eglChooseConfig GLES compatibility retry succeeded: configs=%d",
+             fallback_count);
+    } else {
+        LOGW("eglChooseConfig GLES compatibility retry failed (EGL error=0x%x)",
+             eglGetError());
+    }
+    return fallback;
+}
+
+EGLAPI EGLContext EGLAPIENTRY eglCreateContext(
+        EGLDisplay display, EGLConfig config, EGLContext share,
+        const EGLint *attributes) {
+    pthread_once(&g_resolve_once, resolve_egl_symbols);
+    if (g_real_create_context == NULL) {
+        LOGE("eglCreateContext: system EGL entry point is unavailable");
+        return EGL_NO_CONTEXT;
+    }
+
+    EGLContext context = g_real_create_context(display, config, share, attributes);
+    if (context != EGL_NO_CONTEXT || !gles_compat_enabled()) return context;
+
+    EGLint normalized[64];
+    int requested_version = normalize_context_attributes(
+            attributes, normalized, sizeof(normalized) / sizeof(normalized[0]));
+    if (requested_version <= 0) return context;
+
+    LOGW("eglCreateContext retry without KHR minor attribute (client version=%d)",
+         requested_version);
+    context = g_real_create_context(display, config, share, normalized);
+    if (context != EGL_NO_CONTEXT || requested_version <= 2) return context;
+
+    int fallback_version = renderer_es_version();
+    LOGW("eglCreateContext retry with renderer GLES version=%d", fallback_version);
+    const EGLint fallback[] = {
+        EGL_CONTEXT_CLIENT_VERSION, fallback_version,
+        EGL_NONE
+    };
+    return g_real_create_context(display, config, share, fallback);
+}
+
+/* SDL also resolves EGL entry points through eglGetProcAddress. */
+EGLAPI __eglMustCastToProperFunctionPointerType EGLAPIENTRY eglGetProcAddress(
+        const char *name) {
+    if (name == NULL) return NULL;
+    if (strcmp(name, "eglChooseConfig") == 0) {
+        return (__eglMustCastToProperFunctionPointerType) eglChooseConfig;
+    }
+    if (strcmp(name, "eglCreateContext") == 0) {
+        return (__eglMustCastToProperFunctionPointerType) eglCreateContext;
+    }
+
+    pthread_once(&g_resolve_once, resolve_egl_symbols);
+    if (g_real_get_proc_address == NULL) return NULL;
+    return g_real_get_proc_address(name);
+}
