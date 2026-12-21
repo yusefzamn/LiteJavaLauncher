@@ -235,19 +235,43 @@ public final class JvmBridge {
      * native window before it creates Minecraft's GLFW context.
      */
     public static void prepareRendererEnvironment(Context context, boolean lwjgl3) {
+        prepareRendererEnvironment(context, lwjgl3, false);
+    }
+
+    public static void prepareRendererEnvironment(Context context, boolean lwjgl3, boolean sdl3) {
         File tempDir = new File(context.getCacheDir(), "jvm-tmp");
         if (!tempDir.isDirectory() && !tempDir.mkdirs()) {
             throw new IllegalStateException("تعذر إنشاء مجلد Java المؤقت: " + tempDir);
         }
+        if (sdl3) {
+            setSdl3RendererEnvironment(tempDir);
+            return;
+        }
         setGl4esEnv(context, tempDir, lwjgl3);
         if (lwjgl3) {
             try {
-                // Only modern versions initialize PojavExec/GLFW in Android ART.
                 Class.forName("org.lwjgl.glfw.CallbackBridge", true,
                         JvmBridge.class.getClassLoader());
             } catch (ClassNotFoundException error) {
                 throw new IllegalStateException("تعذر تحميل جسر PojavExec الخاص بأندرويد", error);
             }
+        }
+    }
+
+    private static void setSdl3RendererEnvironment(File tempDir) {
+        try {
+            android.system.Os.setenv("TMPDIR", tempDir.getAbsolutePath(), true);
+            android.system.Os.setenv("LITEJAVA_SDL3", "1", true);
+            android.system.Os.unsetenv("AMETHYST_RENDERER");
+            android.system.Os.unsetenv("POJAV_NATIVEDIR");
+            android.system.Os.unsetenv("LITEJAVA_LIBGL");
+            android.system.Os.unsetenv("LIBGL_ES");
+            android.system.Os.unsetenv("LIBGL_GL");
+            android.system.Os.unsetenv("LIBGL_MIPMAP");
+            android.util.Log.i("LiteJavaRenderer",
+                    "SDL3 path selected: Vulkan first; SDL OpenGL fallback, no GLFW/PojavExec.");
+        } catch (Exception error) {
+            throw new IllegalStateException("تعذر تهيئة بيئة SDL3: " + error.getMessage(), error);
         }
     }
 
@@ -416,13 +440,25 @@ private static void installLibGl(Context context, File destDir) throws Exception
             JSONObject meta = new JSONObject(readAll(metadataFile));
             String mainClass = meta.getString("mainClass");
             boolean lwjgl3 = usesLwjgl3(meta);
+            boolean sdl3 = usesSdl3(meta);
             appendLaunchLog(log, "END: " + stage + " mainClass=" + mainClass
-                    + " lwjgl3=" + lwjgl3);
-            if (lwjgl3) {
+                    + " lwjgl3=" + lwjgl3 + " sdl3=" + sdl3);
+            if (sdl3) {
+                String declaredLwjgl = metadataLwjglVersion(meta);
+                String declaredSdl = metadataSdlVersion(meta);
+                if (!lwjgl3 || !isLwjgl343(declaredLwjgl) || !isLwjgl343(declaredSdl)) {
+                    return launchFailure(log, id + " يحتاج حزمة Android المطابقة لـ LWJGL/SDL 3.4.3؛ "
+                            + "metadata lwjgl=" + declaredLwjgl + " sdl=" + declaredSdl);
+                }
+                if (javaVersion != 25) {
+                    return launchFailure(log, id + " يحتاج Java 25 حسب بيانات الإصدار؛ المحدد حالياً Java "
+                            + javaVersion + ".");
+                }
+            } else if (lwjgl3) {
                 String declaredLwjgl = metadataLwjglVersion(meta);
                 if (requiresNewerAndroidLwjglBundle(declaredLwjgl)) {
                     return launchFailure(log, id + " يحتاج LWJGL " + declaredLwjgl
-                            + "، لكن حزمة Android الأصلية المتاحة هي 3.3.3. "
+                            + "، لكن مسار Android GLFW الحالي هو 3.3.3. "
                             + "تم إيقاف التشغيل لتجنب خلط Java وNative غير متطابقين.");
                 }
             }
@@ -431,13 +467,15 @@ private static void installLibGl(Context context, File destDir) throws Exception
             appendLaunchLog(log, "BEGIN: " + stage);
             String clientJarStatus = ensureClientMainJar(versionDir, meta, mainClass);
             appendLaunchLog(log, "END: " + stage + " " + clientJarStatus);
-            if (lwjgl3) {
+            if (lwjgl3 && !sdl3) {
                 stage = "initialize-pojavexec-android-bridge";
                 appendLaunchLog(log, "BEGIN: " + stage);
                 Class.forName("org.lwjgl.glfw.CallbackBridge", true,
                         JvmBridge.class.getClassLoader());
                 appendLaunchLog(log, "END: " + stage
                         + " (Android ART registered before the game JVM)");
+            } else if (sdl3) {
+                appendLaunchLog(log, "SDL3: GLFW/PojavExec bridge intentionally skipped.");
             }
             String performanceStatus = applyWeakDeviceOptions(gameDir);
             appendLaunchLog(log, "PERFORMANCE: " + performanceStatus);
@@ -449,15 +487,20 @@ private static void installLibGl(Context context, File destDir) throws Exception
             String lwjglStatus = installLwjgl(context, new File(javaHome, "lib"), meta);
             appendLaunchLog(log, "END: " + stage + " " + lwjglStatus);
 
-            if (usesLwjgl3(meta) && !new File(javaHome, "lib/libpojavexec.so").isFile()) {
+            if (usesLwjgl3(meta) && !sdl3
+                    && !new File(javaHome, "lib/libpojavexec.so").isFile()) {
                 return launchFailure(log, id + " يحتاج libpojavexec.so (جسر PojavExec لأندرويد) داخل "
                         + javaHome + "/lib، ولم يتم تثبيته.");
             }
 
-            stage = "install-libgl";
-            appendLaunchLog(log, "BEGIN: " + stage);
-            installLibGl(context, new File(javaHome, "lib"));
-            appendLaunchLog(log, "END: " + stage);
+            if (!sdl3) {
+                stage = "install-libgl";
+                appendLaunchLog(log, "BEGIN: " + stage);
+                installLibGl(context, new File(javaHome, "lib"));
+                appendLaunchLog(log, "END: " + stage);
+            } else {
+                appendLaunchLog(log, "SDL3: legacy libGL.so extraction skipped; SDL/Vulkan owns presentation.");
+            }
 
             stage = "ensure-jna-android";
             appendLaunchLog(log, "BEGIN: " + stage);
@@ -469,10 +512,12 @@ private static void installLibGl(Context context, File destDir) throws Exception
 
             stage = "build-classpath";
             appendLaunchLog(log, "BEGIN: " + stage);
-            List<File> bundledLwjgl = usesLwjgl3(meta)
+            List<File> bundledLwjgl = lwjgl3 && !sdl3
                     ? copyBundledLwjgl(context, gameDir) : new ArrayList<File>();
             appendLaunchLog(log, "LWJGL selection: minecraft=" + metadataLwjglVersion(meta)
-                    + " Android Java/native bundle=" + (usesLwjgl3(meta) ? "3.3.3" : "LWJGL2")
+                    + " SDL=" + metadataSdlVersion(meta)
+                    + " Android native bundle=" + (sdl3 ? "SDL3/LWJGL-3.4.3" :
+                        (lwjgl3 ? "GLFW/LWJGL-3.3.3" : "LWJGL2"))
                     + " bundledJars=" + bundledLwjgl.size());
             String classpath = buildClasspath(gameDir, versionDir, meta, bundledLwjgl);
             File jnaGlobal = new File(new File(gameDir, "libraries"), JNA_ANDROID_PATH);
@@ -507,7 +552,8 @@ private static void installLibGl(Context context, File destDir) throws Exception
             stage = "start-jvm";
             appendLaunchLog(log, "BEGIN: " + stage + " nativeLibDir="
                     + context.getApplicationInfo().nativeLibraryDir);
-            setGl4esEnv(context, tempDir, lwjgl3);
+            if (sdl3) setSdl3RendererEnvironment(tempDir);
+            else setGl4esEnv(context, tempDir, lwjgl3);
             String status = startJvm(javaHome.getAbsolutePath(), libjvm.getAbsolutePath(),
                     classpath, mainClass, args, log.getAbsolutePath(), memoryBudget.heapMb,
                     tempDir.getAbsolutePath(), gameDir.getAbsolutePath(),
@@ -733,7 +779,7 @@ private static void installLibGl(Context context, File destDir) throws Exception
                 + " enableVsync=" + vsync + " (Minecraft options.txt)";
     }
 
-    /** True for versions that need LWJGL 3 (GLFW), such as Minecraft 1.19 and newer. */
+    /** True when the official version metadata selects LWJGL 3. */
     private static boolean usesLwjgl3(JSONObject meta) {
         JSONArray libraries = meta.optJSONArray("libraries");
         if (libraries == null) return false;
@@ -744,9 +790,118 @@ private static void installLibGl(Context context, File destDir) throws Exception
         return false;
     }
 
+    /** Minecraft 26.4 uses LWJGL's SDL backend rather than the legacy GLFW bridge. */
+    private static boolean usesSdl3(JSONObject meta) {
+        JSONArray libraries = meta.optJSONArray("libraries");
+        if (libraries == null) return false;
+        for (int i = 0; i < libraries.length(); i++) {
+            JSONObject lib = libraries.optJSONObject(i);
+            if (lib != null && lib.optString("name", "").startsWith("org.lwjgl:lwjgl-sdl:")) return true;
+        }
+        return false;
+    }
+
+    private static String metadataSdlVersion(JSONObject meta) {
+        JSONArray libraries = meta.optJSONArray("libraries");
+        if (libraries == null) return "not-found";
+        for (int i = 0; i < libraries.length(); i++) {
+            JSONObject library = libraries.optJSONObject(i);
+            String name = library == null ? "" : library.optString("name", "");
+            if (name.startsWith("org.lwjgl:lwjgl-sdl:")) {
+                return name.substring("org.lwjgl:lwjgl-sdl:".length());
+            }
+        }
+        return "not-found";
+    }
+
+    private static boolean isLwjgl343(String version) {
+        return version != null && (version.equals("3.4.3") || version.startsWith("3.4.3-"));
+    }
+
+    private static boolean isArm64Elf(byte[] data) {
+        return data != null && data.length >= 20
+                && data[0] == 0x7f && data[1] == 'E' && data[2] == 'L' && data[3] == 'F'
+                && data[4] == 2 && data[5] == 1
+                && (data[18] & 0xff) == 183 && data[19] == 0;
+    }
+
+    /** Installs the matched Android ARM64 JNI modules for the SDL/LWJGL 3.4.3 runtime. */
+    private static String installSdl3LwjglNatives(Context context, File destDir) throws Exception {
+        final String assetRoot = "lwjgl3/3.4.3/natives";
+        String[] archives = context.getAssets().list(assetRoot);
+        if (archives == null || archives.length == 0) {
+            throw new IllegalStateException("أرشيفات LWJGL 3.4.3 ARM64 غير موجودة داخل APK");
+        }
+        if (!destDir.isDirectory() && !destDir.mkdirs()) {
+            throw new IllegalStateException("تعذر إنشاء مجلد مكتبات Java: " + destDir);
+        }
+        File[] existing = destDir.listFiles();
+        if (existing != null) {
+            for (File file : existing) {
+                String name = file.getName();
+                if (file.isFile() && name.startsWith("liblwjgl") && name.endsWith(".so")
+                        && !file.delete()) {
+                    throw new java.io.IOException("تعذر إزالة مكتبة LWJGL القديمة: " + file);
+                }
+            }
+        }
+        java.util.Set<String> copied = new java.util.HashSet<>();
+        for (String archive : archives) {
+            if (!archive.endsWith(".jar")) continue;
+            try (java.util.zip.ZipInputStream zip = new java.util.zip.ZipInputStream(
+                    context.getAssets().open(assetRoot + "/" + archive))) {
+                ZipEntry entry;
+                while ((entry = zip.getNextEntry()) != null) {
+                    if (entry.isDirectory() || !entry.getName().endsWith(".so")) continue;
+                    String entryName = entry.getName();
+                    String name = entryName.substring(entryName.lastIndexOf('/') + 1);
+                    if (!name.matches("lib[A-Za-z0-9_+-]+\\.so")) {
+                        throw new java.io.IOException("اسم مكتبة LWJGL غير صالح: " + entryName);
+                    }
+                    java.io.ByteArrayOutputStream bytes = new java.io.ByteArrayOutputStream();
+                    byte[] buffer = new byte[32768];
+                    int count;
+                    while ((count = zip.read(buffer)) != -1) bytes.write(buffer, 0, count);
+                    byte[] payload = bytes.toByteArray();
+                    if (!isArm64Elf(payload)) {
+                        throw new java.io.IOException("المكتبة ليست ELF ARM64 صالحاً: "
+                                + archive + ":" + entryName);
+                    }
+                    if (!copied.add(name)) {
+                        throw new java.io.IOException("مكتبة native مكررة في أرشيفات LWJGL: " + name);
+                    }
+                    try (OutputStream out = new FileOutputStream(new File(destDir, name))) {
+                        out.write(payload);
+                    }
+                    android.util.Log.i("LiteJavaLWJGL", "Installed 3.4.3 native: " + name
+                            + " (" + payload.length + " bytes)");
+                }
+            }
+        }
+        String[] required = {"liblwjgl.so", "liblwjgl_sdl.so", "liblwjgl_opengl.so"};
+        for (String name : required) {
+            if (!copied.contains(name)) {
+                throw new IllegalStateException("حزمة LWJGL 3.4.3 ناقصة: " + name);
+            }
+        }
+        File openal = new File(context.getApplicationInfo().nativeLibraryDir, "libopenal.so");
+        if (!openal.isFile()) {
+            throw new IllegalStateException("مكتبة OpenAL ARM64 غير موجودة داخل APK");
+        }
+        try (InputStream in = new FileInputStream(openal);
+             OutputStream out = new FileOutputStream(new File(destDir, "libopenal.so"))) {
+            byte[] buffer = new byte[32768];
+            int count;
+            while ((count = in.read(buffer)) != -1) out.write(buffer, 0, count);
+        }
+        return "LWJGL 3.4.3 SDL: تم تثبيت " + copied.size()
+                + " مكتبة native ARM64 مطابقة، بالإضافة إلى libopenal.so.";
+    }
+
     /** Copies liblwjgl.so out of the APK into the runtime's lib directory, where the JVM can find it. */
     private static String installLwjgl(Context context, File destDir, JSONObject meta) throws Exception {
         boolean lwjgl3 = usesLwjgl3(meta);
+        if (usesSdl3(meta)) return installSdl3LwjglNatives(context, destDir);
 
         File target = new File(destDir, "liblwjgl.so");
         if (lwjgl3) {

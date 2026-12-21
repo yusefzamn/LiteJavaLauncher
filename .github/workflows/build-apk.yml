@@ -307,7 +307,7 @@ jobs:
               "lwjgl-sdl": ("532f9b956ab257ad38724b5340bca509270cfd3b", 898023),
               "lwjgl-shaderc": ("8b7a11ad05937072017f0e744418cded1292c4c6", 2468843),
               "lwjgl-spvc": ("460a1a2d2c8ccfe09cab28cd2fd800d0b643c2ec", 1251422),
-              "lwjgl-stb": ("71ae1e335b93e5b3f7b718b9dbdce997eb99238c8", 204174),
+              "lwjgl-stb": ("71ae1e335b93e5b3f7b718b9dbdce997eb99238c", 204174),
               "lwjgl-vma": ("bc4ace68a24f1247663e56530ff80e1523edd743", 114218),
           }
           commit = "f92c5918d3870682a76245e140ba5a42b4e79f7b"
@@ -337,7 +337,8 @@ jobs:
                       if name in native_names:
                           raise SystemExit(f"Duplicate native library name: {name}")
                       native_names.add(name)
-              print(f"Verified {filename}: {expected_size} bytes, {len(entries)} ARM64 native(s)")
+              print(f"Verified {filename}: {expected_size} bytes, {len(entries)} ARM64 native(s): "
+                    + ", ".join(Path(n).name for n in entries))
           print(f"Verified SDL 3.4.14 and all {len(modules)} LWJGL 3.4.3 Android ARM64 modules ({len(native_names)} unique .so files).")
           PY
 

@@ -681,6 +681,33 @@ public class MainActivity extends Activity {
         return matcher.find() && Integer.parseInt(matcher.group(1)) >= 13;
     }
 
+    /** Detects Mojang's SDL3 rendering backend from installed version metadata. */
+    private boolean usesSdl3Version(String versionId) {
+        File metadataFile = new File(
+                new File(new File(android.os.Environment.getExternalStorageDirectory(),
+                        "LiteJavaLauncher/game"), "versions/" + versionId),
+                versionId + ".json");
+        try (FileInputStream in = new FileInputStream(metadataFile)) {
+            byte[] buffer = new byte[(int) Math.min(metadataFile.length(), 2 * 1024 * 1024)];
+            int count = in.read(buffer);
+            if (count > 0) {
+                JSONObject metadata = new JSONObject(new String(buffer, 0, count, "UTF-8"));
+                JSONArray libraries = metadata.optJSONArray("libraries");
+                if (libraries != null) {
+                    for (int i = 0; i < libraries.length(); i++) {
+                        JSONObject library = libraries.optJSONObject(i);
+                        if (library != null && library.optString("name", "")
+                                .startsWith("org.lwjgl:lwjgl-sdl:")) return true;
+                    }
+                }
+            }
+        } catch (Exception error) {
+            appendLog("WARN", "تعذر تحديد SDL3 من metadata للإصدار "
+                    + versionId + ": " + error.getMessage());
+        }
+        return false;
+    }
+
     // ---------- Minecraft versions and play ----------
 
     private void loadVersions() {
@@ -832,6 +859,7 @@ public class MainActivity extends Activity {
                     game.putExtra("ram_mb", prefs.getInt(PREF_RAM, recommendedRamMb()));
                     game.putExtra("scale_factor_percent", prefs.getInt(PREF_SCALE_FACTOR, SCALE_DEFAULT_PERCENT));
                     game.putExtra("uses_lwjgl3", usesLwjgl3Version(version));
+                    game.putExtra("uses_sdl3", usesSdl3Version(version));
                     startActivity(game);
                 });
             } catch (Exception e) {

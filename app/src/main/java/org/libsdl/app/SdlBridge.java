@@ -28,6 +28,11 @@ public final class SdlBridge {
         if (activity == null || layout == null || surface == null || !surface.isValid()) {
             throw new IllegalStateException("SDL3 requires a valid Android Surface and layout");
         }
+        if (enabled) {
+            onSurfaceCreated(surface);
+            onSurfaceChanged(null, 0, surfaceWidth, surfaceHeight);
+            return;
+        }
         width = Math.max(2, surfaceWidth);
         height = Math.max(2, surfaceHeight);
         cursorX = width * 0.5f;
@@ -37,12 +42,18 @@ public final class SdlBridge {
             SDL.setContext(activity);
             SDL.loadLibrary("SDL3", activity);
             SDL.setupJNI();
+            String nativeVersion = SDLActivity.nativeGetVersion();
+            if (!"3.4.14".equals(nativeVersion)) {
+                throw new IllegalStateException("SDL Java bridge 3.4.14 does not match native SDL "
+                        + nativeVersion);
+            }
             SDLSurface sdlSurface = new SDLSurface(activity);
             SDLActivity.mBrokenLibraries = false;
             enabled = true;
             SDLActivity.externalInitialize(sdlSurface, layout, surface);
             sdlSurface.surfaceChanged(null, 0, width, height);
-            Log.i("LiteJavaSDL", "SDL3 Android bridge ready: " + width + "x" + height);
+            Log.i("LiteJavaSDL", "SDL3 " + nativeVersion + " Android bridge ready: "
+                    + width + "x" + height);
         } catch (Throwable error) {
             enabled = false;
             mouseGrabbed = false;
@@ -133,6 +144,13 @@ public final class SdlBridge {
                 Math.max(0.0f, Math.min(1.0f, pressure)));
     }
 
+    public static void sendMousePosition(int x, int y) {
+        if (!enabled) return;
+        cursorX = clampX(x);
+        cursorY = clampY(y);
+        SDLActivity.onNativeMouse(0, MotionEvent.ACTION_MOVE, cursorX, cursorY, false);
+    }
+
     public static void sendMouseMove(int dx, int dy) {
         if (!enabled) return;
         cursorX = clampX(cursorX + dx);
@@ -140,13 +158,26 @@ public final class SdlBridge {
         SDLActivity.onNativeMouse(0, MotionEvent.ACTION_MOVE, dx, dy, true);
     }
 
+    /** button uses GLFW values: 0=left, 1=right, 2=middle. */
     public static void sendMouseButton(int button, boolean down) {
         if (!enabled) return;
-        int mask = button == 1 ? 1 : (button == 2 ? 2 : (button == 3 ? 4 : 0));
+        // Android BUTTON_PRIMARY/SECONDARY/TERTIARY masks map to SDL left/right/middle.
+        int mask = button == 0 ? 1 : (button == 1 ? 2 : (button == 2 ? 4 : 0));
         if (mask == 0) return;
         SDLActivity.onNativeMouse(down ? mask : 0,
                 down ? MotionEvent.ACTION_DOWN : MotionEvent.ACTION_UP,
-                cursorX / Math.max(1, width), cursorY / Math.max(1, height), false);
+                cursorX, cursorY, false);
+    }
+
+    public static void onPause() {
+        if (enabled) {
+            mouseGrabbed = false;
+            SDLActivity.nativePause();
+        }
+    }
+
+    public static void onResume() {
+        if (enabled) SDLActivity.nativeResume();
     }
 
     private static float clampX(float x) {
