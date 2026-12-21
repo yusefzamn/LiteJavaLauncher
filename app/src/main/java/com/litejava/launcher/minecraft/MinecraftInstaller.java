@@ -85,8 +85,10 @@ public final class MinecraftInstaller {
             JSONArray entries = manifest.getJSONArray("versions");
             for (int i = 0; i < entries.length(); i++) {
                 JSONObject v = entries.getJSONObject(i);
+                // Stable official releases only; exclude snapshots, betas and alpha builds.
+                if (!"release".equals(v.optString("type", ""))) continue;
                 result.add(new VersionInfo(v.getString("id"),
-                        v.optString("type", "unknown"), v.getString("url")));
+                        "release", v.getString("url")));
             }
         } else {
             progress("جارٍ فحص الإصدارات المثبتة محلياً...");
@@ -101,6 +103,8 @@ public final class MinecraftInstaller {
                 if (!jsonFile.isFile()) continue;
                 try {
                     JSONObject local = new JSONObject(readText(jsonFile));
+                    // Do not re-introduce locally installed snapshots or pre-release builds.
+                    if (!"release".equals(local.optString("type", ""))) continue;
                     JSONObject downloads = local.optJSONObject("downloads");
                     if (downloads == null || !downloads.has("client")) continue;
                     boolean exists = false;
