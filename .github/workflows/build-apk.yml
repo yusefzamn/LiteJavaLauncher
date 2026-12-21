@@ -69,6 +69,30 @@ jobs:
             exit 1
           fi
 
+      - name: Verify touch and world-load diagnostics are present
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          checks = {
+              "app/src/main/java/com/litejava/launcher/GameActivity.java": [
+                  "TOUCH_MAP", "getLocationOnScreen", "mappingDelta"
+              ],
+              "app/src/main/java/org/lwjgl/glfw/CallbackBridge.java": [
+                  "TOUCH_GLFW"
+              ],
+              "app/src/main/cpp/jvm_bridge.c": [
+                  "TOUCH_NATIVE", "VM_DIAG", "Thread.getAllStackTraces",
+                  "JVM heap safety cap"
+              ],
+          }
+          for filename, needles in checks.items():
+              text = Path(filename).read_text()
+              missing = [needle for needle in needles if needle not in text]
+              if missing:
+                  raise SystemExit(f"{filename} missing diagnostics: {missing}")
+              print(f"Verified diagnostics: {filename}")
+          PY
+
       - name: Build Debug APK
         run: gradle assembleDebug
 
