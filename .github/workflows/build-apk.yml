@@ -242,7 +242,9 @@ jobs:
                   [
                       'new File(new File(gameDir, "libraries"), JNA_ANDROID_PATH)',
                       "cp.append(androidJna.getAbsolutePath());",
-                      'libraryName.startsWith("net.java.dev.jna:jna:")',
+                      'boolean lwjgl3 = usesLwjgl3(meta);',
+                      'if (lwjgl3 && libraryName.startsWith("net.java.dev.jna:jna:")) continue;',
+                      'if (lwjgl3 && !classpath.contains(jnaGlobal.getAbsolutePath())',
                   ],
               ),
               "RuntimeProbe.java": (
