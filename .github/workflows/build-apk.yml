@@ -139,6 +139,26 @@ jobs:
               print(f"Verified low-latency path: {filename}")
           PY
 
+      - name: Verify Minecraft 1.12.2 uses the Android Surface dimensions
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          activity = Path("app/src/main/java/com/litejava/launcher/GameActivity.java").read_text()
+          bridge = Path("app/src/main/java/com/litejava/launcher/jvm/JvmBridge.java").read_text()
+          checks = [
+              (activity, "gameDisplayWidth = surfaceBufferWidth"),
+              (activity, "gameDisplayHeight = surfaceBufferHeight"),
+              (activity, "gameDisplayWidth, gameDisplayHeight"),
+              (bridge, '"1.12.2".equals(versionId) && !lwjgl3'),
+              (bridge, 'setOrAppendArgument(result, "--width"'),
+              (bridge, 'setOrAppendArgument(result, "--height"'),
+          ]
+          missing = [needle for source, needle in checks if needle not in source]
+          if missing:
+              raise SystemExit("Minecraft 1.12.2 surface-size regression: " + repr(missing))
+          print("Verified: LWJGL2 1.12.2 receives the measured Android Surface dimensions.")
+          PY
+
       - name: Build Debug APK
         run: gradle assembleDebug
 
