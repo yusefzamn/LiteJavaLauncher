@@ -410,7 +410,7 @@ jobs:
           python3 - <<'PY'
           from pathlib import Path
           source = Path("app/src/main/cpp/jvm_bridge.c").read_text()
-          preload = source.index("preload_android_cxx_runtime();")
+          preload = source.index("if (preload_android_cxx_runtime() < 0)")
           jvm = source.index("dlopen(g_libjvm, RTLD_NOW | RTLD_GLOBAL)")
           if preload > jvm:
               raise SystemExit("libc++ preload must happen before dlopen(libjvm)")
