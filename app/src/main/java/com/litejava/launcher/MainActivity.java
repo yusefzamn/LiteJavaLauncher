@@ -63,6 +63,7 @@ public class MainActivity extends Activity {
     private static final int SCALE_DEFAULT_PERCENT = 60;
     private static final String PREF_FPS_LIMIT = "fps_limit";
     private static final String PREF_FPS_VSYNC = "fps_vsync";
+    private static final String PREF_GRAPHICS_API = "graphics_api_preference";
     private static final String PREF_ACCOUNT = "account_mode";
     private static final String PREF_PLAYER = "offline_player_name";
     private static final int RAM_STEP_MB = 64;
@@ -80,6 +81,8 @@ public class MainActivity extends Activity {
     private TextView tvFpsValue;
     private SeekBar seekFps;
     private CheckBox checkVsync;
+    private Spinner graphicsApiPicker;
+    private TextView tvGraphicsApiHint;
     private SeekBar seekRam;
     private Spinner accountModePicker;
     private EditText offlinePlayerName;
@@ -108,6 +111,7 @@ public class MainActivity extends Activity {
         setupRam();
         setupScaleFactor();
         setupFpsLimit();
+        setupGraphicsApi();
         setupPresets();
         setupAccount();
         setupActions();
@@ -175,6 +179,8 @@ public class MainActivity extends Activity {
         tvFpsValue = findViewById(R.id.tvFpsValue);
         seekFps = findViewById(R.id.seekFps);
         checkVsync = findViewById(R.id.checkVsync);
+        graphicsApiPicker = findViewById(R.id.graphicsApiPicker);
+        tvGraphicsApiHint = findViewById(R.id.tvGraphicsApiHint);
         accountModePicker = findViewById(R.id.accountModePicker);
         offlinePlayerName = findViewById(R.id.offlinePlayerName);
         tvLogs = findViewById(R.id.tvLogs);
@@ -302,6 +308,74 @@ public class MainActivity extends Activity {
                     ? "تم تفعيل VSync؛ معدل العرض سيتبع تحديث الشاشة."
                     : "تم إيقاف VSync؛ سيُستخدم حد FPS المختار.");
         });
+    }
+
+    private static final String[] GRAPHICS_API_VALUES = {"auto", "opengl", "vulkan"};
+
+    private void setupGraphicsApi() {
+        String[] labels = {
+                "تلقائي (موصى به)",
+                "يفضّل OpenGL",
+                "يفضّل Vulkan"
+        };
+        ArrayAdapter<String> adapter = new ArrayAdapter<>(
+                this, android.R.layout.simple_spinner_item, labels);
+        adapter.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item);
+        graphicsApiPicker.setAdapter(adapter);
+
+        String saved = prefs.getString(PREF_GRAPHICS_API, "auto");
+        int selected = 0;
+        for (int i = 0; i < GRAPHICS_API_VALUES.length; i++) {
+            if (GRAPHICS_API_VALUES[i].equals(saved)) {
+                selected = i;
+                break;
+            }
+        }
+        graphicsApiPicker.setSelection(selected);
+        updateGraphicsApiHint(selected);
+
+        graphicsApiPicker.setOnItemSelectedListener(new AdapterView.OnItemSelectedListener() {
+            @Override public void onItemSelected(AdapterView<?> parent, View view,
+                                                 int position, long id) {
+                int index = Math.max(0, Math.min(GRAPHICS_API_VALUES.length - 1, position));
+                String value = GRAPHICS_API_VALUES[index];
+                prefs.edit().putString(PREF_GRAPHICS_API, value).apply();
+                updateGraphicsApiHint(index);
+                appendLog("INFO", "تم حفظ تفضيل واجهة الرسوميات: " + value
+                        + " (يُطبّق عند تشغيل Minecraft).");
+            }
+
+            @Override public void onNothingSelected(AdapterView<?> parent) { }
+        });
+    }
+
+    private void updateGraphicsApiHint(int position) {
+        int vulkanVersion = 0;
+        android.content.pm.FeatureInfo[] features = getPackageManager().getSystemAvailableFeatures();
+        if (features != null) {
+            for (android.content.pm.FeatureInfo feature : features) {
+                if ("android.hardware.vulkan.version".equals(feature.name)) {
+                    vulkanVersion = feature.version;
+                    break;
+                }
+            }
+        }
+        int vulkan12 = (1 << 22) | (2 << 12);
+        boolean supportsVulkan12 = vulkanVersion >= vulkan12;
+
+        if (position == 1) {
+            tvGraphicsApiHint.setText("يفضّل OpenGL. قد تجرب اللعبة Vulkan كبديل إذا تعذّر إنشاء جهاز الرسوميات. يتطلب إعادة تشغيل اللعبة.");
+        } else if (position == 2) {
+            tvGraphicsApiHint.setText(supportsVulkan12
+                    ? "يفضّل Vulkan. قد تجرب اللعبة OpenGL كبديل إذا تعذّر إنشاء جهاز الرسوميات. يتطلب إعادة تشغيل اللعبة."
+                    : "تحذير: الجهاز لا يعلن دعم Vulkan 1.2 المطلوب لـ Minecraft 26.4 (الإصدار المكتشف 0x"
+                            + Integer.toHexString(vulkanVersion)
+                            + "). قد يفشل هذا الاختيار؛ يُفضّل تلقائي أو OpenGL.");
+        } else {
+            tvGraphicsApiHint.setText(supportsVulkan12
+                    ? "تلقائي: يستخدم تفضيل Minecraft الافتراضي (Vulkan) على هذا الجهاز، مع السماح بالواجهة البديلة عند الفشل. يتطلب إعادة تشغيل اللعبة."
+                    : "تلقائي: جهازك لا يعلن دعم Vulkan 1.2؛ سيُفضّل اللانشر OpenGL بدل بدء Vulkan. قد تجرب اللعبة الواجهة البديلة إذا تعذّر إنشاء جهاز الرسوميات. يتطلب إعادة التشغيل.");
+        }
     }
 
     private void updateFpsSummary() {

@@ -385,6 +385,32 @@
                 android:textSize="11sp" />
 
             <TextView
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="14dp"
+                android:text="واجهة الرسوميات (Minecraft 26.2+)"
+                android:textColor="#E1EEE5"
+                android:textSize="14sp"
+                android:textStyle="bold" />
+
+            <Spinner
+                android:id="@+id/graphicsApiPicker"
+                android:layout_width="match_parent"
+                android:layout_height="48dp"
+                android:layout_marginTop="7dp"
+                android:background="@drawable/bg_input_minecraft"
+                android:paddingStart="10dp"
+                android:paddingEnd="10dp" />
+
+            <TextView
+                android:id="@+id/tvGraphicsApiHint"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="5dp"
+                android:textColor="#9DB6A5"
+                android:textSize="11sp" />
+
+            <TextView
                 android:id="@+id/tvConfigSummary"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
