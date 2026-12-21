@@ -189,9 +189,10 @@ static void dump_game_vm_threads(JNIEnv *env, int sample) {
         return;
     }
 
-    jobject runtime = (*env)->CallStaticObjectMethod(
-            env, runtime_cls, (*env)->GetStaticMethodID(
-                    env, runtime_cls, "getRuntime", "()Ljava/lang/Runtime;"));
+    jmethodID get_runtime = (*env)->GetStaticMethodID(
+            env, runtime_cls, "getRuntime", "()Ljava/lang/Runtime;");
+    jobject runtime = get_runtime != NULL
+            ? (*env)->CallStaticObjectMethod(env, runtime_cls, get_runtime) : NULL;
     jlong heap_total = 0, heap_free = 0, heap_max = 0;
     if (runtime != NULL && !(*env)->ExceptionCheck(env)) {
         jclass cls = runtime_cls;
@@ -580,7 +581,7 @@ static void *jvm_thread(void *unused) {
     if (xms_mb < 128) xms_mb = 128;
     if (xms_mb > 512) xms_mb = 512;
 
-    JavaVMOption opts[16];
+    JavaVMOption opts[17];
     opts[0].optionString = home_opt;
     opts[0].extraInfo = NULL;
     opts[1].optionString = cp_opt;
