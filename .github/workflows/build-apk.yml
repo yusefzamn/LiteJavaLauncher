@@ -262,41 +262,11 @@ jobs:
               print(f"Verified Android runtime path: {filename}")
           PY
 
-      - name: Fetch matched Android SDL 3.4.14 and LWJGL 3.4.3 ARM64 natives
+      - name: Fetch matched SDL3 3.4.22 and LWJGL 3.4.3 ARM64 natives
         run: |
           python3 - <<'PY'
-          import hashlib, io, urllib.request, zipfile
+          import hashlib, urllib.request, zipfile
           from pathlib import Path
-
-          def download(url, target, expected_hash, algorithm):
-              data = urllib.request.urlopen(url, timeout=90).read()
-              digest = hashlib.new(algorithm, data).hexdigest()
-              if digest != expected_hash:
-                  raise SystemExit(f"Checksum mismatch for {target}: {digest}")
-              Path(target).parent.mkdir(parents=True, exist_ok=True)
-              Path(target).write_bytes(data)
-              print(f"Downloaded {target}: {len(data)} bytes; {algorithm} verified")
-
-          sdl_url = "https://github.com/libsdl-org/SDL/releases/download/release-3.4.14/SDL3-devel-3.4.14-android.zip"
-          sdl_path = "/tmp/SDL3-devel-3.4.14-android.zip"
-          download(sdl_url, sdl_path, "e41691e75433b2a0a75685781bed2160fe4a85f75f3803f7f43d1811e212e3ef", "sha256")
-          with zipfile.ZipFile(sdl_path) as outer:
-              matches = []
-              for aar_name in (n for n in outer.namelist() if n.lower().endswith(".aar")):
-                  try:
-                      with zipfile.ZipFile(io.BytesIO(outer.read(aar_name))) as aar:
-                          for name in aar.namelist():
-                              if name.endswith("/libSDL3.so") and "arm64-v8a" in name:
-                                  matches.append((aar_name, aar.read(name)))
-                  except zipfile.BadZipFile:
-                      continue
-          if len(matches) != 1:
-              raise SystemExit(f"Expected one SDL 3.4.14 arm64 libSDL3.so; found {len(matches)}")
-          sdl_aar, sdl_native = matches[0]
-          if len(sdl_native) < 20 or sdl_native[:4] != b"\x7fELF" or sdl_native[4] != 2 or sdl_native[5] != 1 or sdl_native[18:20] != (183).to_bytes(2, "little"):
-              raise SystemExit("SDL3 native is not an ARM64 little-endian ELF64 library")
-          Path("app/src/main/jniLibs/arm64-v8a/libSDL3.so").write_bytes(sdl_native)
-          print(f"Extracted ARM64 SDL3 from {sdl_aar}: {len(sdl_native)} bytes")
 
           modules = {
               "lwjgl": ("6d0f19afbcdda9a0c069c57d0f96095c463cf31e", 70572),
@@ -339,10 +309,31 @@ jobs:
                       native_names.add(name)
               print(f"Verified {filename}: {expected_size} bytes, {len(entries)} ARM64 native(s): "
                     + ", ".join(Path(n).name for n in entries))
-          print(f"Verified SDL 3.4.14 and all {len(modules)} LWJGL 3.4.3 Android ARM64 modules ({len(native_names)} unique .so files).")
+          sdl_jar_path = root / "lwjgl-sdl-natives-android-arm64-3.4.3.jar"
+          with zipfile.ZipFile(sdl_jar_path) as sdl_jar:
+              sdl_native = sdl_jar.read("libSDL3.so")
+              sdl_sha1_metadata = sdl_jar.read("libSDL3.so.sha1").decode("ascii").strip()
+              sdl_git_metadata = sdl_jar.read("libSDL3.so.git").decode("ascii").strip()
+          sdl_sha1 = hashlib.sha1(sdl_native).hexdigest()
+          if (len(sdl_native) != 2225408
+                  or sdl_sha1 != "3d66e2d4d846eb88481e8c31ef430d19e026e9c8"
+                  or sdl_sha1_metadata != sdl_sha1
+                  or sdl_git_metadata != "30fac9b95f99cda97312232be25ba55297bf9951"
+                  or b"SDL-release-3.4.22" not in sdl_native):
+              raise SystemExit("LWJGL SDL3 payload is not the pinned SDL 3.4.22 binary")
+          if (len(sdl_native) < 20 or sdl_native[:4] != bytes((0x7f, 0x45, 0x4c, 0x46))
+                  or sdl_native[4] != 2 or sdl_native[5] != 1
+                  or sdl_native[18:20] != (183).to_bytes(2, "little")):
+              raise SystemExit("SDL3 3.4.22 is not an ARM64 little-endian ELF64 library")
+          sdl_target = Path("app/src/main/jniLibs/arm64-v8a/libSDL3.so")
+          sdl_target.parent.mkdir(parents=True, exist_ok=True)
+          sdl_target.write_bytes(sdl_native)
+          print(f"Extracted the exact SDL 3.4.22 binary from {sdl_jar_path}: "
+                f"{len(sdl_native)} bytes, SHA-1 {sdl_sha1}")
+          print(f"Verified SDL3 3.4.22 and all {len(modules)} LWJGL 3.4.3 Android ARM64 modules ({len(native_names)} unique .so files).")
           PY
 
-      - name: Verify SDL3 3.4.14 and LWJGL 3.4.3 Android routing
+      - name: Verify SDL3 3.4.22 and LWJGL 3.4.3 Android routing
         run: |
           python3 - <<'PY'
           from pathlib import Path
@@ -362,7 +353,7 @@ jobs:
           ]
           absent_archives = [name for name in required if not (asset_dir / name).is_file()]
           if not (native_dir / "libSDL3.so").is_file():
-              raise SystemExit("Missing Android ARM64 SDL3 3.4.14 shared library")
+              raise SystemExit("Missing Android ARM64 SDL3 3.4.22 shared library")
           if absent_archives:
               raise SystemExit("Missing LWJGL 3.4.3 ARM64 archives: " + repr(absent_archives))
           checks = {
@@ -382,7 +373,7 @@ jobs:
                   "SdlBridge.setFocused(hasFocus)",
               ]),
               "SdlBridge": (sdl, [
-                  '"3.4.14".equals(nativeVersion)',
+                  '"3.4.22".equals(nativeVersion)',
                   "SDLActivity.nativeGetVersion()",
                   "cursorX, cursorY, false",
                   "SDLActivity.nativePause()",
@@ -406,18 +397,29 @@ jobs:
           if not re.search(r'"lwjgl-stb": \("[0-9a-f]{40}", 204174\)', Path(".github/workflows/build-apk.yml").read_text()):
               raise SystemExit("Invalid LWJGL STB SHA-1 metadata")
           import zipfile
-          expected_natives = {"liblwjgl.so", "liblwjgl_opengl.so", "liblwjgl_stb.so", "liblwjgl_vma.so", "libSDL3.so"}
+          expected_natives = {"liblwjgl.so", "liblwjgl_opengl.so", "liblwjgl_stb.so", "liblwjgl_vma.so"}
           bundled_natives = set()
           for archive in asset_dir.glob("*.jar"):
               with zipfile.ZipFile(archive) as jar:
                   bundled_natives.update(Path(name).name for name in jar.namelist() if name.endswith(".so"))
           missing_natives = sorted(expected_natives - bundled_natives)
           if missing_natives:
-              raise SystemExit("LWJGL Android archives lack required native libraries: " + repr(missing_natives))
+              raise SystemExit("LWJGL Android archives lack required JNI libraries: " + repr(missing_natives))
+          if "libSDL3.so" not in bundled_natives:
+              raise SystemExit("Pinned LWJGL SDL archive lacks its SDL3 shared library")
           if "liblwjgl_sdl.so" in bundled_natives:
               raise SystemExit("Unexpected SDL JNI library; SDL binding loads libSDL3.so directly")
+          with zipfile.ZipFile(asset_dir / "lwjgl-sdl-natives-android-arm64-3.4.3.jar") as sdl_jar:
+              archived_sdl3 = sdl_jar.read("libSDL3.so")
+          packaged_sdl3 = (native_dir / "libSDL3.so").read_bytes()
+          if archived_sdl3 != packaged_sdl3:
+              raise SystemExit("APK SDL3 library differs from the LWJGL 3.4.3 runtime SDL3 binary")
+          for token in ['if ("libSDL3.so".equals(name))', 'name.equals("libSDL3.so")',
+                        '3d66e2d4d846eb88481e8c31ef430d19e026e9c8']:
+              if token not in bridge:
+                  raise SystemExit("JvmBridge does not enforce one shared SDL3 binary: " + token)
           print("Verified actual SDL3/LWJGL Android native payloads:", ", ".join(sorted(bundled_natives)))
-          print("Verified SDL3 3.4.14 / LWJGL 3.4.3 ARM64 integration contracts.")
+          print("Verified one shared SDL3 3.4.22 binary for Android and the embedded JVM.")
           PY
 
       - name: Verify SDL3 readiness before Minecraft initialization
@@ -502,7 +504,7 @@ jobs:
           print("Verified packaged Android runtime:", required)
           PY
 
-      - name: Verify SDL3 3.4.14 and LWJGL 3.4.3 runtime in APK
+      - name: Verify SDL3 3.4.22 and LWJGL 3.4.3 runtime in APK
         run: |
           python3 - <<'PY'
           import zipfile
@@ -519,7 +521,7 @@ jobs:
           missing = [name for name in required if name not in names]
           if missing:
               raise SystemExit("APK missing SDL3/LWJGL files: " + ", ".join(missing))
-          print("Verified SDL3 3.4.14 and LWJGL 3.4.3 Android ARM64 assets.")
+          print("Verified SDL3 3.4.22 and LWJGL 3.4.3 Android ARM64 assets.")
           PY
 
       - name: Verify Minecraft 1.20.1 native runtime in APK
