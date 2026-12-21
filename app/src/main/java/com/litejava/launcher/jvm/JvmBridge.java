@@ -535,8 +535,8 @@ private static void installLibGl(Context context, File destDir) throws Exception
     }
 
     /**
-     * The embedded HotSpot VM shares physical memory with Android and the GLES renderer.
-     * Recalculate the heap from current free memory while leaving room for Android/graphics.
+     * Keeps -Xmx aligned with the selected RAM slider. The total-RAM cap mirrors the slider;
+     * current available memory is logged for diagnosis but does not silently lower the selection.
      */
     private static MemoryBudget calculateMemoryBudget(Context context, int requestedMb) {
         ActivityManager.MemoryInfo info = new ActivityManager.MemoryInfo();
