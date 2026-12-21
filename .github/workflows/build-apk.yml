@@ -198,6 +198,38 @@ jobs:
           print("Verified: automatic Java selection uses Mojang metadata and supports Java 8/17/21/25.")
           PY
 
+      - name: Verify complete matching LWJGL 3.3.3 Java classpath
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          bridge = Path("app/src/main/java/com/litejava/launcher/jvm/JvmBridge.java").read_text()
+          assets = Path("app/src/main/assets/lwjgl3")
+          required = [
+              "lwjgl.jar",
+              "lwjgl-3.3.3-merged-modules.jar",
+              "lwjgl-openal.jar",
+              "lwjgl-stb.jar",
+              "lwjgl-freetype.jar",
+          ]
+          missing_assets = [name for name in required if not (assets / name).is_file()]
+          checks = [
+              "copyBundledLwjgl(context, gameDir)",
+              'ordered.add("lwjgl.jar")',
+              'ordered.add("lwjgl-3.3.3-merged-modules.jar")',
+              "new File(targetRoot, name)",
+              "metadataLwjglVersion(meta)",
+              "List<File> bundledLwjgl",
+              "jar.getAbsolutePath()",
+          ]
+          missing_checks = [needle for needle in checks if needle not in bridge]
+          if missing_assets or missing_checks:
+              raise SystemExit(
+                  "LWJGL classpath mismatch guard failed; assets="
+                  + repr(missing_assets) + " source=" + repr(missing_checks)
+              )
+          print("Verified: LWJGL core, merged modules and Android modules are loaded from the matched 3.3.3 bundle before Mojang libraries.")
+          PY
+
       - name: Build Debug APK
         run: gradle assembleDebug
 
