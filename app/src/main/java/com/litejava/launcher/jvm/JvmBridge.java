@@ -750,7 +750,7 @@ private static void installLibGl(Context context, File destDir) throws Exception
                 new FileOutputStream(options, false), "UTF-8")) {
             for (String line : lines) {
                 writer.write(line);
-                writer.write("\\n");
+                writer.write("\n");
             }
             writer.flush();
         }
