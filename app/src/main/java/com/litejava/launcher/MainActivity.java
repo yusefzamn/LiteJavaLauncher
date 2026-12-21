@@ -729,10 +729,12 @@ public class MainActivity extends Activity {
             byte[] buffer = new byte[(int) Math.min(metadataFile.length(), 1024 * 1024)];
             int count = in.read(buffer);
             if (count > 0) type = new JSONObject(
-                    new String(buffer, 0, count, "UTF-8")).optString("type", "release");
+                    new String(buffer, 0, count, "UTF-8")).optString("type", "");
         } catch (Exception ignored) {
             return null;
         }
+        // Manual/saved selections must obey the same stable-release-only policy.
+        if (!"release".equals(type)) return null;
         return new MinecraftInstaller.VersionInfo(candidate, type, "");
     }
 
