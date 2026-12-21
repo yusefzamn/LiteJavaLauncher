@@ -323,13 +323,21 @@ static void *jvm_thread(void *unused) {
 
     snprintf(home_opt, sizeof home_opt, "-Djava.home=%s", g_home);
     snprintf(cp_opt, sizeof cp_opt, "-Djava.class.path=%s", g_classpath);
-    JavaVMOption opts[10];
+    long online_cpus = sysconf(_SC_NPROCESSORS_ONLN);
+    int gc_threads = online_cpus >= 8 ? 3 : (online_cpus >= 4 ? 2 : 1);
+    int xms_mb = g_xmx_mb / 4;
+    if (xms_mb < 128) xms_mb = 128;
+    if (xms_mb > 512) xms_mb = 512;
+
+    JavaVMOption opts[17];
     opts[0].optionString = home_opt;
     opts[0].extraInfo = NULL;
     opts[1].optionString = cp_opt;
     opts[1].extraInfo = NULL;
-    char xmx_opt[32];
+    char xmx_opt[32], xms_opt[32], gc_threads_opt[48];
     snprintf(xmx_opt, sizeof xmx_opt, "-Xmx%dm", g_xmx_mb);
+    snprintf(xms_opt, sizeof xms_opt, "-Xms%dm", xms_mb);
+    snprintf(gc_threads_opt, sizeof gc_threads_opt, "-XX:ParallelGCThreads=%d", gc_threads);
     opts[2].optionString = xmx_opt;
     opts[2].extraInfo = NULL;
     /* LWJGL modules from the Android AAR live in nativeLibraryDir. Keep the
@@ -354,9 +362,30 @@ static void *jvm_thread(void *unused) {
     opts[8].extraInfo = NULL;
     opts[9].optionString = "-Dorg.lwjgl.freetype.libname=libfreetype.so";
     opts[9].extraInfo = NULL;
+    opts[10].optionString = xms_opt;
+    opts[10].extraInfo = NULL;
+    opts[11].optionString = "-XX:+UseG1GC";
+    opts[11].extraInfo = NULL;
+    opts[12].optionString = "-XX:MaxGCPauseMillis=120";
+    opts[12].extraInfo = NULL;
+    opts[13].optionString = gc_threads_opt;
+    opts[13].extraInfo = NULL;
+    opts[14].optionString = "-XX:ConcGCThreads=1";
+    opts[14].extraInfo = NULL;
+    opts[15].optionString = "-XX:+ParallelRefProcEnabled";
+    opts[15].extraInfo = NULL;
+    opts[16].optionString = "-XX:+UseStringDeduplication";
+    opts[16].extraInfo = NULL;
+
+    char tuning_msg[240];
+    snprintf(tuning_msg, sizeof tuning_msg,
+             "JVM performance: Xms=%dMB Xmx=%dMB G1GC, GC workers=%d+1, CPUs=%ld",
+             xms_mb, g_xmx_mb, gc_threads, online_cpus);
+    report(tuning_msg);
+
     JavaVMInitArgs vm_args;
     vm_args.version = JNI_VERSION_1_6;
-    vm_args.nOptions = 10;
+    vm_args.nOptions = 17;
     vm_args.options = opts;
     vm_args.ignoreUnrecognized = JNI_TRUE;
 
@@ -464,7 +493,7 @@ Java_com_litejava_launcher_jvm_JvmBridge_startJvm(JNIEnv *env, jclass clazz, jst
                                                   jstring mainClass, jstring args, jstring logPath,
                                                   jint ramMb, jstring tempDir, jstring gameDir, jstring nativeLibDir) {
     (void)clazz;
-    g_xmx_mb = ramMb < 256 ? 256 : (int)ramMb;
+    g_xmx_mb = ramMb < 512 ? 512 : (int)ramMb;
     const char *s_home = (*env)->GetStringUTFChars(env, javaHome, NULL);
     const char *s_lib = (*env)->GetStringUTFChars(env, libjvmPath, NULL);
     const char *s_cp = (*env)->GetStringUTFChars(env, classpath, NULL);

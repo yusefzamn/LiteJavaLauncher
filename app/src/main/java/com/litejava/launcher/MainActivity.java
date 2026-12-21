@@ -168,15 +168,41 @@ public class MainActivity extends Activity {
     // ---------- Performance ----------
 
     private int ramMaxMb() {
-        int cap = Math.min((int) (totalRamMb * 0.6), 4096);
-        return Math.max(RAM_MIN_MB, cap);
+        ActivityManager am = (ActivityManager) getSystemService(ACTIVITY_SERVICE);
+        ActivityManager.MemoryInfo memory = new ActivityManager.MemoryInfo();
+        if (am != null) am.getMemoryInfo(memory);
+
+        int totalMb = (int) Math.max(512, memory.totalMem / (1024L * 1024L));
+        int availableMb = (int) Math.max(0, memory.availMem / (1024L * 1024L));
+        int thresholdMb = (int) Math.max(0, memory.threshold / (1024L * 1024L));
+        int systemReserveMb = Math.max(512, thresholdMb + 256);
+        int totalCapMb = (int) (totalMb * 0.60f);
+        int availableCapMb = availableMb - systemReserveMb;
+        int cap = Math.min(totalCapMb, Math.max(RAM_MIN_MB, availableCapMb));
+
+        if (memory.lowMemory) cap = Math.min(cap, 768);
+        cap = Math.min(4096, Math.max(RAM_MIN_MB, cap));
+        return Math.max(RAM_MIN_MB, (cap / RAM_STEP_MB) * RAM_STEP_MB);
+    }
+
+    private int recommendedRamMb() {
+        if (totalRamMb >= 6144) return 1536;
+        if (totalRamMb >= 4096) return 1280;
+        if (totalRamMb >= 2560) return 1024;
+        return 768;
     }
 
     private void setupRam() {
         int max = ramMaxMb();
         seekRam.setMax((max - RAM_MIN_MB) / RAM_STEP_MB);
-        int saved = prefs.getInt(PREF_RAM, Math.min(256, max));
-        seekRam.setProgress(Math.max(0, Math.min(seekRam.getMax(), (saved - RAM_MIN_MB) / RAM_STEP_MB)));
+        int saved = prefs.getInt(PREF_RAM, 0);
+        if (saved < 512) {
+            saved = Math.min(recommendedRamMb(), max);
+        }
+        saved = Math.max(RAM_MIN_MB, Math.min(max, saved));
+        prefs.edit().putInt(PREF_RAM, saved).apply();
+        seekRam.setProgress(Math.max(0, Math.min(seekRam.getMax(),
+                (saved - RAM_MIN_MB) / RAM_STEP_MB)));
         showRam(RAM_MIN_MB + seekRam.getProgress() * RAM_STEP_MB);
         seekRam.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
             @Override public void onProgressChanged(SeekBar s, int p, boolean fromUser) {
@@ -654,7 +680,7 @@ public class MainActivity extends Activity {
                     Intent game = new Intent(this, GameActivity.class);
                     game.putExtra("version_id", version);
                     game.putExtra("java_version", javaVersion);
-                    game.putExtra("ram_mb", prefs.getInt(PREF_RAM, 256));
+                    game.putExtra("ram_mb", prefs.getInt(PREF_RAM, recommendedRamMb()));
                     game.putExtra("uses_lwjgl3", usesLwjgl3Version(version));
                     startActivity(game);
                 });

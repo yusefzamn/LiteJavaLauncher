@@ -2,6 +2,7 @@ package com.litejava.launcher.jvm;
 
 import com.litejava.launcher.minecraft.LibraryResolver;
 
+import android.app.ActivityManager;
 import android.content.Context;
 import java.io.BufferedReader;
 import java.io.File;
@@ -477,12 +478,15 @@ private static void installLibGl(Context context, File destDir) throws Exception
             }
             appendLaunchLog(log, "END: " + stage);
 
+            MemoryBudget memoryBudget = calculateMemoryBudget(context, ramMb);
+            appendLaunchLog(log, "MEMORY: " + memoryBudget.toLogLine());
+
             stage = "start-jvm";
             appendLaunchLog(log, "BEGIN: " + stage + " nativeLibDir="
                     + context.getApplicationInfo().nativeLibraryDir);
             setGl4esEnv(context, tempDir, lwjgl3);
             String status = startJvm(javaHome.getAbsolutePath(), libjvm.getAbsolutePath(),
-                    classpath, mainClass, args, log.getAbsolutePath(), ramMb,
+                    classpath, mainClass, args, log.getAbsolutePath(), memoryBudget.heapMb,
                     tempDir.getAbsolutePath(), gameDir.getAbsolutePath(),
                     context.getApplicationInfo().nativeLibraryDir);
             appendLaunchLog(log, "END: " + stage + " status=" + status);
@@ -498,6 +502,60 @@ private static void installLibGl(Context context, File destDir) throws Exception
                     + "\n--- سجل الجلسة السابقة ---\n" + previous
                     + "\n--- سجل هذه الجلسة ---\n" + tail(log, 40);
         }
+    }
+
+    private static final class MemoryBudget {
+        final int requestedMb;
+        final int heapMb;
+        final int availableMb;
+        final int totalMb;
+        final int reservedMb;
+        final boolean lowMemory;
+
+        MemoryBudget(int requestedMb, int heapMb, int availableMb, int totalMb,
+                     int reservedMb, boolean lowMemory) {
+            this.requestedMb = requestedMb;
+            this.heapMb = heapMb;
+            this.availableMb = availableMb;
+            this.totalMb = totalMb;
+            this.reservedMb = reservedMb;
+            this.lowMemory = lowMemory;
+        }
+
+        String toLogLine() {
+            return "requested=" + requestedMb + "MB effective-Xmx=" + heapMb
+                    + "MB available=" + availableMb + "MB total=" + totalMb
+                    + "MB reserved=" + reservedMb + "MB lowMemory=" + lowMemory;
+        }
+    }
+
+    /**
+     * The embedded HotSpot VM shares physical memory with Android and the GLES renderer.
+     * Recalculate the heap from current free memory and keep a reserve for the OS/graphics.
+     */
+    private static MemoryBudget calculateMemoryBudget(Context context, int requestedMb) {
+        ActivityManager.MemoryInfo info = new ActivityManager.MemoryInfo();
+        ActivityManager manager =
+                (ActivityManager) context.getSystemService(Context.ACTIVITY_SERVICE);
+        if (manager != null) manager.getMemoryInfo(info);
+
+        int totalMb = (int) Math.max(512L, info.totalMem / (1024L * 1024L));
+        int availableMb = (int) Math.max(0L, info.availMem / (1024L * 1024L));
+        int thresholdMb = (int) Math.max(0L, info.threshold / (1024L * 1024L));
+        int reserveMb = Math.max(512, thresholdMb + 256);
+        int totalCapMb = (int) (totalMb * 0.60f);
+        int availableCapMb = availableMb - reserveMb;
+        int maximumMb = Math.min(totalCapMb, Math.max(512, availableCapMb));
+
+        if (info.lowMemory) maximumMb = Math.min(maximumMb, 768);
+        maximumMb = Math.max(512, (Math.min(4096, maximumMb) / 64) * 64);
+
+        int requested = requestedMb < 512
+                ? (totalMb >= 2560 ? 1024 : 768) : requestedMb;
+        int effective = Math.max(512, Math.min(requested, maximumMb));
+        effective = (effective / 64) * 64;
+        return new MemoryBudget(requested, effective, availableMb, totalMb,
+                reserveMb, info.lowMemory);
     }
 
     /**
