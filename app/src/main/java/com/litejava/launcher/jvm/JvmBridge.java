@@ -839,9 +839,10 @@ private static void installLibGl(Context context, File destDir) throws Exception
         if (existing != null) {
             for (File file : existing) {
                 String name = file.getName();
-                if (file.isFile() && name.startsWith("liblwjgl") && name.endsWith(".so")
-                        && !file.delete()) {
-                    throw new java.io.IOException("تعذر إزالة مكتبة LWJGL القديمة: " + file);
+                boolean staleLwjgl = name.startsWith("liblwjgl") && name.endsWith(".so");
+                boolean staleSdl3 = "libSDL3.so".equals(name);
+                if (file.isFile() && (staleLwjgl || staleSdl3) && !file.delete()) {
+                    throw new java.io.IOException("تعذر إزالة مكتبة LWJGL/SDL3 القديمة: " + file);
                 }
             }
         }
@@ -855,6 +856,14 @@ private static void installLibGl(Context context, File destDir) throws Exception
                     if (entry.isDirectory() || !entry.getName().endsWith(".so")) continue;
                     String entryName = entry.getName();
                     String name = entryName.substring(entryName.lastIndexOf('/') + 1);
+                    // SDL3 is shared with Android's SDLActivity bridge. Do not extract
+                    // a second copy into javaHome/lib: duplicate copies have independent
+                    // SDL_MainIsReady state, so SDL_SetMainReady could target the wrong one.
+                    if ("libSDL3.so".equals(name)) {
+                        android.util.Log.i("LiteJavaLWJGL",
+                                "Using the single APK-packaged SDL3 library; skipped JRE duplicate.");
+                        continue;
+                    }
                     if (!name.matches("lib[A-Za-z0-9_+-]+\\.so")) {
                         throw new java.io.IOException("اسم مكتبة LWJGL غير صالح: " + entryName);
                     }
@@ -878,11 +887,16 @@ private static void installLibGl(Context context, File destDir) throws Exception
                 }
             }
         }
-        String[] required = {"liblwjgl.so", "liblwjgl_opengl.so", "liblwjgl_stb.so", "liblwjgl_vma.so", "libSDL3.so"};
+        String[] required = {"liblwjgl.so", "liblwjgl_opengl.so", "liblwjgl_stb.so", "liblwjgl_vma.so"};
         for (String name : required) {
             if (!copied.contains(name)) {
                 throw new IllegalStateException("حزمة LWJGL 3.4.3 ناقصة: " + name);
             }
+        }
+        File sdl3 = new File(context.getApplicationInfo().nativeLibraryDir, "libSDL3.so");
+        if (!sdl3.isFile()
+                || !sha1File(sdl3).equalsIgnoreCase("3d66e2d4d846eb88481e8c31ef430d19e026e9c8")) {
+            throw new IllegalStateException("مكتبة SDL3 3.4.22 المطابقة غير موجودة أو SHA-1 غير صحيح داخل APK");
         }
         File openal = new File(context.getApplicationInfo().nativeLibraryDir, "libopenal.so");
         if (!openal.isFile()) {
@@ -894,8 +908,8 @@ private static void installLibGl(Context context, File destDir) throws Exception
             int count;
             while ((count = in.read(buffer)) != -1) out.write(buffer, 0, count);
         }
-        return "LWJGL 3.4.3 SDL: تم تثبيت " + copied.size()
-                + " مكتبة native ARM64 مطابقة، بالإضافة إلى libopenal.so.";
+        return "LWJGL 3.4.3: تم تثبيت " + copied.size()
+                + " مكتبة native ARM64؛ SDL3 3.4.22 موحدة من APK، بالإضافة إلى libopenal.so.";
     }
 
     /** Copies liblwjgl.so out of the APK into the runtime's lib directory, where the JVM can find it. */
