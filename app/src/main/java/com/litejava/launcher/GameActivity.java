@@ -65,6 +65,7 @@ public class GameActivity extends Activity implements SurfaceHolder.Callback {
     private static final int LONG_PRESS_MS = 350;
     private static final String PREFS = "launcher_prefs";
     private static final String PREF_LAYOUT = "layout_v2";
+    private static final String PREF_TOUCH_FEEDBACK = "hud_touch_feedback";
     private static final int REQ_EXPORT = 301;
     private static final int REQ_IMPORT = 302;
 
@@ -108,6 +109,7 @@ public class GameActivity extends Activity implements SurfaceHolder.Callback {
     private float downY;
     private int lastCameraGameX;
     private int lastCameraGameY;
+    private long lastTouchDiagnosticMs;
     private final Runnable longPress = () -> {
         if (!isMouseGrabbed() || !actionsEnabled) return;
         longFired = true;
@@ -170,18 +172,37 @@ public class GameActivity extends Activity implements SurfaceHolder.Callback {
                     logGameActivity("PojavExec touch-focus refresh failed", error);
                 }
             }
-            int[] decorLocation = new int[2];
-            int[] overlayLocation = new int[2];
-
-            getWindow().getDecorView().getLocationOnScreen(decorLocation);
-            overlay.getLocationOnScreen(overlayLocation);
+            // Activity.dispatchTouchEvent receives coordinates in the window's
+            // coordinate space. Convert once to overlay-local pixels; using window
+            // coordinates avoids status-bar/notch screen offsets and split-screen origins.
+            int[] overlayInWindow = new int[2];
+            overlay.getLocationInWindow(overlayInWindow);
 
             MotionEvent adjusted = MotionEvent.obtain(e);
-            adjusted.offsetLocation(
-                    decorLocation[0] - overlayLocation[0],
-                    decorLocation[1] - overlayLocation[1]);
+            adjusted.offsetLocation(-overlayInWindow[0], -overlayInWindow[1]);
 
             try {
+                int action = adjusted.getActionMasked();
+                int pointerIndex = adjusted.getActionIndex();
+                if ((action == MotionEvent.ACTION_DOWN
+                        || action == MotionEvent.ACTION_POINTER_DOWN)
+                        && overlay.getWidth() > 0 && overlay.getHeight() > 0) {
+                    long now = System.currentTimeMillis();
+                    if (now - lastTouchDiagnosticMs >= 500) {
+                        lastTouchDiagnosticMs = now;
+                        int logicalX = gameX(overlay, adjusted.getX(pointerIndex));
+                        int logicalY = gameY(overlay, adjusted.getY(pointerIndex));
+                        logGameActivity("TOUCH_MAP window=(" + e.getX(pointerIndex) + ","
+                                + e.getY(pointerIndex) + ") overlayOriginInWindow=("
+                                + overlayInWindow[0] + "," + overlayInWindow[1]
+                                + ") overlay=(" + adjusted.getX(pointerIndex) + ","
+                                + adjusted.getY(pointerIndex) + ") overlaySize="
+                                + overlay.getWidth() + "x" + overlay.getHeight()
+                                + " logical=" + inputWidth() + "x" + inputHeight()
+                                + " mapped=(" + logicalX + "," + logicalY + ")"
+                                + " buffer=" + renderWidth + "x" + renderHeight, null);
+                    }
+                }
                 cameraHandled = onSurfaceTouch(overlay, adjusted);
                 handleJoystickTouch(adjusted);
             } finally {
@@ -579,14 +600,17 @@ public class GameActivity extends Activity implements SurfaceHolder.Callback {
 
     private int gameX(View v, float x) {
         int width = inputWidth();
-        return Math.max(0, Math.min(width - 1,
-                Math.round(x * width / Math.max(1, v.getWidth()))));
+        int viewWidth = Math.max(1, v.getWidth());
+        int mapped = (int) Math.floor((double) x * width / viewWidth);
+        return Math.max(0, Math.min(width - 1, mapped));
     }
 
     private int gameY(View v, float y) {
         int height = inputHeight();
-        return Math.max(0, Math.min(height - 1,
-                Math.round(y * height / Math.max(1, v.getHeight()))));
+        int viewHeight = Math.max(1, v.getHeight());
+        // Android and GLFW cursor coordinates both start at the top-left; do not invert Y.
+        int mapped = (int) Math.floor((double) y * height / viewHeight);
+        return Math.max(0, Math.min(height - 1, mapped));
     }
 
     private boolean isCameraSide(View v, float x, float y) {
@@ -848,6 +872,10 @@ public class GameActivity extends Activity implements SurfaceHolder.Callback {
 
     // ---------- Building the controls ----------
 
+    private boolean isHudTouchFeedbackEnabled() {
+        return prefs != null && prefs.getBoolean(PREF_TOUCH_FEEDBACK, false);
+    }
+
     private StateListDrawable surface(boolean oval, float radiusDp) {
         GradientDrawable normal = new GradientDrawable();
         GradientDrawable pressed = new GradientDrawable();
@@ -857,8 +885,14 @@ public class GameActivity extends Activity implements SurfaceHolder.Callback {
             g.setStroke(dp(1), 0x33FFFFFF);
         }
         normal.setColor(0x99101418);
-        pressed.setColor(0xCC2E3A46);
-        pressed.setStroke(dp(2), 0xFF5AA9E6);
+        if (isHudTouchFeedbackEnabled()) {
+            pressed.setColor(0xCC2E3A46);
+            pressed.setStroke(dp(2), 0xFF5AA9E6);
+        } else {
+            // Same pixels for pressed and idle states: no temporary HUD tint.
+            pressed.setColor(0x99101418);
+            pressed.setStroke(dp(1), 0x33FFFFFF);
+        }
         StateListDrawable states = new StateListDrawable();
         states.addState(new int[] {android.R.attr.state_pressed}, pressed);
         states.addState(new int[] {}, normal);
@@ -1373,6 +1407,8 @@ public class GameActivity extends Activity implements SurfaceHolder.Callback {
                 "استيراد إعدادات الأزرار",
                 "تصدير إعدادات الأزرار",
                 "القوالب",
+                "تأثير الضغط البصري على HUD: "
+                        + (isHudTouchFeedbackEnabled() ? "تشغيل" : "إيقاف"),
                 "إلغاء"
         };
         new AlertDialog.Builder(this)
@@ -1392,6 +1428,14 @@ public class GameActivity extends Activity implements SurfaceHolder.Callback {
                         startFileIo(REQ_EXPORT);
                     } else if (which == 4) {
                         showHudPresets();
+                    } else if (which == 5) {
+                        boolean enabled = !isHudTouchFeedbackEnabled();
+                        prefs.edit().putBoolean(PREF_TOUCH_FEEDBACK, enabled).apply();
+                        rebuildControls();
+                        Toast.makeText(this,
+                                enabled ? "تم تشغيل تأثيرات الضغط على HUD"
+                                        : "تم إيقاف تأثيرات الضغط على HUD",
+                                Toast.LENGTH_SHORT).show();
                     }
                 })
                 .show();
@@ -2459,7 +2503,9 @@ public class GameActivity extends Activity implements SurfaceHolder.Callback {
             paint.setColor(0x33FFFFFF);
             canvas.drawCircle(cx, cy, r, paint);
             paint.setStyle(Paint.Style.FILL);
-            paint.setColor(knobX != 0 || knobY != 0 ? 0xFF5AA9E6 : 0xFFF2F5F8);
+            boolean stickActive = knobX != 0 || knobY != 0;
+            paint.setColor(isHudTouchFeedbackEnabled() && stickActive
+                    ? 0xFF5AA9E6 : 0xFFF2F5F8);
             canvas.drawCircle(cx + knobX, cy + knobY, r * 0.38f, paint);
         }
     }
