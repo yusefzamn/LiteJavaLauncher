@@ -136,8 +136,21 @@ public class SDLSurface extends SurfaceView implements SurfaceHolder.Callback,
     }
 
     public void surfaceChanged(){
-        // The first two args are ignored
-        surfaceChanged(null, 0, Tools.currentDisplayMetrics.widthPixels, Tools.currentDisplayMetrics.heightPixels);
+        // Use this SurfaceView's actual size; fall back to Android display metrics
+        // only while the view has not completed its first layout pass.
+        int width = getWidth();
+        int height = getHeight();
+        if (width <= 0 || height <= 0) {
+            DisplayMetrics metrics = new DisplayMetrics();
+            try {
+                mDisplay.getRealMetrics(metrics);
+            } catch (Exception ignored) {
+                metrics = getResources().getDisplayMetrics();
+            }
+            if (width <= 0) width = metrics.widthPixels;
+            if (height <= 0) height = metrics.heightPixels;
+        }
+        surfaceChanged(null, 0, Math.max(1, width), Math.max(1, height));
     }
 
     // Called when the surface is resized
