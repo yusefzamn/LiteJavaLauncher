@@ -109,12 +109,12 @@ static bool normalize_choose_config(const EGLint *attributes,
     size_t out = 0;
     for (size_t in = 0; out + 2 <= capacity; in += 2) {
         EGLint key = attributes[in];
-        EGLint value = attributes[in + 1];
         if (key == EGL_NONE) {
             normalized[out++] = EGL_NONE;
             normalized[out] = 0;
             return changed;
         }
+        EGLint value = attributes[in + 1];
 
         if (key == EGL_RENDERABLE_TYPE &&
             (value & (EGL_OPENGL_ES3_BIT_KHR | EGL_OPENGL_BIT)) != 0 &&
@@ -143,8 +143,8 @@ static int normalize_context_attributes(const EGLint *attributes,
     int requested_version = 0;
     for (size_t in = 0; out + 2 <= capacity; in += 2) {
         EGLint key = attributes[in];
-        EGLint value = attributes[in + 1];
         if (key == EGL_NONE) break;
+        EGLint value = attributes[in + 1];
 
         if (key == EGL_CONTEXT_MAJOR_VERSION_KHR) {
             if (requested_version == 0) requested_version = value;
