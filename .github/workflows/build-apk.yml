@@ -10,6 +10,7 @@ on:
       - fix/glfw-proc-address-fallback
       - fix/egl-config-fallback-diagnostics
       - fix/mc-1.20.1-pojav-bridge
+      - fix/touch-world-load-watchdog
   workflow_dispatch:
 
 jobs:
