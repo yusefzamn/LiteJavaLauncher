@@ -1940,12 +1940,14 @@ public class GameActivity extends Activity implements SurfaceHolder.Callback {
                     p.setColor(0x33080C12);
                     canvas.drawRoundRect(0, 0, w, h, dp(5), dp(5), p);
 
-                    p.setStyle(Paint.Style.FILL);
-                    p.setColor(0x225AA9E6);
                     float inset = Math.max(dp(2), Math.min(dp(5), h * 0.10f));
-                    canvas.drawRoundRect(inventorySelectedSlot * cell + inset, inset,
-                            (inventorySelectedSlot + 1) * cell - inset, h - inset,
-                            dp(4), dp(4), p);
+                    if (isHudTouchFeedbackEnabled()) {
+                        p.setStyle(Paint.Style.FILL);
+                        p.setColor(0x225AA9E6);
+                        canvas.drawRoundRect(inventorySelectedSlot * cell + inset, inset,
+                                (inventorySelectedSlot + 1) * cell - inset, h - inset,
+                                dp(4), dp(4), p);
+                    }
 
                     p.setStyle(Paint.Style.STROKE);
                     p.setStrokeWidth(dp(2));
@@ -1955,11 +1957,13 @@ public class GameActivity extends Activity implements SurfaceHolder.Callback {
                     for (int i = 1; i < 9; i++) {
                         canvas.drawLine(cell * i, dp(3), cell * i, h - dp(3), p);
                     }
-                    p.setStrokeWidth(dp(2));
-                    p.setColor(0xFF5AA9E6);
-                    canvas.drawRoundRect(inventorySelectedSlot * cell + inset, inset,
-                            (inventorySelectedSlot + 1) * cell - inset, h - inset,
-                            dp(4), dp(4), p);
+                    if (isHudTouchFeedbackEnabled()) {
+                        p.setStrokeWidth(dp(2));
+                        p.setColor(0xFF5AA9E6);
+                        canvas.drawRoundRect(inventorySelectedSlot * cell + inset, inset,
+                                (inventorySelectedSlot + 1) * cell - inset, h - inset,
+                                dp(4), dp(4), p);
+                    }
                 }
             };
             overlay.addView(inventoryFrame);
