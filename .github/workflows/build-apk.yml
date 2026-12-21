@@ -420,6 +420,28 @@ jobs:
           print("Verified SDL3 3.4.14 / LWJGL 3.4.3 ARM64 integration contracts.")
           PY
 
+      - name: Verify SDL3 readiness before Minecraft initialization
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          source = Path("app/src/main/cpp/jvm_bridge.c").read_text()
+          launch = source.index("static void launch_main(JNIEnv *env)")
+          ready = source.index("if (prepare_sdl3_main_ready() < 0)", launch)
+          main = source.index("CallStaticVoidMethod(env, main_cls, main_id, arr)", launch)
+          helper = source.index("static int prepare_sdl3_main_ready(void)")
+          if not (helper < launch < ready < main):
+              raise SystemExit("SDL_SetMainReady must be resolved and called before Minecraft Main.main()")
+          for token in [
+              '"%s/libSDL3.so"',
+              'dlsym(handle, "SDL_SetMainReady")',
+              "SDL_SetMainReady called on Minecraft JVM launch thread",
+              'getenv("LITEJAVA_SDL3")',
+          ]:
+              if token not in source:
+                  raise SystemExit("Missing SDL3 readiness contract: " + token)
+          print("Verified: SDL_SetMainReady runs on the embedded JVM launch thread before Minecraft Main.main().")
+          PY
+
       - name: Verify libc++ is preloaded before the embedded JVM
         run: |
           python3 - <<'PY'
