@@ -39,8 +39,12 @@ struct GLFWwindow {
     ANativeWindow *win;
     EGLSurface surf;
     EGLContext ctx;
+    /* Actual pixel buffer size from ANativeWindow/EGL. */
     int width;
     int height;
+    /* Logical GLFW window size requested by Minecraft (used for GUI/input scaling). */
+    int logical_width;
+    int logical_height;
     int should_close;
     int focused;
     int cursor_mode;
@@ -250,13 +254,15 @@ GLFW_EXPORT GLFWwindow *glfwCreateWindow(int width, int height, const char *titl
     w->ctx = ctx;
     w->width = ANativeWindow_getWidth(win);
     w->height = ANativeWindow_getHeight(win);
+    w->logical_width = width > 0 ? width : w->width;
+    w->logical_height = height > 0 ? height : w->height;
     w->focused = GLFW_TRUE;
     w->cursor_mode = GLFW_CURSOR_NORMAL;
     g_window = w;
     __android_log_print(ANDROID_LOG_INFO, "litejava-glfw",
-                        "glfwCreateWindow ok: window=%p EGL surface=%p context=%p size=%dx%d",
+                        "glfwCreateWindow ok: window=%p EGL surface=%p context=%p logical=%dx%d framebuffer=%dx%d",
                         (void *) w, (void *) surf, (void *) ctx,
-                        w->width, w->height);
+                        w->logical_width, w->logical_height, w->width, w->height);
     return w;
 }
 
@@ -283,7 +289,9 @@ GLFW_EXPORT void glfwGetFramebufferSize(GLFWwindow *w, int *width, int *height) 
 }
 
 GLFW_EXPORT void glfwGetWindowSize(GLFWwindow *w, int *width, int *height) {
-    glfwGetFramebufferSize(w, width, height);
+    if (!w) return;
+    if (width) *width = w->logical_width;
+    if (height) *height = w->logical_height;
 }
 
 GLFW_EXPORT void glfwMakeContextCurrent(GLFWwindow *w) {

@@ -415,8 +415,11 @@ public class GameActivity extends Activity implements SurfaceHolder.Callback {
         logGameActivity("surfaceCreated-enter", null);
 
         try {
-            JvmBridge.setDisplaySize(renderWidth, renderHeight);
-            logGameActivity("Native display/input size set to " + renderWidth + "x" + renderHeight, null);
+            final int inputWidth = usesLwjgl3 ? GAME_WIDTH : renderWidth;
+            final int inputHeight = usesLwjgl3 ? GAME_HEIGHT : renderHeight;
+            JvmBridge.setDisplaySize(inputWidth, inputHeight);
+            logGameActivity("Native logical/input size set to " + inputWidth + "x" + inputHeight
+                    + "; framebuffer=" + renderWidth + "x" + renderHeight, null);
             logGameActivity("before-prepare-PojavExec-renderer", null);
             JvmBridge.prepareRendererEnvironment(getApplicationContext(), usesLwjgl3);
             logGameActivity("after-prepare-renderer lwjgl3=" + usesLwjgl3, null);
@@ -431,8 +434,10 @@ public class GameActivity extends Activity implements SurfaceHolder.Callback {
             JvmBridge.setSurface(holder.getSurface());
             logGameActivity("after-setSurface", null);
             if (usesLwjgl3) {
-                CallbackBridge.sendScreenSize(renderWidth, renderHeight);
-                logGameActivity("PojavExec input size set to " + renderWidth + "x" + renderHeight, null);
+                // This is Minecraft's logical window size. The EGL framebuffer remains renderWidth x renderHeight.
+                CallbackBridge.sendScreenSize(GAME_WIDTH, GAME_HEIGHT);
+                logGameActivity("PojavExec logical input size set to "
+                        + GAME_WIDTH + "x" + GAME_HEIGHT, null);
             }
             surfaceReady = true;
             ensureInventoryFrame();
@@ -564,14 +569,24 @@ public class GameActivity extends Activity implements SurfaceHolder.Callback {
 
     // ---------- Surface touch: tap = place, long press = break, drag = camera ----------
 
+    private int inputWidth() {
+        return usesLwjgl3 ? GAME_WIDTH : renderWidth;
+    }
+
+    private int inputHeight() {
+        return usesLwjgl3 ? GAME_HEIGHT : renderHeight;
+    }
+
     private int gameX(View v, float x) {
-        return Math.max(0, Math.min(renderWidth - 1,
-                Math.round(x * renderWidth / Math.max(1, v.getWidth()))));
+        int width = inputWidth();
+        return Math.max(0, Math.min(width - 1,
+                Math.round(x * width / Math.max(1, v.getWidth()))));
     }
 
     private int gameY(View v, float y) {
-        return Math.max(0, Math.min(renderHeight - 1,
-                Math.round(y * renderHeight / Math.max(1, v.getHeight()))));
+        int height = inputHeight();
+        return Math.max(0, Math.min(height - 1,
+                Math.round(y * height / Math.max(1, v.getHeight()))));
     }
 
     private boolean isCameraSide(View v, float x, float y) {
