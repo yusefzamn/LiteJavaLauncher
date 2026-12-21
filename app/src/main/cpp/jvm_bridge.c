@@ -151,9 +151,9 @@ static void dump_game_vm_threads(JNIEnv *env, int sample) {
     jlong heap_total = 0, heap_free = 0, heap_max = 0;
     if (runtime != NULL && !(*env)->ExceptionCheck(env)) {
         jclass cls = runtime_cls;
-        jmethodID total = (*env)->GetMethodID(cls, "totalMemory", "()J");
-        jmethodID free_mem = (*env)->GetMethodID(cls, "freeMemory", "()J");
-        jmethodID max_mem = (*env)->GetMethodID(cls, "maxMemory", "()J");
+        jmethodID total = (*env)->GetMethodID(env, cls, "totalMemory", "()J");
+        jmethodID free_mem = (*env)->GetMethodID(env, cls, "freeMemory", "()J");
+        jmethodID max_mem = (*env)->GetMethodID(env, cls, "maxMemory", "()J");
         if (total && free_mem && max_mem) {
             heap_total = (*env)->CallLongMethod(env, runtime, total);
             heap_free = (*env)->CallLongMethod(env, runtime, free_mem);
