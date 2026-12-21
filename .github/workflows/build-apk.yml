@@ -445,6 +445,44 @@ jobs:
           print("Verified: SDL_SetMainReady runs on the embedded JVM launch thread before Minecraft Main.main().")
           PY
 
+      - name: Verify SDL3 Android EGL compatibility fallback
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          cmake = Path("app/src/main/cpp/CMakeLists.txt").read_text()
+          proxy = Path("app/src/main/cpp/sdl_egl_compat.c").read_text()
+          bridge = Path("app/src/main/cpp/jvm_bridge.c").read_text()
+          checks = {
+              "CMake": (cmake, [
+                  "add_library(litejava_sdl_egl SHARED sdl_egl_compat.c)",
+                  "target_link_libraries(litejava_sdl_egl log dl EGL)",
+              ]),
+              "SDL EGL proxy": (proxy, [
+                  "EGL_CONTEXT_MAJOR_VERSION_KHR 0x3098",
+                  "EGL_CONTEXT_MINOR_VERSION_KHR 0x30FB",
+                  "g_real_choose_config(display, attributes, configs, config_size, num_config)",
+                  "normalize_choose_config",
+                  "g_real_create_context(display, config, share, normalized)",
+                  "eglGetProcAddress",
+                  "EGL_OPENGL_ES2_BIT",
+                  "EGL_OPENGL_ES3_BIT_KHR",
+              ]),
+              "JVM bridge": (bridge, [
+                  "prepare_sdl3_graphics_environment()",
+                  'setenv("SDL_EGL_LIBRARY", egl_proxy, 1)',
+                  'setenv("SDL_OPENGL_LIBRARY", gl_library, 1)',
+                  'setenv("LIBGL_ES", "3", 1)',
+                  'setenv("POJAV_RENDERER", "opengles3", 1)',
+                  "SDL3 EGL compatibility proxy enabled",
+              ]),
+          }
+          for name, (source, needles) in checks.items():
+              missing = [needle for needle in needles if needle not in source]
+              if missing:
+                  raise SystemExit(f"{name} missing SDL3 EGL fallback contract: {missing}")
+          print("Verified SDL3 routes EGL through the GLES3-compatible proxy and preserves the original EGL backend.")
+          PY
+
       - name: Verify libc++ is preloaded before the embedded JVM
         run: |
           python3 - <<'PY'
@@ -512,6 +550,7 @@ jobs:
           apk = "app/build/outputs/apk/debug/app-debug.apk"
           required = [
               "lib/arm64-v8a/libSDL3.so",
+              "lib/arm64-v8a/liblitejava_sdl_egl.so",
               "lib/arm64-v8a/libc++_shared.so",
               "assets/lwjgl3/3.4.3/natives/lwjgl-natives-android-arm64-3.4.3.jar",
               "assets/lwjgl3/3.4.3/natives/lwjgl-sdl-natives-android-arm64-3.4.3.jar",
