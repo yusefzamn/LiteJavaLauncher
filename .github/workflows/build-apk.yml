@@ -342,6 +342,69 @@ jobs:
           print(f"Verified SDL 3.4.14 and all {len(modules)} LWJGL 3.4.3 Android ARM64 modules ({len(native_names)} unique .so files).")
           PY
 
+      - name: Verify SDL3 3.4.14 and LWJGL 3.4.3 Android routing
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          import re
+          bridge = Path("app/src/main/java/com/litejava/launcher/jvm/JvmBridge.java").read_text()
+          main = Path("app/src/main/java/com/litejava/launcher/MainActivity.java").read_text()
+          game = Path("app/src/main/java/com/litejava/launcher/GameActivity.java").read_text()
+          sdl = Path("app/src/main/java/org/libsdl/app/SdlBridge.java").read_text()
+          activity = Path("app/src/main/java/org/libsdl/app/SDLActivity.java").read_text()
+          native = Path("app/src/main/cpp/jvm_bridge.c").read_text()
+          native_dir = Path("app/src/main/jniLibs/arm64-v8a")
+          asset_dir = Path("app/src/main/assets/lwjgl3/3.4.3/natives")
+          required = [
+              "lwjgl-natives-android-arm64-3.4.3.jar",
+              "lwjgl-sdl-natives-android-arm64-3.4.3.jar",
+              "lwjgl-opengl-natives-android-arm64-3.4.3.jar",
+          ]
+          absent_archives = [name for name in required if not (asset_dir / name).is_file()]
+          if not (native_dir / "libSDL3.so").is_file():
+              raise SystemExit("Missing Android ARM64 SDL3 3.4.14 shared library")
+          if absent_archives:
+              raise SystemExit("Missing LWJGL 3.4.3 ARM64 archives: " + repr(absent_archives))
+          checks = {
+              "JvmBridge": (bridge, [
+                  'startsWith("org.lwjgl:lwjgl-sdl:")',
+                  "installSdl3LwjglNatives(context, destDir)",
+                  "isLwjgl343(declaredLwjgl)",
+                  "isLwjgl343(declaredSdl)",
+                  "setSdl3RendererEnvironment(tempDir)",
+              ]),
+              "MainActivity": (main, ['usesSdl3Version(version)', 'putExtra("uses_sdl3"']),
+              "GameActivity": (game, [
+                  'getBooleanExtra("uses_sdl3", false)',
+                  "SdlBridge.initialize(this, overlay",
+                  "SdlBridge.sendMousePosition",
+                  "SdlBridge.sendMouseButton",
+                  "SdlBridge.setFocused(hasFocus)",
+              ]),
+              "SdlBridge": (sdl, [
+                  '"3.4.14".equals(nativeVersion)',
+                  "SDLActivity.nativeGetVersion()",
+                  "cursorX, cursorY, false",
+                  "SDLActivity.nativePause()",
+              ]),
+              "SDLActivity": (activity, ["SDL_MICRO_VERSION = 14"]),
+              "jvm_bridge.c": (native, [
+                  "LITEJAVA_SDL3",
+                  "-Dorg.lwjgl.sdl.libname=SDL3",
+                  "-Dorg.lwjgl.vulkan.libname=vulkan",
+                  "vkGetPhysicalDeviceProperties",
+                  "preload_sdl3_runtime()",
+              ]),
+          }
+          for name, (source, needles) in checks.items():
+              missing = [needle for needle in needles if needle not in source]
+              if missing:
+                  raise SystemExit(f"{name} is missing SDL3 integration: {missing}")
+          if not re.search(r'"lwjgl-stb": \("[0-9a-f]{40}", 204174\)', Path(".github/workflows/build-apk.yml").read_text()):
+              raise SystemExit("Invalid LWJGL STB SHA-1 metadata")
+          print("Verified SDL3 3.4.14 / LWJGL 3.4.3 ARM64 integration contracts.")
+          PY
+
       - name: Verify Android libc++ shared-runtime linkage and LWJGL compatibility guard
         run: |
           python3 - <<'PY'
@@ -356,7 +419,12 @@ jobs:
               "CMakeLists.txt": (cmake, ['project(litejava C CXX)', 'cxx_runtime_anchor.cpp']),
               "jvm_bridge.c": (native, ['litejava_cxx_runtime_anchor()', 'Android libc++_shared runtime is available']),
               "cxx_runtime_anchor.cpp": (anchor, ['std::locale::classic().name()', 'extern "C" int litejava_cxx_runtime_anchor']),
-              "JvmBridge.java": (bridge, ['requiresNewerAndroidLwjglBundle(declaredLwjgl)', 'حزمة Android الأصلية المتاحة هي 3.3.3']),
+              "JvmBridge.java": (bridge, [
+                  'requiresNewerAndroidLwjglBundle(declaredLwjgl)',
+                  'مسار Android GLFW الحالي هو 3.3.3',
+                  'installSdl3LwjglNatives(context, destDir)',
+                  'startsWith("org.lwjgl:lwjgl-sdl:")',
+              ]),
           }
           for name, (source, needles) in checks.items():
               missing = [needle for needle in needles if needle not in source]
@@ -379,6 +447,26 @@ jobs:
           if required not in names:
               raise SystemExit("APK missing required Android C++ runtime: " + required)
           print("Verified packaged Android runtime:", required)
+          PY
+
+      - name: Verify SDL3 3.4.14 and LWJGL 3.4.3 runtime in APK
+        run: |
+          python3 - <<'PY'
+          import zipfile
+          apk = "app/build/outputs/apk/debug/app-debug.apk"
+          required = [
+              "lib/arm64-v8a/libSDL3.so",
+              "lib/arm64-v8a/libc++_shared.so",
+              "assets/lwjgl3/3.4.3/natives/lwjgl-natives-android-arm64-3.4.3.jar",
+              "assets/lwjgl3/3.4.3/natives/lwjgl-sdl-natives-android-arm64-3.4.3.jar",
+              "assets/lwjgl3/3.4.3/natives/lwjgl-opengl-natives-android-arm64-3.4.3.jar",
+          ]
+          with zipfile.ZipFile(apk) as package:
+              names = set(package.namelist())
+          missing = [name for name in required if name not in names]
+          if missing:
+              raise SystemExit("APK missing SDL3/LWJGL files: " + ", ".join(missing))
+          print("Verified SDL3 3.4.14 and LWJGL 3.4.3 Android ARM64 assets.")
           PY
 
       - name: Verify Minecraft 1.20.1 native runtime in APK

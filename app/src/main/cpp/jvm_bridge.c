@@ -1,5 +1,6 @@
 #include <dirent.h>
 #include <dlfcn.h>
+#include <stdint.h>
 #include <fcntl.h>
 #include <jni.h>
 #include <pthread.h>
@@ -48,6 +49,9 @@ static void preload_dir(const char *dir) {
         if (strcmp(e->d_name, "libGL.so") == 0 ||
             strcmp(e->d_name, "libng_gl4es.so") == 0 ||
             strcmp(e->d_name, "libpojavexec.so") == 0) continue;
+        // SDL/LWJGL 3.4.3 JNI modules are loaded by LWJGL from the embedded JVM.
+        if (getenv("LITEJAVA_SDL3") != NULL &&
+            strncmp(e->d_name, "liblwjgl", 8) == 0) continue;
         size_t n = strlen(e->d_name);
         if (n < 4 || strcmp(e->d_name + n - 3, ".so") != 0) continue;
         snprintf(path, sizeof path, "%s/%s", dir, e->d_name);
@@ -540,6 +544,148 @@ static int preload_jdk_native_dependencies(void) {
     return status;
 }
 
+typedef int32_t LiteVkResult;
+typedef struct LiteVkApplicationInfo {
+    uint32_t sType;
+    const void *pNext;
+    const char *pApplicationName;
+    uint32_t applicationVersion;
+    const char *pEngineName;
+    uint32_t engineVersion;
+    uint32_t apiVersion;
+} LiteVkApplicationInfo;
+typedef struct LiteVkInstanceCreateInfo {
+    uint32_t sType;
+    const void *pNext;
+    uint32_t flags;
+    const LiteVkApplicationInfo *pApplicationInfo;
+    uint32_t enabledLayerCount;
+    const char *const *ppEnabledLayerNames;
+    uint32_t enabledExtensionCount;
+    const char *const *ppEnabledExtensionNames;
+} LiteVkInstanceCreateInfo;
+
+static void log_vulkan_support(void) {
+    if (getenv("LITEJAVA_SDL3") == NULL) return;
+    void *loader = dlopen("libvulkan.so", RTLD_NOW | RTLD_LOCAL);
+    if (loader == NULL) {
+        const char *error = dlerror();
+        char message[320];
+        snprintf(message, sizeof message, "VULKAN: Android loader unavailable: %s",
+                 error != NULL ? error : "unknown");
+        report(message);
+        return;
+    }
+
+    LiteVkResult (*enumerate_version)(uint32_t *) =
+            (LiteVkResult (*)(uint32_t *))dlsym(loader, "vkEnumerateInstanceVersion");
+    LiteVkResult (*create_instance)(const LiteVkInstanceCreateInfo *, const void *, void **) =
+            (LiteVkResult (*)(const LiteVkInstanceCreateInfo *, const void *, void **))
+                    dlsym(loader, "vkCreateInstance");
+    LiteVkResult (*enumerate_devices)(void *, uint32_t *, void **) =
+            (LiteVkResult (*)(void *, uint32_t *, void **))
+                    dlsym(loader, "vkEnumeratePhysicalDevices");
+    void (*get_properties)(void *, void *) =
+            (void (*)(void *, void *))dlsym(loader, "vkGetPhysicalDeviceProperties");
+    void (*destroy_instance)(void *, const void *) =
+            (void (*)(void *, const void *))dlsym(loader, "vkDestroyInstance");
+
+    uint32_t instance_version = (1U << 22);
+    if (enumerate_version != NULL && enumerate_version(&instance_version) != 0) {
+        instance_version = (1U << 22);
+    }
+    char version_message[192];
+    snprintf(version_message, sizeof version_message, "VULKAN: loader API=%u.%u.%u",
+             instance_version >> 22, (instance_version >> 12) & 0x3ffU,
+             instance_version & 0xfffU);
+    report(version_message);
+
+    if (create_instance == NULL || enumerate_devices == NULL ||
+            get_properties == NULL || destroy_instance == NULL) {
+        report("VULKAN: loader is missing required instance/device query functions");
+        dlclose(loader);
+        return;
+    }
+
+    LiteVkApplicationInfo app_info;
+    memset(&app_info, 0, sizeof app_info);
+    app_info.sType = 0; /* VK_STRUCTURE_TYPE_APPLICATION_INFO */
+    app_info.pApplicationName = "LiteJavaLauncher";
+    app_info.applicationVersion = 1;
+    app_info.pEngineName = "LiteJavaLauncher";
+    app_info.engineVersion = 1;
+    app_info.apiVersion = (1U << 22);
+
+    LiteVkInstanceCreateInfo create_info;
+    memset(&create_info, 0, sizeof create_info);
+    create_info.sType = 1; /* VK_STRUCTURE_TYPE_INSTANCE_CREATE_INFO */
+    create_info.pApplicationInfo = &app_info;
+
+    void *instance = NULL;
+    LiteVkResult result = create_instance(&create_info, NULL, &instance);
+    if (result != 0 || instance == NULL) {
+        char message[160];
+        snprintf(message, sizeof message, "VULKAN: vkCreateInstance failed with VkResult=%d",
+                 (int)result);
+        report(message);
+        dlclose(loader);
+        return;
+    }
+
+    uint32_t device_count = 0;
+    result = enumerate_devices(instance, &device_count, NULL);
+    if (result != 0 || device_count == 0 || device_count > 32) {
+        char message[160];
+        snprintf(message, sizeof message,
+                 "VULKAN: no physical device returned (VkResult=%d count=%u)",
+                 (int)result, device_count);
+        report(message);
+    } else {
+        void **devices = (void **)calloc(device_count, sizeof(void *));
+        if (devices != NULL && enumerate_devices(instance, &device_count, devices) == 0) {
+            for (uint32_t i = 0; i < device_count; i++) {
+                uint64_t properties[256];
+                memset(properties, 0, sizeof properties);
+                get_properties(devices[i], properties);
+                uint32_t api = (uint32_t)properties[0];
+                const char *name = (const char *)properties + 20;
+                char message[420];
+                snprintf(message, sizeof message, "VULKAN: device=%s API=%u.%u.%u",
+                         name[0] != '\0' ? name : "unknown",
+                         api >> 22, (api >> 12) & 0x3ffU, api & 0xfffU);
+                report(message);
+                if (api < ((1U << 22) | (2U << 12))) {
+                    report("VULKAN_WARNING: physical device API is below 1.2; Minecraft 26.4 should use its OpenGL fallback.");
+                } else {
+                    report("VULKAN: physical device meets Minecraft 26.4's Vulkan 1.2 minimum.");
+                }
+            }
+        }
+        free(devices);
+    }
+
+    destroy_instance(instance, NULL);
+    dlclose(loader);
+}
+
+static int preload_sdl3_runtime(void) {
+    if (getenv("LITEJAVA_SDL3") == NULL) return 0;
+    char path[1400];
+    snprintf(path, sizeof path, "%s/libSDL3.so", g_native_lib_dir);
+    dlerror();
+    void *handle = dlopen(path, RTLD_NOW | RTLD_GLOBAL);
+    if (handle == NULL) {
+        const char *error = dlerror();
+        char message[1800];
+        snprintf(message, sizeof message, "SDL3 preload failed for %s: %s",
+                 path, error != NULL ? error : "unknown");
+        report(message);
+        return -1;
+    }
+    report("SDL3: libSDL3.so is visible to the embedded JVM linker namespace.");
+    return 0;
+}
+
 static void *jvm_thread(void *unused) {
     (void)unused;
     char dir_server[1100], dir_lib[1100], dir_arch[1100];
@@ -551,6 +697,9 @@ static void *jvm_thread(void *unused) {
     for (int pass = 0; pass < 3; pass++) {
         preload_dir(dir_lib);
         preload_dir(dir_server);
+    }
+    if (preload_sdl3_runtime() < 0) {
+        report("SDL3: preload failed; LWJGL will retry through java.library.path.");
     }
 
     void *handle = dlopen(g_libjvm, RTLD_NOW | RTLD_GLOBAL);
@@ -581,7 +730,8 @@ static void *jvm_thread(void *unused) {
     if (xms_mb < 128) xms_mb = 128;
     if (xms_mb > 512) xms_mb = 512;
 
-    JavaVMOption opts[19];
+    int sdl3_mode = getenv("LITEJAVA_SDL3") != NULL;
+    JavaVMOption opts[21];
     opts[0].optionString = home_opt;
     opts[0].extraInfo = NULL;
     opts[1].optionString = cp_opt;
@@ -637,16 +787,29 @@ static void *jvm_thread(void *unused) {
     opts[18].optionString = glfw_height_opt;
     opts[18].extraInfo = NULL;
 
+    char sdl_library_opt[96];
+    char vulkan_library_opt[96];
+    snprintf(sdl_library_opt, sizeof sdl_library_opt, "-Dorg.lwjgl.sdl.libname=SDL3");
+    snprintf(vulkan_library_opt, sizeof vulkan_library_opt, "-Dorg.lwjgl.vulkan.libname=vulkan");
+    opts[19].optionString = sdl_library_opt;
+    opts[19].extraInfo = NULL;
+    opts[20].optionString = vulkan_library_opt;
+    opts[20].extraInfo = NULL;
+
     char tuning_msg[240];
     snprintf(tuning_msg, sizeof tuning_msg,
              "JVM performance: Xms=%dMB Xmx=%dMB G1GC, GC workers=%d+1, CPUs=%ld",
              xms_mb, g_xmx_mb, gc_threads, online_cpus);
-    report("Pojav resolution scale: GLFW window properties match the scaled Surface.");
+    if (sdl3_mode) {
+        report("SDL3 route: GLFW properties are not used; Vulkan is preferred and OpenGL fallback is available.");
+    } else {
+        report("Pojav resolution scale: GLFW window properties match the scaled Surface.");
+    }
     report(tuning_msg);
 
     JavaVMInitArgs vm_args;
     vm_args.version = JNI_VERSION_1_6;
-    vm_args.nOptions = 19;
+    vm_args.nOptions = sdl3_mode ? 21 : 19;
     vm_args.options = opts;
     vm_args.ignoreUnrecognized = JNI_TRUE;
 
@@ -665,7 +828,10 @@ static void *jvm_thread(void *unused) {
      * Do not rely on Android ART's earlier System.loadLibrary call: each VM
      * must load the bridge through its own owning class loader.
      */
-    int pojavexec_status = load_pojavexec_for_game_vm(env);
+    int pojavexec_status = sdl3_mode ? 1 : load_pojavexec_for_game_vm(env);
+    if (sdl3_mode) {
+        report("SDL3 route: PojavExec and GLFW native initialization skipped.");
+    }
     if (pojavexec_status < 0) {
         snprintf(g_result, sizeof g_result,
                  "JVM أُنشئ لكن تعذر تحميل PojavExec داخل JVM اللعبة");
@@ -746,6 +912,9 @@ static const char *start_once(const char *home, const char *libjvm, const char *
         dup2(fd, 1);
         dup2(fd, 2);
         close(fd);
+    }
+    if (getenv("LITEJAVA_SDL3") != NULL) {
+        log_vulkan_support();
     }
     snprintf(g_result, sizeof g_result, "لم يكتمل بعد");
     if (sem_init(&g_done, 0, 0) != 0) return "تعذر تهيئة semaphore";
