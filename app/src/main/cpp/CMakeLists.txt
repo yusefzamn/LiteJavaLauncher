@@ -13,6 +13,10 @@ add_library(litejava_egl SHARED litejava_egl_core.c)
 target_include_directories(litejava_egl PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/../../../../third_party/gl4es/include")
 target_link_libraries(litejava_egl litejava log dl android EGL GLESv2)
 
+# SDL3 EGL proxy: retry Android GLES config/context requests with vendor-compatible attributes.
+add_library(litejava_sdl_egl SHARED sdl_egl_compat.c)
+target_link_libraries(litejava_sdl_egl log dl EGL)
+
 # OpenGL glue for LWJGL's nglXxx natives, generated at build time from the LWJGL jar.
 set(LWJGL_JAR ${CMAKE_CURRENT_SOURCE_DIR}/../../../../third_party/lwjgl2-src/libs/lwjgl-hybrid.jar)
 set(GL_GLUE_C ${CMAKE_CURRENT_BINARY_DIR}/gl_glue.c)
