@@ -341,6 +341,44 @@ static void *jvm_watchdog_thread(void *unused) {
     return NULL;
 }
 
+/* SDL3 refuses SDL_Init until SDL_SetMainReady has been called.
+ * The Minecraft client is started by the embedded JVM rather than SDLActivity's
+ * nativeRunMain(), so perform the equivalent readiness step on the JVM launch
+ * thread immediately before invoking Minecraft's Java main(). */
+static int prepare_sdl3_main_ready(void) {
+    if (getenv("LITEJAVA_SDL3") == NULL) return 0;
+
+    char path[1400];
+    snprintf(path, sizeof path, "%s/libSDL3.so", g_native_lib_dir);
+    dlerror();
+    void *handle = dlopen(path, RTLD_NOW | RTLD_GLOBAL);
+    if (handle == NULL) {
+        const char *error = dlerror();
+        char message[1800];
+        snprintf(message, sizeof message, "SDL3 main readiness: dlopen failed for %s: %s",
+                 path, error != NULL ? error : "unknown");
+        report(message);
+        return -1;
+    }
+
+    typedef void (*SDL_SetMainReady_fn)(void);
+    dlerror();
+    SDL_SetMainReady_fn set_main_ready =
+            (SDL_SetMainReady_fn)dlsym(handle, "SDL_SetMainReady");
+    const char *error = dlerror();
+    if (error != NULL || set_main_ready == NULL) {
+        char message[1200];
+        snprintf(message, sizeof message, "SDL3 main readiness: SDL_SetMainReady unavailable: %s",
+                 error != NULL ? error : "symbol not found");
+        report(message);
+        return -1;
+    }
+
+    set_main_ready();
+    report("SDL3: SDL_SetMainReady called on Minecraft JVM launch thread before SDL_Init.");
+    return 0;
+}
+
 static void launch_main(JNIEnv *env) {
     char internal[256];
     snprintf(internal, sizeof internal, "%s", g_main);
@@ -409,6 +447,10 @@ static void launch_main(JNIEnv *env) {
         if (nl != NULL) *nl = '\0';
         (*env)->SetObjectArrayElement(env, arr, i, (*env)->NewStringUTF(env, tok));
         if (nl != NULL) tok = nl + 1;
+    }
+    if (prepare_sdl3_main_ready() < 0) {
+        report("SDL3: refusing to invoke Minecraft before SDL main readiness is established.");
+        return;
     }
     report("بدء main");
     (*env)->CallStaticVoidMethod(env, main_cls, main_id, arr);
