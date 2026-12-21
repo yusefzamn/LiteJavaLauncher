@@ -513,33 +513,30 @@ private static void installLibGl(Context context, File destDir) throws Exception
         final int availableMb;
         final int totalMb;
         final int deviceCapMb;
-        final int availableCapMb;
         final boolean lowMemory;
 
         MemoryBudget(int requestedMb, int heapMb, int availableMb, int totalMb,
-                     int deviceCapMb, int availableCapMb, boolean lowMemory) {
+                     int deviceCapMb, boolean lowMemory) {
             this.requestedMb = requestedMb;
             this.heapMb = heapMb;
             this.availableMb = availableMb;
             this.totalMb = totalMb;
             this.deviceCapMb = deviceCapMb;
-            this.availableCapMb = availableCapMb;
             this.lowMemory = lowMemory;
         }
 
         String toLogLine() {
             return "requested=" + requestedMb + "MB effective-Xmx=" + heapMb
                     + "MB available=" + availableMb + "MB total=" + totalMb
-                    + "MB device-cap=" + deviceCapMb + "MB availability-cap="
-                    + availableCapMb + "MB lowMemory=" + lowMemory;
+                    + "MB device-cap=" + deviceCapMb + "MB lowMemory=" + lowMemory
+                    + (lowMemory ? " WARNING=Android reports low memory" : "");
         }
     }
 
     /**
-     * The HotSpot heap shares physical RAM with Android, EGL and GL4ES.
-     * Use the same fixed device tiers as the launcher slider so a 1024 MB
-     * slider choice cannot silently become 576 MB at JVM creation time.
-     * Live free memory is an emergency guard only, not a percentage clamp.
+     * Must use the same physical-RAM formula as MainActivity and the native
+     * safety guard. Do not silently lower Xmx based on a transient free-memory
+     * sample; the selected slider value is the actual requested JVM maximum.
      */
     private static MemoryBudget calculateMemoryBudget(Context context, int requestedMb) {
         ActivityManager.MemoryInfo info = new ActivityManager.MemoryInfo();
@@ -549,30 +546,16 @@ private static void installLibGl(Context context, File destDir) throws Exception
 
         int totalMb = (int) Math.max(512L, info.totalMem / (1024L * 1024L));
         int availableMb = (int) Math.max(0L, info.availMem / (1024L * 1024L));
+        long proportionalCap = ((long) totalMb * 40L / 100L);
+        int deviceCapMb = (int) (proportionalCap / 64L) * 64;
+        deviceCapMb = Math.max(512, Math.min(2048, deviceCapMb));
 
-        int deviceCapMb;
-        if (totalMb <= 2048) deviceCapMb = 512;
-        else if (totalMb <= 4096) deviceCapMb = 768;
-        else if (totalMb <= 6144) deviceCapMb = 1280;
-        else if (totalMb <= 8192) deviceCapMb = 1536;
-        else deviceCapMb = 2048;
-
-        int availableCapMb = deviceCapMb;
-        if (info.lowMemory || availableMb < 384) {
-            availableCapMb = 512;
-        } else if (availableMb < 512) {
-            availableCapMb = 576;
-        } else if (availableMb < 640) {
-            availableCapMb = 640;
-        }
-
-        int maximumMb = Math.max(512, Math.min(deviceCapMb, availableCapMb));
         int requested = requestedMb < 512 ? Math.min(768, deviceCapMb) : requestedMb;
-        int effective = Math.max(512, Math.min(requested, maximumMb));
+        int effective = Math.max(512, Math.min(requested, deviceCapMb));
         effective = (effective / 64) * 64;
 
         return new MemoryBudget(requested, effective, availableMb, totalMb,
-                deviceCapMb, availableCapMb, info.lowMemory);
+                deviceCapMb, info.lowMemory);
     }
     /**
      * Applies conservative chunk/render defaults once. Existing unrelated options are preserved,
