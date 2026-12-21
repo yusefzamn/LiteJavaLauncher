@@ -379,7 +379,7 @@ jobs:
                   "SDLActivity.nativePause()",
               ]),
               "SDLActivity": (activity, [
-                  "SDL_MICRO_VERSION = 14",
+                  "SDL_MICRO_VERSION = 22",
                   "SdlBridge.setMouseGrabbed(enabled)",
               ]),
               "jvm_bridge.c": (native, [
