@@ -183,18 +183,23 @@ public class MainActivity extends Activity {
 
     // ---------- Performance ----------
 
+    /**
+     * Keep the slider aligned with the heap tiers enforced by JvmBridge.
+     * A 2.5–3 GB Android device must not offer 1024 MB if the launcher later
+     * silently clamps that value to a much smaller heap.
+     */
     private int ramMaxMb() {
-        // Keep the slider range stable; clamp the actual heap using live free memory at launch.
-        int cap = Math.min(2048, (int) (totalRamMb * 0.55f));
-        cap = Math.max(512, cap);
-        return Math.max(512, (cap / RAM_STEP_MB) * RAM_STEP_MB);
+        if (totalRamMb <= 2048) return 512;
+        if (totalRamMb <= 3072) return 768;
+        if (totalRamMb <= 4096) return 1024;
+        if (totalRamMb <= 6144) return 1536;
+        return 2048;
     }
 
     private int recommendedRamMb() {
         if (totalRamMb >= 6144) return 1536;
-        if (totalRamMb >= 4096) return 1280;
-        if (totalRamMb >= 2560) return 1024;
-        if (totalRamMb >= 2048) return 768;
+        if (totalRamMb >= 4096) return 1024;
+        if (totalRamMb > 2048) return 768;
         return 512;
     }
 
@@ -326,7 +331,7 @@ public class MainActivity extends Activity {
     }
 
     private void showRam(int mb) {
-        tvRamValue.setText("حد الذاكرة للعبة: " + mb + " MB");
+        tvRamValue.setText("حد ذاكرة Java الفعلي (Xmx): " + mb + " MB");
     }
 
     private void setupPresets() {
