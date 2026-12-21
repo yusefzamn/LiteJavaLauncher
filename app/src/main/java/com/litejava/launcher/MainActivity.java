@@ -930,7 +930,7 @@ public class MainActivity extends Activity {
 
     private boolean copyDiagnosticFile(OutputStream out, String title, File file) throws IOException {
         if (file == null || !file.isFile()) return false;
-        out.write(("\\n\\n===== " + title + " =====\\n").getBytes("UTF-8"));
+        out.write(("\n\n===== " + title + " =====\n").getBytes("UTF-8"));
         try (FileInputStream in = new FileInputStream(file)) {
             byte[] buffer = new byte[8192];
             int count;

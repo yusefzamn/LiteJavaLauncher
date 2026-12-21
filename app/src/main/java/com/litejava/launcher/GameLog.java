@@ -4,9 +4,11 @@ import android.content.Context;
 import android.os.Process;
 import android.util.Log;
 import com.litejava.launcher.jvm.JvmBridge;
+import java.io.BufferedReader;
 import java.io.File;
 import java.io.FileOutputStream;
 import java.io.IOException;
+import java.io.InputStreamReader;
 import java.io.OutputStreamWriter;
 import java.io.PrintWriter;
 import java.io.StringWriter;
@@ -16,11 +18,10 @@ import java.util.Date;
 import java.util.Locale;
 
 /**
- * One log file per game session. It collects:
- *  - launcher events written by this class (lifecycle, touches, keys, JVM stages, exceptions);
- *  - this process's own logcat (native printf/stderr, GLFW, Minecraft output), read without extra permissions;
- *  - the Minecraft log copied when the session ends.
- * Location: /storage/emulated/0/LiteJavaLauncher/logs/session-<time>.log
+ * One app-private log file per game session. It collects launcher events and this
+ * process's own logcat, including the native/GLFW diagnostic tags. It does not
+ * attempt to read logs from other apps or the Android system.
+ * Location: files/LiteJavaLauncherLogs/session-<time>.log
  */
 final class GameLog {
     private static final String DIR = "LiteJavaLauncherLogs";
