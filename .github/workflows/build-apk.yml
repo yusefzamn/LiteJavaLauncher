@@ -386,6 +386,7 @@ jobs:
                   "SDLActivity.nativeGetVersion()",
                   "cursorX, cursorY, false",
                   "SDLActivity.nativePause()",
+                  "SDLActivity.getMotionListener().inRelativeMode()",
               ]),
               "SDLActivity": (activity, ["SDL_MICRO_VERSION = 14"]),
               "jvm_bridge.c": (native, [
