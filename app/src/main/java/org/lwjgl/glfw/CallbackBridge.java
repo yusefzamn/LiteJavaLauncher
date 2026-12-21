@@ -16,6 +16,8 @@ import android.util.DisplayMetrics;
 public final class CallbackBridge {
     private static volatile Context applicationContext;
     private static volatile boolean grabbing;
+    public static volatile int windowWidth = 854;
+    public static volatile int windowHeight = 480;
     public static volatile float mouseX = 427.0f;
     public static volatile float mouseY = 240.0f;
 
@@ -52,9 +54,8 @@ public final class CallbackBridge {
     public static void onGrabStateChanged(boolean value) {
         grabbing = value;
         if (value) {
-            // Match the initial virtual cursor used by the 854x480 game surface.
-            mouseX = 427.0f;
-            mouseY = 240.0f;
+            mouseX = windowWidth / 2.0f;
+            mouseY = windowHeight / 2.0f;
         }
     }
 
@@ -82,8 +83,8 @@ public final class CallbackBridge {
         float y = mouseY + dy;
         // In grabbed mode the cursor is virtual and must continue past window edges.
         if (!grabbing) {
-            x = Math.max(0.0f, Math.min(853.0f, x));
-            y = Math.max(0.0f, Math.min(479.0f, y));
+            x = Math.max(0.0f, Math.min(windowWidth - 1.0f, x));
+            y = Math.max(0.0f, Math.min(windowHeight - 1.0f, y));
         }
         sendCursorPos(x, y);
     }
@@ -105,7 +106,11 @@ public final class CallbackBridge {
 
     /** Set the logical Minecraft window size used by GLFW cursor coordinates. */
     public static void sendScreenSize(int width, int height) {
-        nativeSendScreenSize(width, height);
+        windowWidth = Math.max(2, width);
+        windowHeight = Math.max(2, height);
+        mouseX = windowWidth / 2.0f;
+        mouseY = windowHeight / 2.0f;
+        nativeSendScreenSize(windowWidth, windowHeight);
     }
 
     public static void onDirectInputEnable() {

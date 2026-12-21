@@ -581,7 +581,7 @@ static void *jvm_thread(void *unused) {
     if (xms_mb < 128) xms_mb = 128;
     if (xms_mb > 512) xms_mb = 512;
 
-    JavaVMOption opts[17];
+    JavaVMOption opts[19];
     opts[0].optionString = home_opt;
     opts[0].extraInfo = NULL;
     opts[1].optionString = cp_opt;
@@ -629,15 +629,24 @@ static void *jvm_thread(void *unused) {
     opts[16].optionString = "-verbose:gc";
     opts[16].extraInfo = NULL;
 
+    char glfw_width_opt[64], glfw_height_opt[64];
+    snprintf(glfw_width_opt, sizeof glfw_width_opt, "-Dglfwstub.windowWidth=%d", g_touch_width);
+    snprintf(glfw_height_opt, sizeof glfw_height_opt, "-Dglfwstub.windowHeight=%d", g_touch_height);
+    opts[17].optionString = glfw_width_opt;
+    opts[17].extraInfo = NULL;
+    opts[18].optionString = glfw_height_opt;
+    opts[18].extraInfo = NULL;
+
     char tuning_msg[240];
     snprintf(tuning_msg, sizeof tuning_msg,
              "JVM performance: Xms=%dMB Xmx=%dMB G1GC, GC workers=%d+1, CPUs=%ld",
              xms_mb, g_xmx_mb, gc_threads, online_cpus);
+    report("Pojav resolution scale: GLFW window properties match the scaled Surface.");
     report(tuning_msg);
 
     JavaVMInitArgs vm_args;
     vm_args.version = JNI_VERSION_1_6;
-    vm_args.nOptions = 17;
+    vm_args.nOptions = 19;
     vm_args.options = opts;
     vm_args.ignoreUnrecognized = JNI_TRUE;
 
@@ -899,7 +908,7 @@ Java_com_litejava_launcher_jvm_JvmBridge_setDisplaySize(
         JNIEnv *env, jclass cls, jint width, jint height) {
     (void)env;
     (void)cls;
-    if (width < 240 || width > 854 || height < 135 || height > 480) return;
+    if (width < 2 || width > 8192 || height < 2 || height > 8192) return;
 
     pthread_mutex_lock(&g_touch.lock);
     g_touch_width = width;

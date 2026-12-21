@@ -57,7 +57,10 @@ public class MainActivity extends Activity {
     private static final String PREF_JAVA_SELECTION = "java_runtime_selection";
     private static final String PREF_MINECRAFT_VERSION = "minecraft_version_selection";
     private static final String PREF_RAM = "ram_mb";
-    private static final String PREF_RENDER_SCALE = "render_scale_percent";
+    private static final String PREF_SCALE_FACTOR = "resolution_scale_percent";
+    private static final int SCALE_MIN_PERCENT = 25;
+    private static final int SCALE_MAX_PERCENT = 100;
+    private static final int SCALE_DEFAULT_PERCENT = 60;
     private static final String PREF_FPS_LIMIT = "fps_limit";
     private static final String PREF_FPS_VSYNC = "fps_vsync";
     private static final String PREF_ACCOUNT = "account_mode";
@@ -72,8 +75,8 @@ public class MainActivity extends Activity {
     private Button btnInstallJava, btnCheckJava;
     private Spinner javaVersionPicker;
     private TextView tvJavaVersions;
-    private Spinner resolutionPicker;
-    private TextView tvResolutionInfo;
+    private SeekBar seekScale;
+    private TextView tvScaleValue;
     private TextView tvFpsValue;
     private SeekBar seekFps;
     private CheckBox checkVsync;
@@ -103,7 +106,7 @@ public class MainActivity extends Activity {
         tvDeviceInfo.setText("Android " + Build.VERSION.RELEASE + " • " + Build.MANUFACTURER + " "
                 + Build.MODEL + "\nRAM الإجمالي: " + totalRamMb + " MB");
         setupRam();
-        setupResolution();
+        setupScaleFactor();
         setupFpsLimit();
         setupPresets();
         setupAccount();
@@ -167,8 +170,8 @@ public class MainActivity extends Activity {
         seekRam = findViewById(R.id.seekRam);
         tvRamValue = findViewById(R.id.tvRamValue);
         tvConfigSummary = findViewById(R.id.tvConfigSummary);
-        resolutionPicker = findViewById(R.id.resolutionPicker);
-        tvResolutionInfo = findViewById(R.id.tvResolutionInfo);
+        seekScale = findViewById(R.id.seekScale);
+        tvScaleValue = findViewById(R.id.tvScaleValue);
         tvFpsValue = findViewById(R.id.tvFpsValue);
         seekFps = findViewById(R.id.seekFps);
         checkVsync = findViewById(R.id.checkVsync);
@@ -225,45 +228,35 @@ public class MainActivity extends Activity {
         });
     }
 
-    private static final int[] RENDER_SCALES = {40, 50, 60, 75, 90, 100};
-    private static final String[] RENDER_SCALE_LABELS = {
-            "40% — 342×192 (أعلى أداء)",
-            "50% — 426×240",
-            "60% — 512×288",
-            "75% — 640×360",
-            "90% — 768×432",
-            "100% — 854×480 (أوضح صورة)"
-    };
-
-    private void setupResolution() {
-        ArrayAdapter<String> adapter = new ArrayAdapter<>(this,
-                android.R.layout.simple_spinner_item, RENDER_SCALE_LABELS);
-        adapter.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item);
-        resolutionPicker.setAdapter(adapter);
-        int saved = prefs.getInt(PREF_RENDER_SCALE, 60);
-        int selected = 2;
-        for (int i = 0; i < RENDER_SCALES.length; i++) {
-            if (RENDER_SCALES[i] == saved) { selected = i; break; }
-        }
-        resolutionPicker.setSelection(selected);
-        updateResolutionInfo(RENDER_SCALES[selected]);
-        resolutionPicker.setOnItemSelectedListener(new AdapterView.OnItemSelectedListener() {
-            @Override public void onItemSelected(AdapterView<?> parent, View view,
-                                                 int position, long id) {
-                int scale = RENDER_SCALES[Math.max(0,
-                        Math.min(RENDER_SCALES.length - 1, position))];
-                prefs.edit().putInt(PREF_RENDER_SCALE, scale).apply();
-                updateResolutionInfo(scale);
+    /** Continuous Pojav-style factor applied to the measured full-screen SurfaceView. */
+    private void setupScaleFactor() {
+        int saved = prefs.getInt(PREF_SCALE_FACTOR,
+                prefs.getInt("render_scale_percent", SCALE_DEFAULT_PERCENT));
+        saved = Math.max(SCALE_MIN_PERCENT, Math.min(SCALE_MAX_PERCENT, saved));
+        // One-time migration from the former discrete resolution selector.
+        prefs.edit().putInt(PREF_SCALE_FACTOR, saved).remove("render_scale_percent").apply();
+        seekScale.setMax(SCALE_MAX_PERCENT - SCALE_MIN_PERCENT);
+        seekScale.setProgress(saved - SCALE_MIN_PERCENT);
+        updateScaleFactorValue(saved);
+        seekScale.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
+            @Override public void onProgressChanged(SeekBar bar, int progress, boolean fromUser) {
+                int percent = SCALE_MIN_PERCENT + progress;
+                updateScaleFactorValue(percent);
+                if (fromUser) prefs.edit().putInt(PREF_SCALE_FACTOR, percent).apply();
             }
-            @Override public void onNothingSelected(AdapterView<?> parent) { }
+            @Override public void onStartTrackingTouch(SeekBar bar) { }
+            @Override public void onStopTrackingTouch(SeekBar bar) {
+                int percent = SCALE_MIN_PERCENT + bar.getProgress();
+                prefs.edit().putInt(PREF_SCALE_FACTOR, percent).apply();
+                appendLog("INFO", "تم حفظ Scale Factor: " + percent + "% ("
+                        + String.format(Locale.US, "%.2fx", percent / 100.0f) + ").");
+            }
         });
     }
 
-    private void updateResolutionInfo(int scale) {
-        int width = ((854 * scale / 100 + 1) / 2) * 2;
-        int height = ((480 * scale / 100 + 1) / 2) * 2;
-        tvResolutionInfo.setText("دقة الرسم الفعلية: " + width + " × " + height
-                + " — تمتد الصورة لملء الشاشة، ويطبق التغيير عند تشغيل اللعبة.");
+    private void updateScaleFactorValue(int percent) {
+        tvScaleValue.setText(String.format(Locale.US,
+                "عامل تحجيم العرض: %d%% (%.2fx)", percent, percent / 100.0f));
     }
 
     private static final int[] FPS_LIMITS = {30, 45, 60, 90, 120, 260};
@@ -789,7 +782,7 @@ public class MainActivity extends Activity {
                     game.putExtra("version_id", version);
                     game.putExtra("java_version", javaVersion);
                     game.putExtra("ram_mb", prefs.getInt(PREF_RAM, recommendedRamMb()));
-                    game.putExtra("render_scale_percent", prefs.getInt(PREF_RENDER_SCALE, 60));
+                    game.putExtra("scale_factor_percent", prefs.getInt(PREF_SCALE_FACTOR, SCALE_DEFAULT_PERCENT));
                     game.putExtra("uses_lwjgl3", usesLwjgl3Version(version));
                     startActivity(game);
                 });

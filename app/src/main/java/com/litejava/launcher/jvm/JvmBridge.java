@@ -27,7 +27,7 @@ public final class JvmBridge {
     public static native void setDisplaySize(int width, int height);
     public static native void setSurface(android.view.Surface surface);
     public static native void clearSurface();
-    /** kind: 0 = move, 1 = finger down, 2 = finger up. x/y are in game pixels (854x480). */
+    /** kind: 0 = move, 1 = finger down, 2 = finger up. x/y use scaled Surface pixel coordinates. */
     public static native void pushTouch(int kind, int x, int y);
     /** Sends an Esc key press (down = true) or release (down = false) to the game. */
     public static native void pushKey(boolean down);

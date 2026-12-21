@@ -9,6 +9,10 @@
 
 #define TOUCH_QUEUE_CAP 512
 
+/* Current scaled game buffer dimensions, maintained by liblitejava's JNI bridge. */
+int litejava_get_display_width(void);
+int litejava_get_display_height(void);
+
 /* Mirrors the fields of an X11 ButtonPress / ButtonRelease / MotionNotify event. */
 typedef struct {
     int type;    /* 4 = ButtonPress, 5 = ButtonRelease, 6 = MotionNotify */

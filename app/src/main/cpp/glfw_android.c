@@ -255,8 +255,12 @@ GLFW_EXPORT GLFWwindow *glfwCreateWindow(int width, int height, const char *titl
     w->ctx = ctx;
     w->width = ANativeWindow_getWidth(win);
     w->height = ANativeWindow_getHeight(win);
-    w->logical_width = width > 0 ? width : w->width;
-    w->logical_height = height > 0 ? height : w->height;
+    /* Match GLFW logical coordinates to the actual scaled Android Surface.
+     * Ignore Minecraft's legacy 854x480 request when a Pojav scale has been selected. */
+    int scaled_width = litejava_get_display_width();
+    int scaled_height = litejava_get_display_height();
+    w->logical_width = scaled_width > 0 ? scaled_width : (width > 0 ? width : w->width);
+    w->logical_height = scaled_height > 0 ? scaled_height : (height > 0 ? height : w->height);
     w->focused = GLFW_TRUE;
     w->cursor_mode = GLFW_CURSOR_NORMAL;
     g_window = w;
