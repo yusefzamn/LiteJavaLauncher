@@ -60,6 +60,27 @@ static void preload_dir(const char *dir) {
     closedir(d);
 }
 
+/* libjvm.so in custom Android JREs may depend on libc++_shared.so.
+ * Load the APK-packaged ARM64 C++ runtime into the app linker namespace
+ * before dlopen(libjvm.so), rather than assuming the JRE ships its own copy. */
+static int preload_android_cxx_runtime(void) {
+    char path[1400];
+    snprintf(path, sizeof path, "%s/libc++_shared.so", g_native_lib_dir);
+    dlerror();
+    void *handle = dlopen(path, RTLD_NOW | RTLD_GLOBAL);
+    if (handle == NULL) {
+        const char *error = dlerror();
+        char message[1800];
+        snprintf(message, sizeof message,
+                 "Android libc++ preload failed for %s: %s",
+                 path, error != NULL ? error : "unknown");
+        report(message);
+        return -1;
+    }
+    report("Android libc++_shared.so loaded before embedded libjvm.so.");
+    return 0;
+}
+
 static void clear_exception(JNIEnv *env) {
     if ((*env)->ExceptionCheck(env)) (*env)->ExceptionClear(env);
 }
@@ -694,6 +715,11 @@ static void *jvm_thread(void *unused) {
     snprintf(dir_server, sizeof dir_server, "%s/lib/aarch64/server", g_home);
     snprintf(dir_lib, sizeof dir_lib, "%s/lib", g_home);
     snprintf(dir_arch, sizeof dir_arch, "%s/lib/aarch64", g_home);
+    /* The APK native library directory contains libc++_shared.so.
+     * It must be loaded before libjvm on Android 12's linker namespace. */
+    if (preload_android_cxx_runtime() < 0) {
+        report("Embedded JVM may fail to load if its native dependencies require libc++_shared.so.");
+    }
     for (int pass = 0; pass < 3; pass++) {
         preload_dir(dir_lib);
         preload_dir(dir_server);

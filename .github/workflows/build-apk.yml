@@ -405,6 +405,22 @@ jobs:
           print("Verified SDL3 3.4.14 / LWJGL 3.4.3 ARM64 integration contracts.")
           PY
 
+      - name: Verify libc++ is preloaded before the embedded JVM
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          source = Path("app/src/main/cpp/jvm_bridge.c").read_text()
+          preload = source.index("preload_android_cxx_runtime();")
+          jvm = source.index("dlopen(g_libjvm, RTLD_NOW | RTLD_GLOBAL)")
+          if preload > jvm:
+              raise SystemExit("libc++ preload must happen before dlopen(libjvm)")
+          for token in ['"%s/libc++_shared.so"', 'RTLD_NOW | RTLD_GLOBAL',
+                        'Android libc++_shared.so loaded before embedded libjvm.so.']:
+              if token not in source:
+                  raise SystemExit("Missing libc++ preload contract: " + token)
+          print("Verified Android libc++ is loaded before the embedded JVM.")
+          PY
+
       - name: Verify Android libc++ shared-runtime linkage and LWJGL compatibility guard
         run: |
           python3 - <<'PY'
