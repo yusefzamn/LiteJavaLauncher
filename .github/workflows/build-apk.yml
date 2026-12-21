@@ -230,6 +230,36 @@ jobs:
           print("Verified: LWJGL core, merged modules and Android modules are loaded from the matched 3.3.3 bundle before Mojang libraries.")
           PY
 
+      - name: Verify Android JNA classpath and Java runtime layouts
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          bridge = Path("app/src/main/java/com/litejava/launcher/jvm/JvmBridge.java").read_text()
+          probe = Path("app/src/main/java/com/litejava/launcher/minecraft/RuntimeProbe.java").read_text()
+          checks = {
+              "JvmBridge.java": (
+                  bridge,
+                  [
+                      'new File(new File(gameDir, "libraries"), JNA_ANDROID_PATH)',
+                      "cp.append(androidJna.getAbsolutePath());",
+                      'libraryName.startsWith("net.java.dev.jna:jna:")',
+                  ],
+              ),
+              "RuntimeProbe.java": (
+                  probe,
+                  [
+                      '"aarch64".equals(archOrLibDir.getName())',
+                      "javaHome.getCanonicalFile().equals(root.getCanonicalFile())",
+                  ],
+              ),
+          }
+          for filename, (source, needles) in checks.items():
+              missing = [needle for needle in needles if needle not in source]
+              if missing:
+                  raise SystemExit(f"{filename} missing runtime regression guards: {missing}")
+              print(f"Verified Android runtime path: {filename}")
+          PY
+
       - name: Build Debug APK
         run: gradle assembleDebug
 
