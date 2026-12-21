@@ -261,7 +261,11 @@ public final class JvmBridge {
                         context.getApplicationInfo().nativeLibraryDir, true);
                 android.system.Os.setenv("LIBGL_ES", "3", true);
                 android.system.Os.setenv("LIBGL_GL", "21", true);
-                android.system.Os.setenv("LIBGL_MIPMAP", "3", true);
+                // Preserve Minecraft's own mipmaps. GL4ES value 3 disables all mipmap use,
+                // which can cause texture shimmer and unstable sharpness during camera movement.
+                android.system.Os.setenv("LIBGL_MIPMAP", "0", true);
+                android.util.Log.i("LiteJavaRenderer",
+                        "LWJGL3 texture profile: LIBGL_MIPMAP=0 (Minecraft mipmaps preserved)");
                 android.system.Os.setenv("LIBGL_NOERROR", "1", true);
                 android.system.Os.setenv("LIBGL_NORMALIZE", "1", true);
                 android.system.Os.setenv("LIBGL_NOINTOVLHACK", "1", true);

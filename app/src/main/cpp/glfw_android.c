@@ -335,8 +335,25 @@ static uint64_t perf_interval_total_ns;
 static uint64_t perf_interval_max_ns;
 static uint64_t perf_swap_total_ns;
 static uint64_t perf_swap_max_ns;
+/* Sampled on the render thread only; never query GL from Android's touch thread. */
+static uint64_t perf_touch_motion_events;
+static uint64_t perf_touch_button_events;
+static uint64_t perf_last_touch_ns;
+static int perf_have_gl_state;
+static GLint perf_previous_viewport[4];
+static GLint perf_previous_framebuffer = -1;
+static GLint perf_previous_blend_enabled = -1;
+static GLint perf_previous_blend_factors[4];
+static GLint perf_previous_scissor_enabled = -1;
+static GLint perf_previous_min_filter = -1;
+static GLint perf_previous_mag_filter = -1;
+static GLint perf_previous_active_texture = -1;
+static int perf_previous_native_width = -1;
+static int perf_previous_native_height = -1;
+static int perf_previous_egl_width = -1;
+static int perf_previous_egl_height = -1;
 
-static void record_frame_metrics(uint64_t frame_start_ns, uint64_t swap_ns) {
+static void record_frame_metrics(GLFWwindow *w, uint64_t frame_start_ns, uint64_t swap_ns) {
     if (perf_window_start_ns == 0) {
         perf_window_start_ns = frame_start_ns;
         perf_previous_frame_ns = frame_start_ns;
@@ -361,17 +378,116 @@ static void record_frame_metrics(uint64_t frame_start_ns, uint64_t swap_ns) {
                 ? (double) perf_interval_total_ns / (double) perf_interval_count / 1000000.0 : 0.0;
         double avg_swap_ms = perf_frames
                 ? (double) perf_swap_total_ns / (double) perf_frames / 1000000.0 : 0.0;
+        uint64_t touch_moves = perf_touch_motion_events;
+        uint64_t touch_buttons = perf_touch_button_events;
+        long long touch_age_ms = perf_last_touch_ns
+                ? (long long)((perf_now_ns() - perf_last_touch_ns) / 1000000ULL) : -1LL;
+
+        int native_width = w && w->win ? ANativeWindow_getWidth(w->win) : -1;
+        int native_height = w && w->win ? ANativeWindow_getHeight(w->win) : -1;
+        EGLint egl_width = -1, egl_height = -1;
+        if (w && w->surf != EGL_NO_SURFACE) {
+            eglQuerySurface(g_dpy, w->surf, EGL_WIDTH, &egl_width);
+            eglQuerySurface(g_dpy, w->surf, EGL_HEIGHT, &egl_height);
+        }
+
+        GLint viewport[4] = {-1, -1, -1, -1};
+        GLint framebuffer = -1;
+        GLint blend_enabled = -1;
+        GLint blend_factors[4] = {-1, -1, -1, -1};
+        GLint scissor_enabled = -1;
+        GLint scissor_box[4] = {-1, -1, -1, -1};
+        GLint active_texture = -1, texture_2d = -1;
+        GLint min_filter = -1, mag_filter = -1;
+        int has_current_context = w && eglGetCurrentContext() == w->ctx;
+        if (has_current_context) {
+            glGetIntegerv(GL_VIEWPORT, viewport);
+            glGetIntegerv(GL_FRAMEBUFFER_BINDING, &framebuffer);
+            blend_enabled = glIsEnabled(GL_BLEND) ? 1 : 0;
+            glGetIntegerv(GL_BLEND_SRC_RGB, &blend_factors[0]);
+            glGetIntegerv(GL_BLEND_DST_RGB, &blend_factors[1]);
+            glGetIntegerv(GL_BLEND_SRC_ALPHA, &blend_factors[2]);
+            glGetIntegerv(GL_BLEND_DST_ALPHA, &blend_factors[3]);
+            scissor_enabled = glIsEnabled(GL_SCISSOR_TEST) ? 1 : 0;
+            glGetIntegerv(GL_SCISSOR_BOX, scissor_box);
+            glGetIntegerv(GL_ACTIVE_TEXTURE, &active_texture);
+            glGetIntegerv(GL_TEXTURE_BINDING_2D, &texture_2d);
+            if (texture_2d != 0) {
+                glGetTexParameteriv(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, &min_filter);
+                glGetTexParameteriv(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, &mag_filter);
+            }
+        }
+
+        unsigned state_changes = 0;
+        if (perf_have_gl_state) {
+            if (memcmp(viewport, perf_previous_viewport, sizeof(viewport)) != 0)
+                state_changes |= 1U;
+            if (framebuffer != perf_previous_framebuffer)
+                state_changes |= 2U;
+            if (blend_enabled != perf_previous_blend_enabled
+                    || memcmp(blend_factors, perf_previous_blend_factors,
+                              sizeof(blend_factors)) != 0)
+                state_changes |= 4U;
+            if (scissor_enabled != perf_previous_scissor_enabled)
+                state_changes |= 8U;
+            if (native_width != perf_previous_native_width
+                    || native_height != perf_previous_native_height
+                    || egl_width != perf_previous_egl_width
+                    || egl_height != perf_previous_egl_height)
+                state_changes |= 16U;
+            if (min_filter != perf_previous_min_filter
+                    || mag_filter != perf_previous_mag_filter
+                    || active_texture != perf_previous_active_texture)
+                state_changes |= 32U;
+        }
+        memcpy(perf_previous_viewport, viewport, sizeof(viewport));
+        memcpy(perf_previous_blend_factors, blend_factors, sizeof(blend_factors));
+        perf_previous_framebuffer = framebuffer;
+        perf_previous_blend_enabled = blend_enabled;
+        perf_previous_scissor_enabled = scissor_enabled;
+        perf_previous_min_filter = min_filter;
+        perf_previous_mag_filter = mag_filter;
+        perf_previous_active_texture = active_texture;
+        perf_previous_native_width = native_width;
+        perf_previous_native_height = native_height;
+        perf_previous_egl_width = egl_width;
+        perf_previous_egl_height = egl_height;
+        perf_have_gl_state = 1;
+
         fprintf(stderr,
                 "[LITEJAVA_PERF] LWJGL3 frame stats: fps=%.1f avgFrame=%.2fms "
-                "maxFrameGap=%.2fms avgEglSwap=%.2fms maxEglSwap=%.2fms\n",
+                "maxFrameGap=%.2fms avgEglSwap=%.2fms maxEglSwap=%.2fms "
+                "touchMove=%llu touchButton=%llu touchAgeMs=%lld\n",
                 fps, avg_frame_ms, (double) perf_interval_max_ns / 1000000.0,
-                avg_swap_ms, (double) perf_swap_max_ns / 1000000.0);
+                avg_swap_ms, (double) perf_swap_max_ns / 1000000.0,
+                (unsigned long long)touch_moves, (unsigned long long)touch_buttons,
+                touch_age_ms);
         fflush(stderr);
         __android_log_print(ANDROID_LOG_INFO, "litejava-perf",
                 "LWJGL3 frame stats: fps=%.1f avgFrame=%.2fms maxFrameGap=%.2fms "
-                "avgEglSwap=%.2fms maxEglSwap=%.2fms",
+                "avgEglSwap=%.2fms maxEglSwap=%.2fms touchMove=%llu touchButton=%llu "
+                "touchAgeMs=%lld",
                 fps, avg_frame_ms, (double) perf_interval_max_ns / 1000000.0,
-                avg_swap_ms, (double) perf_swap_max_ns / 1000000.0);
+                avg_swap_ms, (double) perf_swap_max_ns / 1000000.0,
+                (unsigned long long)touch_moves, (unsigned long long)touch_buttons,
+                touch_age_ms);
+        __android_log_print(ANDROID_LOG_INFO, "litejava-render",
+                "GL_STATE current=%d native=%dx%d cached=%dx%d egl=%dx%d "
+                "viewport=%d,%d,%d,%d fbo=%d blend=%d factors=%d,%d,%d,%d "
+                "scissor=%d box=%d,%d,%d,%d activeTex=0x%x texture2D=%d "
+                "minFilter=0x%x magFilter=0x%x stateChanges=0x%x surfaceVsCache=%d",
+                has_current_context, native_width, native_height,
+                w ? w->width : -1, w ? w->height : -1, egl_width, egl_height,
+                viewport[0], viewport[1], viewport[2], viewport[3], framebuffer,
+                blend_enabled, blend_factors[0], blend_factors[1],
+                blend_factors[2], blend_factors[3], scissor_enabled,
+                scissor_box[0], scissor_box[1], scissor_box[2], scissor_box[3],
+                active_texture, texture_2d, min_filter, mag_filter, state_changes,
+                (native_width != (w ? w->width : -1)
+                 || native_height != (w ? w->height : -1)));
+
+        perf_touch_motion_events = 0;
+        perf_touch_button_events = 0;
 
         perf_window_start_ns = frame_start_ns;
         perf_frames = 0;
@@ -390,7 +506,7 @@ GLFW_EXPORT void glfwSwapBuffers(GLFWwindow *w) {
     EGLBoolean swapped = eglSwapBuffers(g_dpy, w->surf);
     uint64_t swap_end_ns = perf_now_ns();
     if (!swapped) log_egl_error("eglSwapBuffers");
-    record_frame_metrics(frame_start_ns, swap_end_ns - swap_start_ns);
+    record_frame_metrics(w, frame_start_ns, swap_end_ns - swap_start_ns);
 }
 
 GLFW_EXPORT void glfwSwapInterval(int interval) {
@@ -595,6 +711,14 @@ static int current_modifiers(const GLFWwindow *w) {
 
 static void dispatch_touch_event(GLFWwindow *w, const touch_xevent_t *event) {
     if (w == NULL || event == NULL) return;
+
+    if (event->type == 6) {
+        perf_touch_motion_events++;
+        perf_last_touch_ns = perf_now_ns();
+    } else if (event->type == 4 || event->type == 5) {
+        perf_touch_button_events++;
+        perf_last_touch_ns = perf_now_ns();
+    }
 
     switch (event->type) {
         case 6: /* MotionNotify */
