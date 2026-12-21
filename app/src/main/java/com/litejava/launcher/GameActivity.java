@@ -552,10 +552,14 @@ public class GameActivity extends Activity implements SurfaceHolder.Callback {
             final String v = versionId == null ? "" : versionId;
             final int j = javaVersion;
             final int r = ramMb;
-            logGameActivity("before-startFromRuntime-thread", null);
+            final int gameDisplayWidth = surfaceBufferWidth;
+            final int gameDisplayHeight = surfaceBufferHeight;
+            logGameActivity("before-startFromRuntime-thread display="
+                    + gameDisplayWidth + "x" + gameDisplayHeight, null);
             new Thread(() -> {
                 try {
-                    String result = JvmBridge.startFromRuntime(app, j, v, r);
+                    String result = JvmBridge.startFromRuntime(
+                            app, j, v, r, gameDisplayWidth, gameDisplayHeight);
                     logGameActivity("startFromRuntime-returned: " + result, null);
                 } catch (Throwable error) {
                     logGameActivity("FAIL-startFromRuntime", error);

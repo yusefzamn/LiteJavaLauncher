@@ -338,7 +338,8 @@ private static void installLibGl(Context context, File destDir) throws Exception
 
     /** Runs once per app session and records failures before and after JVM startup. */
     public static synchronized String startFromRuntime(Context context, int javaVersion,
-                                                             String versionId, int ramMb) {
+                                                             String versionId, int ramMb,
+                                                             int displayWidth, int displayHeight) {
         if (attempted) return "JVM: سبق تشغيله في هذه الجلسة.";
         attempted = true;
 
@@ -359,6 +360,8 @@ private static void installLibGl(Context context, File destDir) throws Exception
                 w.write("version_id=" + versionId + "\n");
                 w.write("java_version=" + javaVersion + "\n");
                 w.write("ram_mb=" + ramMb + "\n");
+                w.write("surface_width=" + displayWidth + "\n");
+                w.write("surface_height=" + displayHeight + "\n");
                 w.write("stage=initialize-log\n");
                 w.flush();
             }
@@ -474,8 +477,13 @@ private static void installLibGl(Context context, File destDir) throws Exception
 
             stage = "build-game-arguments";
             appendLaunchLog(log, "BEGIN: " + stage);
-            String args = buildArgs(gameDir, id, meta);
+            String args = buildArgs(gameDir, id, meta, lwjgl3, displayWidth, displayHeight);
             appendLaunchLog(log, "END: " + stage + " chars=" + args.length());
+            appendLaunchLog(log, "DISPLAY_ARGUMENTS: lwjgl3=" + lwjgl3
+                    + " surface=" + displayWidth + "x" + displayHeight
+                    + (("1.12.2".equals(id) && !lwjgl3)
+                        ? " forced-Minecraft-size=" + displayWidth + "x" + displayHeight
+                        : " unchanged"));
 
             stage = "prepare-temp-directory";
             appendLaunchLog(log, "BEGIN: " + stage);
@@ -884,7 +892,8 @@ private static void installLibGl(Context context, File destDir) throws Exception
         return LibraryResolver.allowed(rules);
     }
 
-    private static String buildArgs(File gameDir, String versionId, JSONObject meta) throws Exception {
+    private static String buildArgs(File gameDir, String versionId, JSONObject meta,
+                                    boolean lwjgl3, int surfaceWidth, int surfaceHeight) throws Exception {
         JSONObject assetIndex = meta.optJSONObject("assetIndex");
         String assetsId = assetIndex == null ? "legacy" : assetIndex.optString("id", "legacy");
 
@@ -901,8 +910,13 @@ private static void installLibGl(Context context, File destDir) throws Exception
         values.put("auth_xuid", "");
         values.put("user_type", "legacy");
         values.put("version_type", meta.optString("type", "release"));
-        values.put("resolution_width", "854");
-        values.put("resolution_height", "480");
+        boolean useSurfaceSize = "1.12.2".equals(versionId) && !lwjgl3
+                && surfaceWidth >= 2 && surfaceWidth <= 8192
+                && surfaceHeight >= 2 && surfaceHeight <= 8192;
+        int launchWidth = useSurfaceSize ? surfaceWidth : 854;
+        int launchHeight = useSurfaceSize ? surfaceHeight : 480;
+        values.put("resolution_width", Integer.toString(launchWidth));
+        values.put("resolution_height", Integer.toString(launchHeight));
 
         List<String> result = new ArrayList<>();
 
@@ -939,6 +953,13 @@ private static void installLibGl(Context context, File destDir) throws Exception
             }
         }
 
+        // Minecraft 1.12.2 defaults to an 854x480 window when these options are absent.
+        // Match its LWJGL2 Display dimensions to the actual Android Surface buffer instead.
+        if (useSurfaceSize) {
+            setOrAppendArgument(result, "--width", Integer.toString(launchWidth));
+            setOrAppendArgument(result, "--height", Integer.toString(launchHeight));
+        }
+
         StringBuilder out = new StringBuilder();
         for (String arg : result) {
             if (arg.indexOf('\n') >= 0 || arg.indexOf('\r') >= 0) {
@@ -948,6 +969,23 @@ private static void installLibGl(Context context, File destDir) throws Exception
             out.append(arg);
         }
         return out.toString();
+    }
+
+    private static void setOrAppendArgument(List<String> args, String option, String value) {
+        for (int i = 0; i < args.size(); i++) {
+            String arg = args.get(i);
+            if (option.equals(arg)) {
+                if (i + 1 < args.size()) args.set(i + 1, value);
+                else args.add(value);
+                return;
+            }
+            if (arg.startsWith(option + "=")) {
+                args.set(i, option + "=" + value);
+                return;
+            }
+        }
+        args.add(option);
+        args.add(value);
     }
 
     private static String expandArgument(String arg, java.util.Map<String, String> values) {
