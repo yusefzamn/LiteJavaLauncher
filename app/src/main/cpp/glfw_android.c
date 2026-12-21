@@ -319,13 +319,80 @@ GLFW_EXPORT GLFWwindow *glfwGetCurrentContext(void) {
     return g_current;
 }
 
+/* Lightweight 5-second frame pacing diagnostics for the LWJGL 3 render thread. */
+static uint64_t perf_now_ns(void) {
+    struct timespec now;
+    clock_gettime(CLOCK_MONOTONIC, &now);
+    return (uint64_t) now.tv_sec * 1000000000ULL + (uint64_t) now.tv_nsec;
+}
+
+static uint64_t perf_window_start_ns;
+static uint64_t perf_previous_frame_ns;
+static uint64_t perf_frames;
+static uint64_t perf_interval_count;
+static uint64_t perf_interval_total_ns;
+static uint64_t perf_interval_max_ns;
+static uint64_t perf_swap_total_ns;
+static uint64_t perf_swap_max_ns;
+
+static void record_frame_metrics(uint64_t frame_start_ns, uint64_t swap_ns) {
+    if (perf_window_start_ns == 0) {
+        perf_window_start_ns = frame_start_ns;
+        perf_previous_frame_ns = frame_start_ns;
+    }
+
+    uint64_t frame_gap_ns = frame_start_ns >= perf_previous_frame_ns
+            ? frame_start_ns - perf_previous_frame_ns : 0;
+    perf_previous_frame_ns = frame_start_ns;
+    perf_frames++;
+    if (frame_gap_ns > 0) {
+        perf_interval_count++;
+        perf_interval_total_ns += frame_gap_ns;
+        if (frame_gap_ns > perf_interval_max_ns) perf_interval_max_ns = frame_gap_ns;
+    }
+    perf_swap_total_ns += swap_ns;
+    if (swap_ns > perf_swap_max_ns) perf_swap_max_ns = swap_ns;
+
+    uint64_t elapsed_ns = frame_start_ns - perf_window_start_ns;
+    if (elapsed_ns >= 5000000000ULL) {
+        double fps = (double) perf_frames * 1000000000.0 / (double) elapsed_ns;
+        double avg_frame_ms = perf_interval_count
+                ? (double) perf_interval_total_ns / (double) perf_interval_count / 1000000.0 : 0.0;
+        double avg_swap_ms = perf_frames
+                ? (double) perf_swap_total_ns / (double) perf_frames / 1000000.0 : 0.0;
+        __android_log_print(ANDROID_LOG_INFO, "litejava-perf",
+                "LWJGL3 frame stats: fps=%.1f avgFrame=%.2fms maxFrameGap=%.2fms "
+                "avgEglSwap=%.2fms maxEglSwap=%.2fms",
+                fps, avg_frame_ms, (double) perf_interval_max_ns / 1000000.0,
+                avg_swap_ms, (double) perf_swap_max_ns / 1000000.0);
+
+        perf_window_start_ns = frame_start_ns;
+        perf_frames = 0;
+        perf_interval_count = 0;
+        perf_interval_total_ns = 0;
+        perf_interval_max_ns = 0;
+        perf_swap_total_ns = 0;
+        perf_swap_max_ns = 0;
+    }
+}
+
 GLFW_EXPORT void glfwSwapBuffers(GLFWwindow *w) {
-    if (w && !eglSwapBuffers(g_dpy, w->surf))
-        log_egl_error("eglSwapBuffers");
+    if (w == NULL) return;
+    uint64_t frame_start_ns = perf_now_ns();
+    uint64_t swap_start_ns = perf_now_ns();
+    EGLBoolean swapped = eglSwapBuffers(g_dpy, w->surf);
+    uint64_t swap_end_ns = perf_now_ns();
+    if (!swapped) log_egl_error("eglSwapBuffers");
+    record_frame_metrics(frame_start_ns, swap_end_ns - swap_start_ns);
 }
 
 GLFW_EXPORT void glfwSwapInterval(int interval) {
-    eglSwapInterval(g_dpy, interval);
+    if (!eglSwapInterval(g_dpy, interval)) {
+        log_egl_error("eglSwapInterval");
+    } else {
+        __android_log_print(ANDROID_LOG_INFO, "litejava-glfw",
+                            "EGL swap interval requested: %d", interval);
+    }
 }
 
 GLFW_EXPORT void glfwSetInputMode(GLFWwindow *w, int mode, int value) {
