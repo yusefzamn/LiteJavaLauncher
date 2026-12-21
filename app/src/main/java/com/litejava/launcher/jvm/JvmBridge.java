@@ -469,7 +469,7 @@ private static void installLibGl(Context context, File destDir) throws Exception
             String classpath = buildClasspath(gameDir, versionDir, meta, bundledLwjgl);
             File jnaGlobal = new File(new File(gameDir, "libraries"), JNA_ANDROID_PATH);
             File jnaVersion = new File(versionDir, "libs/" + JNA_ANDROID_PATH);
-            if (!classpath.contains(jnaGlobal.getAbsolutePath())
+            if (lwjgl3 && !classpath.contains(jnaGlobal.getAbsolutePath())
                     && !classpath.contains(jnaVersion.getAbsolutePath())) {
                 throw new IllegalStateException("JNA 5.13.0 missing from game classpath");
             }
@@ -891,14 +891,17 @@ private static void installLibGl(Context context, File destDir) throws Exception
             cp.append(jar.getAbsolutePath());
         }
 
-        // The Android-compatible JNA jar is installed separately from Mojang metadata.
-        // Put it on the classpath explicitly and prefer it over desktop JNA artifacts.
-        File androidJna = new File(new File(gameDir, "libraries"), JNA_ANDROID_PATH);
-        if (!androidJna.isFile() || androidJna.length() == 0L) {
-            throw new IllegalStateException("JNA Android 5.13.0 is missing: " + androidJna);
+        boolean lwjgl3 = usesLwjgl3(meta);
+        if (lwjgl3) {
+            // The Android-compatible JNA jar is installed separately from Mojang metadata.
+            // Prefer it over desktop JNA artifacts for the LWJGL3 Android runtime only.
+            File androidJna = new File(new File(gameDir, "libraries"), JNA_ANDROID_PATH);
+            if (!androidJna.isFile() || androidJna.length() == 0L) {
+                throw new IllegalStateException("JNA Android 5.13.0 is missing: " + androidJna);
+            }
+            if (cp.length() > 0) cp.append(File.pathSeparator);
+            cp.append(androidJna.getAbsolutePath());
         }
-        if (cp.length() > 0) cp.append(File.pathSeparator);
-        cp.append(androidJna.getAbsolutePath());
 
         JSONArray libs = meta.optJSONArray("libraries");
         File libsRoot = new File(gameDir, "libraries");
@@ -907,8 +910,9 @@ private static void installLibGl(Context context, File destDir) throws Exception
             for (int i = 0; i < libs.length(); i++) {
                 JSONObject lib = libs.getJSONObject(i);
                 String libraryName = lib.optString("name", "");
-                // Do not add a second desktop JNA version beside the Android JNA jar above.
-                if (libraryName.startsWith("net.java.dev.jna:jna:")) continue;
+                // Keep Mojang's JNA untouched for legacy LWJGL2 versions.
+                // LWJGL3 uses the Android-compatible JNA jar inserted above.
+                if (lwjgl3 && libraryName.startsWith("net.java.dev.jna:jna:")) continue;
                 if (!allowedRule(lib.optJSONArray("rules"))) continue;
 
                 LibraryResolver.Artifact artifact = LibraryResolver.resolve(lib);
