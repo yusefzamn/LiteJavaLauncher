@@ -127,6 +127,43 @@ public final class MinecraftInstaller {
         return result;
     }
 
+    /**
+     * Reads the required Java major version from Mojang's per-version metadata.
+     * Returns 0 when older metadata does not declare a Java requirement.
+     */
+    public int getDeclaredJavaMajorVersion(VersionInfo version) throws Exception {
+        if (version == null) throw new IllegalArgumentException("اختر إصداراً أولاً.");
+        File versionDir = new File(new File(gameDir, "versions"), version.id);
+        File metadataFile = new File(versionDir, version.id + ".json");
+        JSONObject metadata = null;
+        if (metadataFile.isFile()) {
+            try {
+                JSONObject cached = new JSONObject(readText(metadataFile));
+                if (version.id.equals(cached.optString("id", ""))) metadata = cached;
+            } catch (Exception ignored) {
+                metadata = null;
+            }
+        }
+        if (metadata == null) {
+            if (version.url == null || version.url.isEmpty()) {
+                throw new IOException("بيانات الإصدار المحلي غير متاحة لتحديد Java: " + version.id);
+            }
+            progress("قراءة متطلبات Java الرسمية للإصدار " + version.id + "...");
+            metadata = getJson(version.url);
+            if (!versionDir.isDirectory() && !versionDir.mkdirs()) {
+                throw new IOException("تعذر إنشاء مجلد بيانات الإصدار " + version.id);
+            }
+            writeJson(metadataFile, metadata.toString());
+        }
+        JSONObject java = metadata.optJSONObject("javaVersion");
+        if (java == null) return 0;
+        int major = java.optInt("majorVersion", 0);
+        if (major < 1 || major > 100) {
+            throw new IOException("قيمة Java غير صالحة في بيانات Mojang للإصدار " + version.id);
+        }
+        return major;
+    }
+
     public String installVersion(VersionInfo version) throws Exception {
         if (version == null) throw new IllegalArgumentException("اختر إصداراً أولاً.");
         File versionDir = new File(new File(gameDir, "versions"), version.id);
