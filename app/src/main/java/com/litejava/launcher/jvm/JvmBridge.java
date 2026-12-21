@@ -481,6 +481,10 @@ private static void installLibGl(Context context, File destDir) throws Exception
             appendLaunchLog(log, "PERFORMANCE: " + performanceStatus);
             String framePacingStatus = applyFramePacingOptions(context, gameDir);
             appendLaunchLog(log, "FRAME_PACING: " + framePacingStatus);
+            if (sdl3) {
+                String graphicsApiStatus = applySdl3GraphicsPreference(context, gameDir);
+                appendLaunchLog(log, "GRAPHICS_API: " + graphicsApiStatus);
+            }
 
             stage = "install-lwjgl";
             appendLaunchLog(log, "BEGIN: " + stage);
@@ -697,6 +701,61 @@ private static void installLibGl(Context context, File destDir) throws Exception
             writer.flush();
         }
         return "تم ضبط مسافة الرؤية إلى 4 وتقليل المؤثرات ومعدل الإطارات إلى 45 مرة واحدة.";
+    }
+
+    /**
+     * Android devices below Vulkan 1.2 cannot run Minecraft 26.4's Vulkan backend.
+     * Prefer OpenGL on those devices so RenderPearl creates only one SDL Android
+     * window instead of attempting Vulkan first and then colliding with the
+     * Android driver's single-window restriction during OpenGL fallback.
+     */
+    private static String applySdl3GraphicsPreference(Context context, File gameDir)
+            throws Exception {
+        int vulkanVersion = 0;
+        android.content.pm.PackageManager pm = context.getPackageManager();
+        android.content.pm.FeatureInfo[] features = pm.getSystemAvailableFeatures();
+        if (features != null) {
+            for (android.content.pm.FeatureInfo feature : features) {
+                if ("android.hardware.vulkan.version".equals(feature.name)) {
+                    vulkanVersion = feature.version;
+                    break;
+                }
+            }
+        }
+
+        int vulkan12 = (1 << 22) | (2 << 12);
+        if (vulkanVersion >= vulkan12) {
+            return "Vulkan feature version=0x" + Integer.toHexString(vulkanVersion)
+                    + " (>=1.2); preserved Minecraft graphics preference.";
+        }
+
+        if (!gameDir.isDirectory() && !gameDir.mkdirs()) {
+            throw new IllegalStateException("تعذر إنشاء مجلد اللعبة لإعداد Graphics API: " + gameDir);
+        }
+        File options = new File(gameDir, "options.txt");
+        List<String> lines = new ArrayList<>();
+        if (options.isFile()) {
+            try (BufferedReader reader = new BufferedReader(
+                    new InputStreamReader(new FileInputStream(options), "UTF-8"))) {
+                String line;
+                while ((line = reader.readLine()) != null) {
+                    if (!line.startsWith("preferredGraphicsBackend:")) {
+                        lines.add(line);
+                    }
+                }
+            }
+        }
+        lines.add("preferredGraphicsBackend:opengl");
+        try (OutputStreamWriter writer = new OutputStreamWriter(
+                new FileOutputStream(options, false), "UTF-8")) {
+            for (String line : lines) {
+                writer.write(line);
+                writer.write("\\n");
+            }
+            writer.flush();
+        }
+        return "Vulkan feature version=0x" + Integer.toHexString(vulkanVersion)
+                + " (<1.2); set preferredGraphicsBackend=opengl to avoid SDL second-window fallback.";
     }
 
     /**
