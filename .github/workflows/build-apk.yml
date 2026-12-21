@@ -414,7 +414,8 @@ jobs:
           packaged_sdl3 = (native_dir / "libSDL3.so").read_bytes()
           if archived_sdl3 != packaged_sdl3:
               raise SystemExit("APK SDL3 library differs from the LWJGL 3.4.3 runtime SDL3 binary")
-          for token in ['if ("libSDL3.so".equals(name))', 'name.equals("libSDL3.so")',
+          for token in ['if ("libSDL3.so".equals(name))',
+                        'boolean staleSdl3 = "libSDL3.so".equals(name);',
                         '3d66e2d4d846eb88481e8c31ef430d19e026e9c8']:
               if token not in bridge:
                   raise SystemExit("JvmBridge does not enforce one shared SDL3 binary: " + token)
