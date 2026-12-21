@@ -262,8 +262,44 @@ jobs:
               print(f"Verified Android runtime path: {filename}")
           PY
 
+      - name: Verify Android libc++ shared-runtime linkage and LWJGL compatibility guard
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          gradle = Path("app/build.gradle").read_text()
+          cmake = Path("app/src/main/cpp/CMakeLists.txt").read_text()
+          native = Path("app/src/main/cpp/jvm_bridge.c").read_text()
+          anchor = Path("app/src/main/cpp/cxx_runtime_anchor.cpp").read_text()
+          bridge = Path("app/src/main/java/com/litejava/launcher/jvm/JvmBridge.java").read_text()
+          checks = {
+              "app/build.gradle": (gradle, ['-DANDROID_STL=c++_shared']),
+              "CMakeLists.txt": (cmake, ['project(litejava C CXX)', 'cxx_runtime_anchor.cpp']),
+              "jvm_bridge.c": (native, ['litejava_cxx_runtime_anchor()', 'Android libc++_shared runtime is available']),
+              "cxx_runtime_anchor.cpp": (anchor, ['std::locale::classic().name()', 'extern "C" int litejava_cxx_runtime_anchor']),
+              "JvmBridge.java": (bridge, ['requiresNewerAndroidLwjglBundle(declaredLwjgl)', 'حزمة Android الأصلية المتاحة هي 3.3.3']),
+          }
+          for name, (source, needles) in checks.items():
+              missing = [needle for needle in needles if needle not in source]
+              if missing:
+                  raise SystemExit(f"{name} missing runtime guard: {missing}")
+              print(f"Verified runtime contract: {name}")
+          PY
+
       - name: Build Debug APK
         run: gradle assembleDebug
+
+      - name: Verify Android libc++ shared runtime in APK
+        run: |
+          python3 - <<'PY'
+          import zipfile
+          apk = "app/build/outputs/apk/debug/app-debug.apk"
+          required = "lib/arm64-v8a/libc++_shared.so"
+          with zipfile.ZipFile(apk) as package:
+              names = set(package.namelist())
+          if required not in names:
+              raise SystemExit("APK missing required Android C++ runtime: " + required)
+          print("Verified packaged Android runtime:", required)
+          PY
 
       - name: Verify Minecraft 1.20.1 native runtime in APK
         run: |
@@ -276,6 +312,7 @@ jobs:
               "lib/arm64-v8a/libng_gl4es.so",
               "lib/arm64-v8a/liblitejava.so",
               "lib/arm64-v8a/liblitejava_egl.so",
+              "lib/arm64-v8a/libc++_shared.so",
               "assets/lwjgl3/natives/arm64-v8a/liblwjgl.so",
               "assets/lwjgl3/natives/arm64-v8a/liblwjgl_opengl.so",
               "assets/lwjgl3/natives/arm64-v8a/libfreetype.so",

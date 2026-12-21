@@ -1,10 +1,12 @@
 cmake_minimum_required(VERSION 3.18)
-project(litejava C)
+project(litejava C CXX)
+set(CMAKE_CXX_STANDARD 17)
+set(CMAKE_CXX_STANDARD_REQUIRED ON)
 
 # GL4ES and the JNI renderer bridges are CPU hot paths; keep them optimized in debug APKs too.
 add_compile_options(-O2)
 
-add_library(litejava SHARED jvm_bridge.c crash_handler.c)
+add_library(litejava SHARED jvm_bridge.c crash_handler.c cxx_runtime_anchor.cpp)
 target_link_libraries(litejava log dl android)
 
 add_library(litejava_egl SHARED litejava_egl_core.c)

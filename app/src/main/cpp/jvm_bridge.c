@@ -856,8 +856,17 @@ Java_com_litejava_launcher_jvm_JvmBridge_clearSurface(JNIEnv *env, jclass cls) {
 touch_queue_t g_touch = { PTHREAD_MUTEX_INITIALIZER, 0, 0, {{0, 0, 0, 0, 0}}, 427, 240, 0, 0, 0, 0 };
 
 extern jint JNICALL lwjgl_common_OnLoad(JavaVM *vm, void *reserved);
+extern int litejava_cxx_runtime_anchor(void);
 
 JNIEXPORT jint JNI_OnLoad(JavaVM *vm, void *reserved) {
+    // Force-load and validate libc++_shared before an embedded JDK (notably Java 25)
+    // attempts to dlopen libjvm.so with the same Android linker namespace.
+    if (litejava_cxx_runtime_anchor() != 1) {
+        report("Android libc++_shared runtime initialization failed");
+        return JNI_ERR;
+    }
+    report("Android libc++_shared runtime is available in the app linker namespace");
+
     char buf[32];
     snprintf(buf, sizeof buf, "%p", (void *)&g_touch);
     setenv("LITEJAVA_TOUCH", buf, 1);
