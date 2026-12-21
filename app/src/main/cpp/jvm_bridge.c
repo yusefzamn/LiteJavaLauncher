@@ -751,6 +751,61 @@ static int preload_sdl3_runtime(void) {
     return 0;
 }
 
+static void *g_sdl3_egl_proxy_handle = NULL;
+
+/* Route SDL3's EGL loading through the compatibility proxy while keeping
+ * libEGL as the owner of every real display, config, surface and context. */
+static int prepare_sdl3_graphics_environment(void) {
+    if (getenv("LITEJAVA_SDL3") == NULL) return 0;
+
+    char egl_proxy[1400];
+    char gl_library[1400];
+    snprintf(egl_proxy, sizeof egl_proxy, "%s/liblitejava_sdl_egl.so", g_native_lib_dir);
+    snprintf(gl_library, sizeof gl_library, "%s/libng_gl4es.so", g_native_lib_dir);
+
+    if (access(egl_proxy, R_OK) != 0) {
+        report("SDL3 EGL proxy is missing from the APK native library directory.");
+        return -1;
+    }
+
+    g_sdl3_egl_proxy_handle = dlopen(egl_proxy, RTLD_NOW | RTLD_GLOBAL);
+    if (g_sdl3_egl_proxy_handle == NULL) {
+        const char *error = dlerror();
+        char message[1800];
+        snprintf(message, sizeof message, "SDL3 EGL proxy load failed: %s",
+                 error != NULL ? error : "unknown");
+        report(message);
+        return -1;
+    }
+
+    if (dlsym(g_sdl3_egl_proxy_handle, "eglChooseConfig") == NULL ||
+        dlsym(g_sdl3_egl_proxy_handle, "eglCreateContext") == NULL ||
+        dlsym(g_sdl3_egl_proxy_handle, "eglGetProcAddress") == NULL) {
+        report("SDL3 EGL proxy is missing required EGL exports.");
+        return -1;
+    }
+
+    if (setenv("SDL_EGL_LIBRARY", egl_proxy, 1) != 0) {
+        report("SDL3 EGL proxy path could not be applied to SDL_EGL_LIBRARY.");
+        return -1;
+    }
+    setenv("LIBGL_ES", "3", 1);
+    setenv("POJAV_RENDERER", "opengles3", 1);
+
+    if (access(gl_library, R_OK) == 0) {
+        if (setenv("SDL_OPENGL_LIBRARY", gl_library, 1) != 0) {
+            report("SDL3 OpenGL library path could not be applied.");
+            return -1;
+        }
+        report("SDL3 OpenGL library: Krypton/NG-GL4ES GLES3 backend selected.");
+    } else {
+        report("SDL3 NG-GL4ES library is unavailable; SDL will use its default OpenGL library.");
+    }
+
+    report("SDL3 EGL compatibility proxy enabled: GLES3 config/context retries are active.");
+    return 0;
+}
+
 static void *jvm_thread(void *unused) {
     (void)unused;
     char dir_server[1100], dir_lib[1100], dir_arch[1100];
@@ -759,6 +814,10 @@ static void *jvm_thread(void *unused) {
     snprintf(dir_server, sizeof dir_server, "%s/lib/aarch64/server", g_home);
     snprintf(dir_lib, sizeof dir_lib, "%s/lib", g_home);
     snprintf(dir_arch, sizeof dir_arch, "%s/lib/aarch64", g_home);
+    int sdl3_mode = getenv("LITEJAVA_SDL3") != NULL;
+    if (sdl3_mode && prepare_sdl3_graphics_environment() < 0) {
+        report("SDL3 graphics proxy setup failed; continuing with the platform EGL defaults.");
+    }
     /* The APK native library directory contains libc++_shared.so.
      * It must be loaded before libjvm on Android 12's linker namespace. */
     if (preload_android_cxx_runtime() < 0) {
@@ -800,7 +859,6 @@ static void *jvm_thread(void *unused) {
     if (xms_mb < 128) xms_mb = 128;
     if (xms_mb > 512) xms_mb = 512;
 
-    int sdl3_mode = getenv("LITEJAVA_SDL3") != NULL;
     JavaVMOption opts[21];
     opts[0].optionString = home_opt;
     opts[0].extraInfo = NULL;
