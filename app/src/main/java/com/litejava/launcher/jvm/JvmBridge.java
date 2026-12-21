@@ -461,11 +461,11 @@ private static void installLibGl(Context context, File destDir) throws Exception
 
             stage = "build-classpath";
             appendLaunchLog(log, "BEGIN: " + stage);
-            File bundledLwjgl = null;
-            if (usesLwjgl3(meta)) {
-                bundledLwjgl = copyAssetJar(context, "lwjgl3/lwjgl-3.3.3-merged-modules.jar",
-                        new File(new File(gameDir, "lwjgl3"), "lwjgl-3.3.3-merged-modules.jar"));
-            }
+            List<File> bundledLwjgl = usesLwjgl3(meta)
+                    ? copyBundledLwjgl(context, gameDir) : new ArrayList<File>();
+            appendLaunchLog(log, "LWJGL selection: minecraft=" + metadataLwjglVersion(meta)
+                    + " Android Java/native bundle=" + (usesLwjgl3(meta) ? "3.3.3" : "LWJGL2")
+                    + " bundledJars=" + bundledLwjgl.size());
             String classpath = buildClasspath(gameDir, versionDir, meta, bundledLwjgl);
             File jnaGlobal = new File(new File(gameDir, "libraries"), JNA_ANDROID_PATH);
             File jnaVersion = new File(versionDir, "libs/" + JNA_ANDROID_PATH);
@@ -827,12 +827,68 @@ private static void installLibGl(Context context, File destDir) throws Exception
         return target;
     }
 
-    private static String buildClasspath(File gameDir, File versionDir, JSONObject meta, File bundledLwjgl)
-            throws Exception {
+    /**
+     * Installs a matched LWJGL 3.3.3 Java class set.
+     * The core lwjgl.jar must precede Minecraft's metadata libraries so the
+     * Java classes match the 3.3.3 ARM64 native libraries installed in javaHome/lib.
+     */
+    private static List<File> copyBundledLwjgl(Context context, File gameDir) throws Exception {
+        String assetRoot = "lwjgl3";
+        String[] assets = context.getAssets().list(assetRoot);
+        if (assets == null || assets.length == 0) {
+            throw new IllegalStateException("ملفات Java الخاصة بـ LWJGL 3 غير موجودة داخل APK");
+        }
+
+        java.util.Arrays.sort(assets);
+        List<String> ordered = new ArrayList<>();
+        if (java.util.Arrays.asList(assets).contains("lwjgl.jar")) {
+            ordered.add("lwjgl.jar"); // Core version must match liblwjgl.so.
+        }
+        if (java.util.Arrays.asList(assets).contains("lwjgl-3.3.3-merged-modules.jar")) {
+            ordered.add("lwjgl-3.3.3-merged-modules.jar");
+        } else {
+            throw new IllegalStateException("ملف LWJGL 3.3.3 merged-modules مفقود من APK");
+        }
+        for (String name : assets) {
+            if (!name.endsWith(".jar")
+                    || name.equals("lwjgl.jar")
+                    || name.equals("lwjgl-3.3.3-merged-modules.jar")
+                    || name.equals("lwjgl-lwjglx.jar")) {
+                continue;
+            }
+            ordered.add(name);
+        }
+        if (!ordered.contains("lwjgl.jar")) {
+            throw new IllegalStateException("ملف LWJGL core (lwjgl.jar) مفقود من APK");
+        }
+
+        File targetRoot = new File(new File(gameDir, "lwjgl3"), "3.3.3");
+        List<File> result = new ArrayList<>();
+        for (String name : ordered) {
+            File target = copyAssetJar(context, assetRoot + "/" + name,
+                    new File(targetRoot, name));
+            result.add(target);
+        }
+        return result;
+    }
+
+    private static String metadataLwjglVersion(JSONObject meta) {
+        JSONArray libraries = meta.optJSONArray("libraries");
+        if (libraries == null) return "unknown";
+        for (int i = 0; i < libraries.length(); i++) {
+            JSONObject library = libraries.optJSONObject(i);
+            String name = library == null ? "" : library.optString("name", "");
+            if (name.startsWith("org.lwjgl:lwjgl:")) return name.substring("org.lwjgl:lwjgl:".length());
+        }
+        return "not-found";
+    }
+
+    private static String buildClasspath(File gameDir, File versionDir, JSONObject meta,
+                                         List<File> bundledLwjgl) throws Exception {
         StringBuilder cp = new StringBuilder();
-        cp.append(new File(versionDir, versionDir.getName() + ".jar").getAbsolutePath());
-        if (bundledLwjgl != null) {
-            cp.append(File.pathSeparator).append(bundledLwjgl.getAbsolutePath());
+        for (File jar : bundledLwjgl) {
+            if (cp.length() > 0) cp.append(File.pathSeparator);
+            cp.append(jar.getAbsolutePath());
         }
 
         JSONArray libs = meta.optJSONArray("libraries");
@@ -873,6 +929,9 @@ private static void installLibGl(Context context, File destDir) throws Exception
                 cp.append(File.pathSeparator).append(selected.getAbsolutePath());
             }
         }
+        File clientJar = new File(versionDir, versionDir.getName() + ".jar");
+        if (cp.length() > 0) cp.append(File.pathSeparator);
+        cp.append(clientJar.getAbsolutePath());
         return cp.toString();
     }
 
