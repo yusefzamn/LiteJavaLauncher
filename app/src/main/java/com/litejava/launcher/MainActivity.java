@@ -17,6 +17,7 @@ import android.widget.ArrayAdapter;
 import android.widget.AdapterView;
 import android.widget.AutoCompleteTextView;
 import android.widget.Button;
+import android.widget.CheckBox;
 import android.widget.EditText;
 import android.widget.ProgressBar;
 import android.widget.SeekBar;
@@ -57,6 +58,8 @@ public class MainActivity extends Activity {
     private static final String PREF_MINECRAFT_VERSION = "minecraft_version_selection";
     private static final String PREF_RAM = "ram_mb";
     private static final String PREF_RENDER_SCALE = "render_scale_percent";
+    private static final String PREF_FPS_LIMIT = "fps_limit";
+    private static final String PREF_FPS_VSYNC = "fps_vsync";
     private static final String PREF_ACCOUNT = "account_mode";
     private static final String PREF_PLAYER = "offline_player_name";
     private static final int RAM_STEP_MB = 64;
@@ -71,6 +74,9 @@ public class MainActivity extends Activity {
     private TextView tvJavaVersions;
     private Spinner resolutionPicker;
     private TextView tvResolutionInfo;
+    private TextView tvFpsValue;
+    private SeekBar seekFps;
+    private CheckBox checkVsync;
     private SeekBar seekRam;
     private Spinner accountModePicker;
     private EditText offlinePlayerName;
@@ -98,6 +104,7 @@ public class MainActivity extends Activity {
                 + Build.MODEL + "\nRAM الإجمالي: " + totalRamMb + " MB");
         setupRam();
         setupResolution();
+        setupFpsLimit();
         setupPresets();
         setupAccount();
         setupActions();
@@ -162,6 +169,9 @@ public class MainActivity extends Activity {
         tvConfigSummary = findViewById(R.id.tvConfigSummary);
         resolutionPicker = findViewById(R.id.resolutionPicker);
         tvResolutionInfo = findViewById(R.id.tvResolutionInfo);
+        tvFpsValue = findViewById(R.id.tvFpsValue);
+        seekFps = findViewById(R.id.seekFps);
+        checkVsync = findViewById(R.id.checkVsync);
         accountModePicker = findViewById(R.id.accountModePicker);
         offlinePlayerName = findViewById(R.id.offlinePlayerName);
         tvLogs = findViewById(R.id.tvLogs);
@@ -254,6 +264,65 @@ public class MainActivity extends Activity {
         int height = ((480 * scale / 100 + 1) / 2) * 2;
         tvResolutionInfo.setText("دقة الرسم الفعلية: " + width + " × " + height
                 + " — تمتد الصورة لملء الشاشة، ويطبق التغيير عند تشغيل اللعبة.");
+    }
+
+    private static final int[] FPS_LIMITS = {30, 45, 60, 90, 120, 260};
+
+    private void setupFpsLimit() {
+        seekFps.setMax(FPS_LIMITS.length - 1);
+        int savedFps = prefs.getInt(PREF_FPS_LIMIT, 45);
+        int selected = 1;
+        for (int i = 0; i < FPS_LIMITS.length; i++) {
+            if (FPS_LIMITS[i] == savedFps) {
+                selected = i;
+                break;
+            }
+        }
+        seekFps.setProgress(selected);
+        checkVsync.setChecked(prefs.getBoolean(PREF_FPS_VSYNC, false));
+        updateFpsSummary();
+
+        seekFps.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
+            @Override public void onProgressChanged(SeekBar seekBar, int progress,
+                                                   boolean fromUser) {
+                int index = Math.max(0, Math.min(FPS_LIMITS.length - 1, progress));
+                int fps = FPS_LIMITS[index];
+                updateFpsSummary();
+                if (fromUser) prefs.edit().putInt(PREF_FPS_LIMIT, fps).apply();
+            }
+
+            @Override public void onStartTrackingTouch(SeekBar seekBar) { }
+
+            @Override public void onStopTrackingTouch(SeekBar seekBar) {
+                int fps = FPS_LIMITS[Math.max(0,
+                        Math.min(FPS_LIMITS.length - 1, seekBar.getProgress()))];
+                prefs.edit().putInt(PREF_FPS_LIMIT, fps).apply();
+                appendLog("INFO", "تم حفظ حد الإطارات: "
+                        + (fps == 260 ? "Unlimited" : fps + " FPS") + ".");
+            }
+        });
+
+        checkVsync.setOnCheckedChangeListener((button, checked) -> {
+            prefs.edit().putBoolean(PREF_FPS_VSYNC, checked).apply();
+            updateFpsSummary();
+            appendLog("INFO", checked
+                    ? "تم تفعيل VSync؛ معدل العرض سيتبع تحديث الشاشة."
+                    : "تم إيقاف VSync؛ سيُستخدم حد FPS المختار.");
+        });
+    }
+
+    private void updateFpsSummary() {
+        int index = Math.max(0, Math.min(FPS_LIMITS.length - 1, seekFps.getProgress()));
+        int fps = FPS_LIMITS[index];
+        boolean vsync = checkVsync.isChecked();
+        if (vsync) {
+            tvFpsValue.setText("مزامنة الشاشة مفعّلة — الحد يتبع معدل تحديث الشاشة.");
+        } else if (fps == 260) {
+            tvFpsValue.setText("حد الإطارات: مفتوح (Unlimited)");
+        } else {
+            tvFpsValue.setText("حد الإطارات: " + fps + " FPS");
+        }
+        seekFps.setEnabled(!vsync);
     }
 
     private void showRam(int mb) {

@@ -342,6 +342,50 @@
                 android:textSize="12sp" />
 
             <TextView
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="14dp"
+                android:text="محدد الإطارات FPS"
+                android:textColor="#E1EEE5"
+                android:textSize="14sp"
+                android:textStyle="bold" />
+
+            <TextView
+                android:id="@+id/tvFpsValue"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="5dp"
+                android:textColor="#A7F3C0"
+                android:textSize="13sp"
+                android:textStyle="bold" />
+
+            <SeekBar
+                android:id="@+id/seekFps"
+                android:layout_width="match_parent"
+                android:layout_height="48dp"
+                android:layout_marginTop="4dp"
+                android:max="5"
+                android:progressTint="#55D98A"
+                android:thumbTint="#A7F3C0" />
+
+            <CheckBox
+                android:id="@+id/checkVsync"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="4dp"
+                android:buttonTint="#55D98A"
+                android:text="مزامنة الشاشة VSync"
+                android:textColor="#E1EEE5"
+                android:textSize="13sp" />
+
+            <TextView
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:text="يُطبّق الحد عند تشغيل اللعبة. عند تفعيل VSync يتولى معدل تحديث الشاشة تنظيم الإطارات."
+                android:textColor="#9DB6A5"
+                android:textSize="11sp" />
+
+            <TextView
                 android:id="@+id/tvConfigSummary"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"

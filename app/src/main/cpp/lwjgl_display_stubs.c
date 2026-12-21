@@ -4,8 +4,6 @@
 #include <string.h>
 #include <time.h>
 #include "touch_queue.h"
-#include "litejava_egl.h"
-
 
 /* Stage 1 stubs: let LWJGL's Linux display classes initialize without a real X11 server.
    Each function ignores its arguments and returns a neutral value. */
@@ -104,7 +102,7 @@ Java_org_lwjgl_opengl_LinuxDisplay_nGetAvailableDisplayModes(JNIEnv *env, jclass
     (void)cls; (void)display; (void)screen; (void)extra;
     jclass mode_cls = (*env)->FindClass(env, "org/lwjgl/opengl/DisplayMode");
     jobjectArray arr = (*env)->NewObjectArray(env, 1, mode_cls, NULL);
-    (*env)->SetObjectArrayElement(env, arr, 0, make_mode(env, litejava_egl_get_width(), litejava_egl_get_height()));
+    (*env)->SetObjectArrayElement(env, arr, 0, make_mode(env, 854, 480));
     return arr;
 }
 
@@ -183,9 +181,7 @@ Java_org_lwjgl_opengl_LinuxMouse_nQueryPointer(
         );
 
         if (put != NULL) {
-            const jint centerX = litejava_egl_get_width() / 2;
-            const jint centerY = litejava_egl_get_height() / 2;
-            const jint initial[4] = {centerX, centerY, centerX, centerY};
+            const jint initial[4] = {427, 239, 427, 239};
             for (jint i = 0; i < 4; i++) {
                 (*env)->CallObjectMethod(env, result, put, i, initial[i]);
             }
@@ -197,7 +193,7 @@ Java_org_lwjgl_opengl_LinuxMouse_nQueryPointer(
     return 0;
 }
 
-
+#include "litejava_egl.h"
 #include <dlfcn.h>
 #include <stdint.h>
 

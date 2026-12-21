@@ -426,6 +426,8 @@ private static void installLibGl(Context context, File destDir) throws Exception
             }
             String performanceStatus = applyWeakDeviceOptions(gameDir);
             appendLaunchLog(log, "PERFORMANCE: " + performanceStatus);
+            String framePacingStatus = applyFramePacingOptions(context, gameDir);
+            appendLaunchLog(log, "FRAME_PACING: " + framePacingStatus);
 
             stage = "install-lwjgl";
             appendLaunchLog(log, "BEGIN: " + stage);
@@ -636,6 +638,86 @@ private static void installLibGl(Context context, File destDir) throws Exception
             writer.flush();
         }
         return "تم ضبط مسافة الرؤية إلى 4 وتقليل المؤثرات ومعدل الإطارات إلى 45 مرة واحدة.";
+    }
+
+    /**
+     * Writes the launcher's frame-pacing choice on every launch. Minecraft 1.20.1
+     * reads maxFps and enableVsync from options.txt; GLFW/EGL already forwards
+     * the requested swap interval, so a second native limiter would conflict.
+     */
+    private static String applyFramePacingOptions(Context context, File gameDir)
+            throws Exception {
+        android.content.SharedPreferences prefs =
+                context.getSharedPreferences("launcher_prefs", Context.MODE_PRIVATE);
+        int requestedFps = prefs.getInt("fps_limit", 45);
+        int[] supportedFps = {30, 45, 60, 90, 120, 260};
+        boolean supported = false;
+        for (int value : supportedFps) {
+            if (value == requestedFps) {
+                supported = true;
+                break;
+            }
+        }
+        if (!supported) requestedFps = 45;
+
+        boolean vsync = prefs.getBoolean("fps_vsync", false);
+        // Let VSync be the only limiter when selected; 260 is Minecraft's Unlimited value.
+        int effectiveFps = vsync ? 260 : requestedFps;
+
+        if (!gameDir.isDirectory() && !gameDir.mkdirs()) {
+            throw new IllegalStateException("تعذر إنشاء مجلد اللعبة لإعداد FPS: " + gameDir);
+        }
+        File options = new File(gameDir, "options.txt");
+        List<String> lines = new ArrayList<>();
+        if (options.isFile()) {
+            try (BufferedReader reader = new BufferedReader(
+                    new InputStreamReader(new FileInputStream(options), "UTF-8"))) {
+                String line;
+                while ((line = reader.readLine()) != null) lines.add(line);
+            }
+        }
+
+        String[][] settings = {
+                {"maxFps", String.valueOf(effectiveFps)},
+                {"enableVsync", String.valueOf(vsync)}
+        };
+        boolean[] written = new boolean[settings.length];
+        List<String> output = new ArrayList<>();
+        for (String line : lines) {
+            int separator = line.indexOf(':');
+            int match = -1;
+            if (separator > 0) {
+                String key = line.substring(0, separator);
+                for (int i = 0; i < settings.length; i++) {
+                    if (settings[i][0].equals(key)) {
+                        match = i;
+                        break;
+                    }
+                }
+            }
+            if (match >= 0) {
+                if (!written[match]) {
+                    output.add(settings[match][0] + ":" + settings[match][1]);
+                    written[match] = true;
+                }
+            } else {
+                output.add(line);
+            }
+        }
+        for (int i = 0; i < settings.length; i++) {
+            if (!written[i]) output.add(settings[i][0] + ":" + settings[i][1]);
+        }
+
+        try (OutputStreamWriter writer = new OutputStreamWriter(
+                new FileOutputStream(options, false), "UTF-8")) {
+            for (String line : output) {
+                writer.write(line);
+                writer.write("\n");
+            }
+            writer.flush();
+        }
+        return "requested=" + requestedFps + " effective=" + effectiveFps
+                + " enableVsync=" + vsync + " (Minecraft options.txt)";
     }
 
     /** True for versions that need LWJGL 3 (GLFW), such as Minecraft 1.19 and newer. */
