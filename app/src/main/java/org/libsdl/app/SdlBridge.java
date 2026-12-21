@@ -45,8 +45,8 @@ public final class SdlBridge {
             SDL.loadLibrary("SDL3", activity);
             SDL.setupJNI();
             String nativeVersion = SDLActivity.nativeGetVersion();
-            if (!"3.4.14".equals(nativeVersion)) {
-                throw new IllegalStateException("SDL Java bridge 3.4.14 does not match native SDL "
+            if (!"3.4.22".equals(nativeVersion)) {
+                throw new IllegalStateException("SDL Java bridge 3.4.22 does not match native SDL "
                         + nativeVersion);
             }
             SDLSurface sdlSurface = new SDLSurface(activity);
