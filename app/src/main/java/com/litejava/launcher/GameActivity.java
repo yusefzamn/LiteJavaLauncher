@@ -60,8 +60,9 @@ import org.json.JSONObject;
 
 /** Full-screen game: SurfaceView, customizable controls (keys, toggle keys, joystick), and settings. */
 public class GameActivity extends Activity implements SurfaceHolder.Callback {
-    private static final int GAME_WIDTH = 854;
-    private static final int GAME_HEIGHT = 480;
+    private static final int SCALE_MIN_PERCENT = 25;
+    private static final int SCALE_MAX_PERCENT = 100;
+    private static final int SCALE_DEFAULT_PERCENT = 60;
     private static final int LONG_PRESS_MS = 350;
     private static final String PREFS = "launcher_prefs";
     private static final String PREF_LAYOUT = "layout_v2";
@@ -88,15 +89,19 @@ public class GameActivity extends Activity implements SurfaceHolder.Callback {
     private boolean actionsEnabled = true;
     private boolean jvmStarted;
     private boolean surfaceReady;
+    private boolean rendererSurfaceInitialized;
+    private SurfaceView gameSurface;
+    private int scaleFactorPercent = SCALE_DEFAULT_PERCENT;
+    private float resolutionScaleFactor = SCALE_DEFAULT_PERCENT / 100.0f;
     private String versionId = "";
     private int javaVersion = 17;
     private boolean usesLwjgl3 = true;
     private int ramMb = 256;
-    private int renderWidth = GAME_WIDTH;
-    private int renderHeight = GAME_HEIGHT;
-    // Actual SurfaceHolder buffer dimensions; for LWJGL2 these are also native input dimensions.
-    private int surfaceBufferWidth = GAME_WIDTH;
-    private int surfaceBufferHeight = GAME_HEIGHT;
+    private int renderWidth;
+    private int renderHeight;
+    // Actual scaled buffer dimensions shared by framebuffer and both input paths.
+    private int surfaceBufferWidth;
+    private int surfaceBufferHeight;
     private float density;
     private float screenWdp;
     private float screenHdp;
@@ -391,12 +396,13 @@ public class GameActivity extends Activity implements SurfaceHolder.Callback {
         javaVersion = getIntent().getIntExtra("java_version", 17);
         usesLwjgl3 = getIntent().getBooleanExtra("uses_lwjgl3", true);
         ramMb = getIntent().getIntExtra("ram_mb", 512);
-        int renderScale = Math.max(40, Math.min(100,
-                getIntent().getIntExtra("render_scale_percent", 60)));
-        renderWidth = Math.max(2, ((GAME_WIDTH * renderScale / 100 + 1) / 2) * 2);
-        renderHeight = Math.max(2, ((GAME_HEIGHT * renderScale / 100 + 1) / 2) * 2);
-        surfaceBufferWidth = renderWidth;
-        surfaceBufferHeight = renderHeight;
+        scaleFactorPercent = Math.max(SCALE_MIN_PERCENT, Math.min(SCALE_MAX_PERCENT,
+                getIntent().getIntExtra("scale_factor_percent", SCALE_DEFAULT_PERCENT)));
+        resolutionScaleFactor = scaleFactorPercent / 100.0f;
+        renderWidth = 0;
+        renderHeight = 0;
+        surfaceBufferWidth = 0;
+        surfaceBufferHeight = 0;
         GameLog.start(versionId, getApplicationContext());
         prefs = getSharedPreferences(PREFS, MODE_PRIVATE);
         loadLayout();
@@ -405,9 +411,16 @@ public class GameActivity extends Activity implements SurfaceHolder.Callback {
         FrameLayout root = new FrameLayout(this);
         root.setMotionEventSplittingEnabled(true);
         SurfaceView surface = new SurfaceView(this);
-        surface.getHolder().setFixedSize(renderWidth, renderHeight);
-        logGameActivity("Selected render buffer: " + renderWidth + "x" + renderHeight, null);
+        gameSurface = surface;
+        logGameActivity("Pojav Scale Factor=" + scaleFactorPercent + "% ("
+                + resolutionScaleFactor + "x); awaiting measured Surface dimensions.", null);
         surface.getHolder().addCallback(this);
+        surface.addOnLayoutChangeListener((v, left, top, right, bottom,
+                                           oldLeft, oldTop, oldRight, oldBottom) -> {
+            if (right > left && bottom > top && surface.getHolder().getSurface().isValid()) {
+                surface.post(() -> requestScaledSurfaceBuffer(surface.getHolder()));
+            }
+        });
         logGameActivity("onCreate-surface-callback-registered", null);
         surface.addOnAttachStateChangeListener(new View.OnAttachStateChangeListener() {
             @Override
@@ -460,16 +473,39 @@ public class GameActivity extends Activity implements SurfaceHolder.Callback {
         logGameActivity("onCreate-complete", null);
     }
 
-    @Override
-    public void surfaceCreated(SurfaceHolder holder) {
-        logGameActivity("surfaceCreated-enter", null);
+    /** Pojav getDisplayFriendlyRes: multiply measured View size, then round down to even. */
+    private static int scaledSurfaceSide(int viewSide, float factor) {
+        int scaled = (int) (viewSide * factor);
+        if ((scaled & 1) != 0) scaled--;
+        return Math.max(2, scaled);
+    }
 
+    /** Request scaled Surface dimensions only after Android has measured the full-screen view. */
+    private void requestScaledSurfaceBuffer(SurfaceHolder holder) {
+        if (gameSurface == null) return;
+        int viewWidth = gameSurface.getWidth();
+        int viewHeight = gameSurface.getHeight();
+        if (viewWidth <= 0 || viewHeight <= 0) return;
+
+        renderWidth = scaledSurfaceSide(viewWidth, resolutionScaleFactor);
+        renderHeight = scaledSurfaceSide(viewHeight, resolutionScaleFactor);
+        if (surfaceBufferWidth != renderWidth || surfaceBufferHeight != renderHeight) {
+            logGameActivity("Pojav scale: View=" + viewWidth + "x" + viewHeight
+                    + " factor=" + resolutionScaleFactor + " buffer="
+                    + renderWidth + "x" + renderHeight, null);
+            holder.setFixedSize(renderWidth, renderHeight);
+        }
+    }
+
+    /** Initialize renderer/JVM only after surfaceChanged confirms the requested scaled buffer. */
+    private void initializeRendererSurface(SurfaceHolder holder) {
+        if (rendererSurfaceInitialized || surfaceBufferWidth <= 0 || surfaceBufferHeight <= 0) return;
+        rendererSurfaceInitialized = true;
         try {
-            final int inputWidth = usesLwjgl3 ? GAME_WIDTH : renderWidth;
-            final int inputHeight = usesLwjgl3 ? GAME_HEIGHT : renderHeight;
-            JvmBridge.setDisplaySize(inputWidth, inputHeight);
-            logGameActivity("Native logical/input size set to " + inputWidth + "x" + inputHeight
-                    + "; framebuffer=" + renderWidth + "x" + renderHeight, null);
+            JvmBridge.setDisplaySize(surfaceBufferWidth, surfaceBufferHeight);
+            logGameActivity("Scaled logical/input size=" + surfaceBufferWidth + "x" + surfaceBufferHeight
+                    + "; framebuffer=" + surfaceBufferWidth + "x" + surfaceBufferHeight
+                    + "; factor=" + resolutionScaleFactor, null);
             logGameActivity("before-prepare-PojavExec-renderer", null);
             JvmBridge.prepareRendererEnvironment(getApplicationContext(), usesLwjgl3);
             logGameActivity("after-prepare-renderer lwjgl3=" + usesLwjgl3, null);
@@ -484,25 +520,24 @@ public class GameActivity extends Activity implements SurfaceHolder.Callback {
             JvmBridge.setSurface(holder.getSurface());
             logGameActivity("after-setSurface", null);
             if (usesLwjgl3) {
-                // This is Minecraft's logical window size. The EGL framebuffer remains renderWidth x renderHeight.
-                CallbackBridge.sendScreenSize(GAME_WIDTH, GAME_HEIGHT);
-                logGameActivity("PojavExec logical input size set to "
-                        + GAME_WIDTH + "x" + GAME_HEIGHT, null);
+                CallbackBridge.sendScreenSize(surfaceBufferWidth, surfaceBufferHeight);
+                logGameActivity("PojavExec logical/input size set to "
+                        + surfaceBufferWidth + "x" + surfaceBufferHeight, null);
             }
             surfaceReady = true;
             ensureInventoryFrame();
         } catch (Throwable error) {
+            rendererSurfaceInitialized = false;
+            surfaceReady = false;
             logGameActivity("FAIL-renderer-surface-initialization", error);
             if (usesLwjgl3) {
-                try {
-                    JREUtils.releaseBridgeWindow();
-                } catch (Throwable cleanupError) {
+                try { JREUtils.releaseBridgeWindow(); }
+                catch (Throwable cleanupError) {
                     logGameActivity("FAIL-release-PojavExec-window-after-init-error", cleanupError);
                 }
             }
-            try {
-                JvmBridge.clearSurface();
-            } catch (Throwable cleanupError) {
+            try { JvmBridge.clearSurface(); }
+            catch (Throwable cleanupError) {
                 logGameActivity("FAIL-clear-LiteJava-window-after-init-error", cleanupError);
             }
             showGameActivityFailure(
@@ -516,7 +551,6 @@ public class GameActivity extends Activity implements SurfaceHolder.Callback {
             final String v = versionId == null ? "" : versionId;
             final int j = javaVersion;
             final int r = ramMb;
-
             logGameActivity("before-startFromRuntime-thread", null);
             new Thread(() -> {
                 try {
@@ -532,26 +566,40 @@ public class GameActivity extends Activity implements SurfaceHolder.Callback {
     }
 
     @Override
+    public void surfaceCreated(SurfaceHolder holder) {
+        logGameActivity("surfaceCreated-enter", null);
+        surfaceReady = false;
+        rendererSurfaceInitialized = false;
+        surfaceBufferWidth = 0;
+        surfaceBufferHeight = 0;
+        if (gameSurface != null) gameSurface.post(() -> requestScaledSurfaceBuffer(holder));
+    }
+
+    @Override
     public void surfaceChanged(SurfaceHolder holder, int format, int width, int height) {
-        if (width > 0 && height > 0) {
-            surfaceBufferWidth = width;
-            surfaceBufferHeight = height;
-            // LWJGL2 reports the EGL/NativeWindow buffer as its display mode. Keep
-            // the native event queue clamp and Java mapping tied to that real size.
-            if (!usesLwjgl3) {
-                JvmBridge.setDisplaySize(width, height);
-            }
-        }
+        if (width <= 0 || height <= 0) return;
+        surfaceBufferWidth = width;
+        surfaceBufferHeight = height;
+        requestScaledSurfaceBuffer(holder);
+        boolean matchesScaledBuffer = renderWidth > 0 && renderHeight > 0
+                && width == renderWidth && height == renderHeight;
         logGameActivity("surfaceChanged format=" + format
                 + " actualBuffer=" + width + "x" + height
-                + " logicalInput=" + inputWidth() + "x" + inputHeight()
-                + " selectedBuffer=" + renderWidth + "x" + renderHeight, null);
+                + " view=" + (gameSurface == null ? "unknown" :
+                        gameSurface.getWidth() + "x" + gameSurface.getHeight())
+                + " scale=" + resolutionScaleFactor
+                + " expectedBuffer=" + renderWidth + "x" + renderHeight
+                + " matched=" + matchesScaledBuffer, null);
+        if (matchesScaledBuffer) initializeRendererSurface(holder);
     }
 
     @Override
     public void surfaceDestroyed(SurfaceHolder holder) {
         logGameActivity("surfaceDestroyed-enter", null);
         surfaceReady = false;
+        rendererSurfaceInitialized = false;
+        surfaceBufferWidth = 0;
+        surfaceBufferHeight = 0;
         ensureInventoryFrame();
         if (usesLwjgl3) {
             try {
@@ -629,25 +677,24 @@ public class GameActivity extends Activity implements SurfaceHolder.Callback {
     // ---------- Surface touch: tap = place, long press = break, drag = camera ----------
 
     private int inputWidth() {
-        return usesLwjgl3 ? GAME_WIDTH : surfaceBufferWidth;
+        return Math.max(2, surfaceBufferWidth > 0 ? surfaceBufferWidth : renderWidth);
     }
 
     private int inputHeight() {
-        return usesLwjgl3 ? GAME_HEIGHT : surfaceBufferHeight;
+        return Math.max(2, surfaceBufferHeight > 0 ? surfaceBufferHeight : renderHeight);
     }
 
     private int gameX(View v, float x) {
         int width = inputWidth();
-        int viewWidth = Math.max(1, v.getWidth());
-        int mapped = (int) Math.floor((double) x * width / viewWidth);
+        // Use the same factor as Surface buffer sizing, like PojavLauncher.
+        int mapped = (int) Math.floor(x * resolutionScaleFactor);
         return Math.max(0, Math.min(width - 1, mapped));
     }
 
     private int gameY(View v, float y) {
         int height = inputHeight();
-        int viewHeight = Math.max(1, v.getHeight());
         // Android and GLFW cursor coordinates both start at the top-left; do not invert Y.
-        int mapped = (int) Math.floor((double) y * height / viewHeight);
+        int mapped = (int) Math.floor(y * resolutionScaleFactor);
         return Math.max(0, Math.min(height - 1, mapped));
     }
 
@@ -1092,8 +1139,8 @@ public class GameActivity extends Activity implements SurfaceHolder.Callback {
                         && overlay.getWidth() > 0 && overlay.getHeight() > 0) {
                     float dx = e.getX() - last[0];
                     float dy = e.getY() - last[1];
-                    int gameDx = Math.round(dx * GAME_WIDTH / overlay.getWidth());
-                    int gameDy = Math.round(dy * GAME_HEIGHT / overlay.getHeight());
+                    int gameDx = Math.round(dx * resolutionScaleFactor);
+                    int gameDy = Math.round(dy * resolutionScaleFactor);
                     if (gameDx != 0 || gameDy != 0) moveCursorBy(gameDx, gameDy);
                 }
                 mouseDragPoints.put(c.id, new float[] {e.getX(), e.getY()});
@@ -1135,8 +1182,8 @@ public class GameActivity extends Activity implements SurfaceHolder.Callback {
             boolean held = c.toggle ? latched.contains(c.id) : v.isPressed();
             if (c.dragAim && held && last != null && overlay != null
                     && overlay.getWidth() > 0 && overlay.getHeight() > 0) {
-                int gameDx = Math.round((e.getX() - last[0]) * GAME_WIDTH / overlay.getWidth());
-                int gameDy = Math.round((e.getY() - last[1]) * GAME_HEIGHT / overlay.getHeight());
+                int gameDx = Math.round((e.getX() - last[0]) * resolutionScaleFactor);
+                int gameDy = Math.round((e.getY() - last[1]) * resolutionScaleFactor);
                 if (gameDx != 0 || gameDy != 0) moveCursorBy(gameDx, gameDy);
             }
             mouseDragPoints.put(c.id, new float[] {e.getX(), e.getY()});

@@ -111,7 +111,7 @@ Java_org_lwjgl_opengl_LinuxDisplay_nGetAvailableDisplayModes(JNIEnv *env, jclass
 JNIEXPORT jobject JNICALL
 Java_org_lwjgl_opengl_LinuxDisplay_nGetCurrentXRandrMode(JNIEnv *env, jclass cls, jlong display, jint screen) {
     (void)cls; (void)display; (void)screen;
-    return make_mode(env, 854, 480);
+    return make_mode(env, litejava_egl_get_width(), litejava_egl_get_height());
 }
 
 

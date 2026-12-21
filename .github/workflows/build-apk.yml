@@ -11,6 +11,7 @@ on:
       - fix/egl-config-fallback-diagnostics
       - fix/mc-1.20.1-pojav-bridge
       - fix/touch-world-load-watchdog
+      - feat/pojav-resolution-scaling
   workflow_dispatch:
 
 jobs:
@@ -70,28 +71,45 @@ jobs:
             exit 1
           fi
 
-      - name: Verify touch and world-load diagnostics are present
+      - name: Verify touch, world-load and Pojav resolution scaling
         run: |
           python3 - <<'PY'
           from pathlib import Path
           checks = {
               "app/src/main/java/com/litejava/launcher/GameActivity.java": [
-                  "TOUCH_MAP", "getLocationOnScreen", "mappingDelta"
+                  "TOUCH_MAP", "getLocationOnScreen", "mappingDelta",
+                  "resolutionScaleFactor", "scaledSurfaceSide",
+                  "CallbackBridge.sendScreenSize(surfaceBufferWidth, surfaceBufferHeight)"
               ],
               "app/src/main/java/org/lwjgl/glfw/CallbackBridge.java": [
-                  "TOUCH_GLFW"
+                  "TOUCH_GLFW", "windowWidth", "windowHeight",
+                  "Math.min(windowWidth - 1.0f", "Math.min(windowHeight - 1.0f"
               ],
               "app/src/main/cpp/jvm_bridge.c": [
                   "TOUCH_NATIVE", "VM_DIAG", "Thread.getAllStackTraces",
-                  "JVM heap selection"
+                  "JVM heap selection", "-Dglfwstub.windowWidth=",
+                  "-Dglfwstub.windowHeight="
+              ],
+              "app/src/main/cpp/glfw_android.c": [
+                  "litejava_get_display_width()", "litejava_get_display_height()"
+              ],
+              "app/src/main/cpp/lwjgl_display_stubs.c": [
+                  "make_mode(env, litejava_egl_get_width(), litejava_egl_get_height())"
+              ],
+              "app/src/main/java/com/litejava/launcher/MainActivity.java": [
+                  "setupScaleFactor()", "SCALE_MIN_PERCENT = 25",
+                  "SCALE_MAX_PERCENT = 100", "seekScale"
+              ],
+              "app/src/main/res/layout/activity_main.xml": [
+                  "seekScale", "tvScaleValue"
               ],
           }
           for filename, needles in checks.items():
               text = Path(filename).read_text()
               missing = [needle for needle in needles if needle not in text]
               if missing:
-                  raise SystemExit(f"{filename} missing diagnostics: {missing}")
-              print(f"Verified diagnostics: {filename}")
+                  raise SystemExit(f"{filename} missing diagnostics/scaling contract: {missing}")
+              print(f"Verified diagnostics/scaling: {filename}")
           PY
 
       - name: Build Debug APK
