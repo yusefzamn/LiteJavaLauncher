@@ -405,6 +405,18 @@ jobs:
                   raise SystemExit(f"{name} is missing SDL3 integration: {missing}")
           if not re.search(r'"lwjgl-stb": \("[0-9a-f]{40}", 204174\)', Path(".github/workflows/build-apk.yml").read_text()):
               raise SystemExit("Invalid LWJGL STB SHA-1 metadata")
+          import zipfile
+          expected_natives = {"liblwjgl.so", "liblwjgl_opengl.so", "liblwjgl_stb.so", "liblwjgl_vma.so", "libSDL3.so"}
+          bundled_natives = set()
+          for archive in asset_dir.glob("*.jar"):
+              with zipfile.ZipFile(archive) as jar:
+                  bundled_natives.update(Path(name).name for name in jar.namelist() if name.endswith(".so"))
+          missing_natives = sorted(expected_natives - bundled_natives)
+          if missing_natives:
+              raise SystemExit("LWJGL Android archives lack required native libraries: " + repr(missing_natives))
+          if "liblwjgl_sdl.so" in bundled_natives:
+              raise SystemExit("Unexpected SDL JNI library; SDL binding loads libSDL3.so directly")
+          print("Verified actual SDL3/LWJGL Android native payloads:", ", ".join(sorted(bundled_natives)))
           print("Verified SDL3 3.4.14 / LWJGL 3.4.3 ARM64 integration contracts.")
           PY
 
