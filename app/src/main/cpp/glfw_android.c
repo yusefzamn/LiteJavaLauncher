@@ -14,6 +14,7 @@
 #include <time.h>
 #include <dlfcn.h>
 #include <stdint.h>
+#include <stdio.h>
 #include <pthread.h>
 #include "touch_queue.h"
 
@@ -360,6 +361,12 @@ static void record_frame_metrics(uint64_t frame_start_ns, uint64_t swap_ns) {
                 ? (double) perf_interval_total_ns / (double) perf_interval_count / 1000000.0 : 0.0;
         double avg_swap_ms = perf_frames
                 ? (double) perf_swap_total_ns / (double) perf_frames / 1000000.0 : 0.0;
+        fprintf(stderr,
+                "[LITEJAVA_PERF] LWJGL3 frame stats: fps=%.1f avgFrame=%.2fms "
+                "maxFrameGap=%.2fms avgEglSwap=%.2fms maxEglSwap=%.2fms\n",
+                fps, avg_frame_ms, (double) perf_interval_max_ns / 1000000.0,
+                avg_swap_ms, (double) perf_swap_max_ns / 1000000.0);
+        fflush(stderr);
         __android_log_print(ANDROID_LOG_INFO, "litejava-perf",
                 "LWJGL3 frame stats: fps=%.1f avgFrame=%.2fms maxFrameGap=%.2fms "
                 "avgEglSwap=%.2fms maxEglSwap=%.2fms",
