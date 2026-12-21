@@ -35,6 +35,8 @@ static char g_game_dir[1024];
 static char g_native_lib_dir[1024];
 static char g_result[600];
 
+static void report(const char *msg);
+
 static void preload_dir(const char *dir) {
     DIR *d = opendir(dir);
     if (d == NULL) return;
