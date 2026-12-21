@@ -196,10 +196,10 @@ EGLAPI EGLBoolean EGLAPIENTRY eglChooseConfig(
 
     EGLBoolean result = g_real_choose_config(
             display, attributes, configs, config_size, num_config);
-    if ((result == EGL_TRUE && (num_config == NULL || *num_config > 0)) ||
-        !gles_compat_enabled() || num_config == NULL) {
+    if (result == EGL_TRUE && (num_config == NULL || *num_config > 0)) {
         return result;
     }
+    if (!gles_compat_enabled()) return result;
 
     EGLint normalized[64];
     if (!normalize_choose_config(attributes, normalized,
