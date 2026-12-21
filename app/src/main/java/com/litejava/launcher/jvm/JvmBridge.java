@@ -752,7 +752,8 @@ private static void installLibGl(Context context, File destDir) throws Exception
                 }
             }
         }
-        lines.add("preferredGraphicsBackend:" + preference);
+        String optionLine = "preferredGraphicsBackend:\"" + preference + "\"";
+        lines.add(optionLine);
         try (OutputStreamWriter writer = new OutputStreamWriter(
                 new FileOutputStream(options, false), "UTF-8")) {
             for (String line : lines) {
@@ -763,6 +764,7 @@ private static void installLibGl(Context context, File destDir) throws Exception
         }
 
         return "requested=" + requested + " applied=" + preference
+                + " optionLine=" + optionLine
                 + " Vulkan feature version=0x" + Integer.toHexString(vulkanVersion)
                 + " supportsVulkan12=" + supportsVulkan12;
     }
