@@ -190,15 +190,16 @@ public class MainActivity extends Activity {
      */
     private int ramMaxMb() {
         if (totalRamMb <= 2048) return 512;
-        if (totalRamMb <= 3072) return 768;
-        if (totalRamMb <= 4096) return 1024;
-        if (totalRamMb <= 6144) return 1536;
+        if (totalRamMb <= 4096) return 768;
+        if (totalRamMb <= 6144) return 1280;
+        if (totalRamMb <= 8192) return 1536;
         return 2048;
     }
 
     private int recommendedRamMb() {
-        if (totalRamMb >= 6144) return 1536;
-        if (totalRamMb >= 4096) return 1024;
+        if (totalRamMb > 8192) return 2048;
+        if (totalRamMb > 6144) return 1536;
+        if (totalRamMb > 4096) return 1280;
         if (totalRamMb > 2048) return 768;
         return 512;
     }
