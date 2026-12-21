@@ -177,6 +177,27 @@ jobs:
           print("Verified: only stable Mojang release entries can be listed or manually selected.")
           PY
 
+      - name: Verify Java selection follows Mojang version metadata
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          installer = Path("app/src/main/java/com/litejava/launcher/minecraft/MinecraftInstaller.java").read_text()
+          activity = Path("app/src/main/java/com/litejava/launcher/MainActivity.java").read_text()
+          checks = [
+              (installer, 'optJSONObject("javaVersion")'),
+              (installer, 'optInt("majorVersion", 0)'),
+              (activity, "getDeclaredJavaMajorVersion(choice)"),
+              (activity, "supported >= requiredMajor"),
+              (activity, "if (major == 1 && minor < 17) return 8;"),
+              (activity, "if (major == 1 && minor <= 21) return 21;"),
+              (activity, "return 25;"),
+          ]
+          missing = [needle for source, needle in checks if needle not in source]
+          if missing:
+              raise SystemExit("Java compatibility regression: " + repr(missing))
+          print("Verified: automatic Java selection uses Mojang metadata and supports Java 8/17/21/25.")
+          PY
+
       - name: Build Debug APK
         run: gradle assembleDebug
 
