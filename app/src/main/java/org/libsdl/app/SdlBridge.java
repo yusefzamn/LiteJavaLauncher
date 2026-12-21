@@ -20,6 +20,8 @@ public final class SdlBridge {
 
     public static boolean isEnabled() { return enabled; }
     public static boolean isGrabbed() { return mouseGrabbed; }
+
+    // SDLActivity calls this when Minecraft enables or disables relative mouse mode.
     static void setMouseGrabbed(boolean grabbed) { mouseGrabbed = grabbed; }
 
     public static synchronized void initialize(Activity activity, ViewGroup layout,
