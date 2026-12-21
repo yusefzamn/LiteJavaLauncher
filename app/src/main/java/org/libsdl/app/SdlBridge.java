@@ -10,7 +10,6 @@ import android.view.ViewGroup;
 /** SDL3 Android lifecycle and input adapter for LiteJavaLauncher. */
 public final class SdlBridge {
     private static volatile boolean enabled;
-    private static volatile boolean mouseGrabbed;
     private static volatile int width = 854;
     private static volatile int height = 480;
     private static volatile float cursorX;
@@ -19,8 +18,10 @@ public final class SdlBridge {
     private SdlBridge() {}
 
     public static boolean isEnabled() { return enabled; }
-    public static boolean isGrabbed() { return mouseGrabbed; }
-    static void setMouseGrabbed(boolean grabbed) { mouseGrabbed = grabbed; }
+    /** Read SDL's actual relative-mouse mode, which Minecraft toggles when grabbing the camera. */
+    public static boolean isGrabbed() {
+        return enabled && SDLActivity.getMotionListener().inRelativeMode();
+    }
 
     public static synchronized void initialize(Activity activity, ViewGroup layout,
                                                Surface surface, int surfaceWidth,
@@ -56,7 +57,6 @@ public final class SdlBridge {
                     + width + "x" + height);
         } catch (Throwable error) {
             enabled = false;
-            mouseGrabbed = false;
             Log.e("LiteJavaSDL", "SDL3 bridge initialization failed", error);
             throw new IllegalStateException("SDL3 bridge initialization failed: "
                     + error.getClass().getSimpleName() + ": " + error.getMessage(), error);
@@ -77,7 +77,6 @@ public final class SdlBridge {
     public static void onSurfaceDestroyed(SurfaceHolder holder) {
         if (!enabled || SDLActivity.getSDLSurface() == null) return;
         SDLActivity.getSDLSurface().surfaceDestroyed(holder);
-        mouseGrabbed = false;
     }
 
     public static void setFocused(boolean focused) {
@@ -171,7 +170,6 @@ public final class SdlBridge {
 
     public static void onPause() {
         if (enabled) {
-            mouseGrabbed = false;
             SDLActivity.nativePause();
         }
     }
