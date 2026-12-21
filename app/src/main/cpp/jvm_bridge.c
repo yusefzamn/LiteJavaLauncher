@@ -65,6 +65,209 @@ static void report(const char *msg) {
     fflush(stderr);
 }
 
+/* Debug watchdog for long Minecraft world-load stalls. It runs inside the
+ * embedded HotSpot VM, not Android ART, so its thread states and heap figures
+ * describe the actual game runtime. */
+static volatile int g_watchdog_stop = 0;
+
+static void report_process_memory(void) {
+    FILE *fp = fopen("/proc/self/status", "r");
+    if (fp != NULL) {
+        char line[256];
+        while (fgets(line, sizeof(line), fp) != NULL) {
+            if (strncmp(line, "VmRSS:", 6) == 0
+                    || strncmp(line, "VmHWM:", 6) == 0
+                    || strncmp(line, "VmSize:", 7) == 0) {
+                char message[320];
+                snprintf(message, sizeof(message), "VM_DIAG process %s", line);
+                report(message);
+            }
+        }
+        fclose(fp);
+    }
+    fp = fopen("/proc/meminfo", "r");
+    if (fp != NULL) {
+        char line[256];
+        while (fgets(line, sizeof(line), fp) != NULL) {
+            if (strncmp(line, "MemAvailable:", 13) == 0) {
+                char message[320];
+                snprintf(message, sizeof(message), "VM_DIAG device %s", line);
+                report(message);
+                break;
+            }
+        }
+        fclose(fp);
+    }
+}
+
+static void dump_game_vm_threads(JNIEnv *env, int sample) {
+    jclass thread_cls = (*env)->FindClass(env, "java/lang/Thread");
+    jclass runtime_cls = (*env)->FindClass(env, "java/lang/Runtime");
+    jclass map_cls = (*env)->FindClass(env, "java/util/Map");
+    jclass set_cls = (*env)->FindClass(env, "java/util/Set");
+    jclass iterator_cls = (*env)->FindClass(env, "java/util/Iterator");
+    jclass entry_cls = (*env)->FindClass(env, "java/util/Map$Entry");
+    jclass object_cls = (*env)->FindClass(env, "java/lang/Object");
+    if (thread_cls == NULL || runtime_cls == NULL || map_cls == NULL
+            || set_cls == NULL || iterator_cls == NULL || entry_cls == NULL
+            || object_cls == NULL || (*env)->ExceptionCheck(env)) {
+        clear_exception(env);
+        report("VM_DIAG unable to resolve Java diagnostic classes");
+        return;
+    }
+
+    jmethodID all_stacks = (*env)->GetStaticMethodID(
+            env, thread_cls, "getAllStackTraces", "()Ljava/util/Map;");
+    jmethodID get_name = (*env)->GetMethodID(env, thread_cls, "getName", "()Ljava/lang/String;");
+    jmethodID get_state = (*env)->GetMethodID(
+            env, thread_cls, "getState", "()Ljava/lang/Thread$State;");
+    jmethodID map_size = (*env)->GetMethodID(env, map_cls, "size", "()I");
+    jmethodID entry_set = (*env)->GetMethodID(
+            env, map_cls, "entrySet", "()Ljava/util/Set;");
+    jmethodID set_iterator = (*env)->GetMethodID(
+            env, set_cls, "iterator", "()Ljava/util/Iterator;");
+    jmethodID has_next = (*env)->GetMethodID(env, iterator_cls, "hasNext", "()Z");
+    jmethodID next = (*env)->GetMethodID(
+            env, iterator_cls, "next", "()Ljava/lang/Object;");
+    jmethodID entry_key = (*env)->GetMethodID(
+            env, entry_cls, "getKey", "()Ljava/lang/Object;");
+    jmethodID entry_value = (*env)->GetMethodID(
+            env, entry_cls, "getValue", "()Ljava/lang/Object;");
+    jmethodID object_to_string = (*env)->GetMethodID(
+            env, object_cls, "toString", "()Ljava/lang/String;");
+    if (all_stacks == NULL || get_name == NULL || get_state == NULL
+            || map_size == NULL || entry_set == NULL || set_iterator == NULL
+            || has_next == NULL || next == NULL || entry_key == NULL
+            || entry_value == NULL || object_to_string == NULL
+            || (*env)->ExceptionCheck(env)) {
+        clear_exception(env);
+        report("VM_DIAG unable to resolve Java diagnostic methods");
+        return;
+    }
+
+    jobject runtime = (*env)->CallStaticObjectMethod(
+            env, runtime_cls, (*env)->GetStaticMethodID(
+                    env, runtime_cls, "getRuntime", "()Ljava/lang/Runtime;"));
+    jlong heap_total = 0, heap_free = 0, heap_max = 0;
+    if (runtime != NULL && !(*env)->ExceptionCheck(env)) {
+        jclass cls = runtime_cls;
+        jmethodID total = (*env)->GetMethodID(cls, "totalMemory", "()J");
+        jmethodID free_mem = (*env)->GetMethodID(cls, "freeMemory", "()J");
+        jmethodID max_mem = (*env)->GetMethodID(cls, "maxMemory", "()J");
+        if (total && free_mem && max_mem) {
+            heap_total = (*env)->CallLongMethod(env, runtime, total);
+            heap_free = (*env)->CallLongMethod(env, runtime, free_mem);
+            heap_max = (*env)->CallLongMethod(env, runtime, max_mem);
+        }
+    }
+    clear_exception(env);
+
+    jobject stacks = (*env)->CallStaticObjectMethod(env, thread_cls, all_stacks);
+    if (stacks == NULL || (*env)->ExceptionCheck(env)) {
+        clear_exception(env);
+        report("VM_DIAG Thread.getAllStackTraces failed (possibly blocked at a VM safepoint)");
+        if (runtime) (*env)->DeleteLocalRef(env, runtime);
+        return;
+    }
+    jint thread_count = (*env)->CallIntMethod(env, stacks, map_size);
+    clear_exception(env);
+    char summary[320];
+    snprintf(summary, sizeof(summary),
+             "VM_DIAG sample=%d threads=%d heapUsed=%lldMB heapCommitted=%lldMB heapMax=%lldMB",
+             sample, (int) thread_count,
+             (long long) ((heap_total - heap_free) / (1024 * 1024)),
+             (long long) (heap_total / (1024 * 1024)),
+             (long long) (heap_max / (1024 * 1024)));
+    report(summary);
+    report_process_memory();
+
+    jobject entries = (*env)->CallObjectMethod(env, stacks, entry_set);
+    jobject iterator = entries ? (*env)->CallObjectMethod(env, entries, set_iterator) : NULL;
+    clear_exception(env);
+    int emitted = 0;
+    while (iterator != NULL && (*env)->CallBooleanMethod(env, iterator, has_next)
+            && emitted < 64) {
+        jobject entry = (*env)->CallObjectMethod(env, iterator, next);
+        jobject thread = entry ? (*env)->CallObjectMethod(env, entry, entry_key) : NULL;
+        jobject trace = entry ? (*env)->CallObjectMethod(env, entry, entry_value) : NULL;
+        clear_exception(env);
+        if (thread != NULL && trace != NULL) {
+            jstring name = (jstring) (*env)->CallObjectMethod(env, thread, get_name);
+            jobject state = (*env)->CallObjectMethod(env, thread, get_state);
+            jstring state_text = state ? (jstring) (*env)->CallObjectMethod(
+                    env, state, object_to_string) : NULL;
+            const char *name_chars = name ? (*env)->GetStringUTFChars(env, name, NULL) : NULL;
+            const char *state_chars = state_text
+                    ? (*env)->GetStringUTFChars(env, state_text, NULL) : NULL;
+            char header[512];
+            snprintf(header, sizeof(header), "VM_THREAD name=%s state=%s",
+                    name_chars ? name_chars : "(unknown)",
+                    state_chars ? state_chars : "(unknown)");
+            report(header);
+            if (name_chars) (*env)->ReleaseStringUTFChars(env, name, name_chars);
+            if (state_chars) (*env)->ReleaseStringUTFChars(env, state_text, state_chars);
+
+            jsize frame_count = (*env)->GetArrayLength(env, (jarray) trace);
+            if (frame_count > 6) frame_count = 6;
+            for (jsize i = 0; i < frame_count; i++) {
+                jobject frame = (*env)->GetObjectArrayElement(
+                        env, (jobjectArray) trace, i);
+                jstring frame_text = frame ? (jstring) (*env)->CallObjectMethod(
+                        env, frame, object_to_string) : NULL;
+                const char *frame_chars = frame_text
+                        ? (*env)->GetStringUTFChars(env, frame_text, NULL) : NULL;
+                if (frame_chars != NULL) {
+                    char line[1024];
+                    snprintf(line, sizeof(line), "  at %.900s", frame_chars);
+                    report(line);
+                    (*env)->ReleaseStringUTFChars(env, frame_text, frame_chars);
+                }
+                if (frame_text) (*env)->DeleteLocalRef(env, frame_text);
+                if (frame) (*env)->DeleteLocalRef(env, frame);
+                clear_exception(env);
+            }
+            if (name) (*env)->DeleteLocalRef(env, name);
+            if (state) (*env)->DeleteLocalRef(env, state);
+            if (state_text) (*env)->DeleteLocalRef(env, state_text);
+        }
+        if (thread) (*env)->DeleteLocalRef(env, thread);
+        if (trace) (*env)->DeleteLocalRef(env, trace);
+        if (entry) (*env)->DeleteLocalRef(env, entry);
+        clear_exception(env);
+        emitted++;
+    }
+
+    if (iterator) (*env)->DeleteLocalRef(env, iterator);
+    if (entries) (*env)->DeleteLocalRef(env, entries);
+    (*env)->DeleteLocalRef(env, stacks);
+    if (runtime) (*env)->DeleteLocalRef(env, runtime);
+    (*env)->DeleteLocalRef(env, object_cls);
+    (*env)->DeleteLocalRef(env, entry_cls);
+    (*env)->DeleteLocalRef(env, iterator_cls);
+    (*env)->DeleteLocalRef(env, set_cls);
+    (*env)->DeleteLocalRef(env, map_cls);
+    (*env)->DeleteLocalRef(env, runtime_cls);
+    (*env)->DeleteLocalRef(env, thread_cls);
+}
+
+static void *jvm_watchdog_thread(void *unused) {
+    (void) unused;
+    JNIEnv *env = NULL;
+    if (g_vm == NULL || (*g_vm)->AttachCurrentThread(g_vm, &env, NULL) != JNI_OK
+            || env == NULL) {
+        report("VM_DIAG watchdog could not attach to embedded JVM");
+        return NULL;
+    }
+    int sample = 0;
+    while (!__atomic_load_n(&g_watchdog_stop, __ATOMIC_RELAXED)) {
+        sleep(sample == 0 ? 12 : 20);
+        if (__atomic_load_n(&g_watchdog_stop, __ATOMIC_RELAXED)) break;
+        dump_game_vm_threads(env, ++sample);
+    }
+    (*g_vm)->DetachCurrentThread(g_vm);
+    return NULL;
+}
+
 static void launch_main(JNIEnv *env) {
     char internal[256];
     snprintf(internal, sizeof internal, "%s", g_main);
@@ -447,7 +650,18 @@ static void *jvm_thread(void *unused) {
     }
     report(g_result);
     sem_post(&g_done);
+
+    pthread_t watchdog;
+    __atomic_store_n(&g_watchdog_stop, 0, __ATOMIC_RELAXED);
+    if (pthread_create(&watchdog, NULL, jvm_watchdog_thread, NULL) == 0) {
+        pthread_detach(watchdog);
+        report("VM_DIAG watchdog started: first thread/heap snapshot in 12 seconds, then every 20 seconds");
+    } else {
+        report("VM_DIAG watchdog thread creation failed");
+    }
+
     launch_main(env);
+    __atomic_store_n(&g_watchdog_stop, 1, __ATOMIC_RELAXED);
     (*g_vm)->DetachCurrentThread(g_vm);
     return NULL;
 }
@@ -494,7 +708,26 @@ Java_com_litejava_launcher_jvm_JvmBridge_startJvm(JNIEnv *env, jclass clazz, jst
                                                   jstring mainClass, jstring args, jstring logPath,
                                                   jint ramMb, jstring tempDir, jstring gameDir, jstring nativeLibDir) {
     (void)clazz;
+    long page_count = sysconf(_SC_PHYS_PAGES);
+    long page_size = sysconf(_SC_PAGESIZE);
+    long long total_ram_mb = page_count > 0 && page_size > 0
+            ? ((long long) page_count * (long long) page_size) / (1024 * 1024) : 0;
     g_xmx_mb = ramMb < 512 ? 512 : (int)ramMb;
+    /* Leave native/EGL/GL4ES headroom on phones with <=4GB physical RAM. */
+    if (total_ram_mb > 0 && total_ram_mb <= 4096 && g_xmx_mb > 768) {
+        char cap_message[192];
+        snprintf(cap_message, sizeof(cap_message),
+                 "JVM heap safety cap: requested=%dMB totalRAM=%lldMB capped=768MB",
+                 g_xmx_mb, total_ram_mb);
+        report(cap_message);
+        g_xmx_mb = 768;
+    } else {
+        char heap_message[160];
+        snprintf(heap_message, sizeof(heap_message),
+                 "JVM heap selection: Xmx=%dMB totalRAM=%lldMB",
+                 g_xmx_mb, total_ram_mb);
+        report(heap_message);
+    }
     const char *s_home = (*env)->GetStringUTFChars(env, javaHome, NULL);
     const char *s_lib = (*env)->GetStringUTFChars(env, libjvmPath, NULL);
     const char *s_cp = (*env)->GetStringUTFChars(env, classpath, NULL);
