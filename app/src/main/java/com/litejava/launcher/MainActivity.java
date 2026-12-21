@@ -56,6 +56,7 @@ public class MainActivity extends Activity {
     private static final String PREF_JAVA_SELECTION = "java_runtime_selection";
     private static final String PREF_MINECRAFT_VERSION = "minecraft_version_selection";
     private static final String PREF_RAM = "ram_mb";
+    private static final String PREF_RENDER_SCALE = "render_scale_percent";
     private static final String PREF_ACCOUNT = "account_mode";
     private static final String PREF_PLAYER = "offline_player_name";
     private static final int RAM_STEP_MB = 64;
@@ -68,6 +69,8 @@ public class MainActivity extends Activity {
     private Button btnInstallJava, btnCheckJava;
     private Spinner javaVersionPicker;
     private TextView tvJavaVersions;
+    private Spinner resolutionPicker;
+    private TextView tvResolutionInfo;
     private SeekBar seekRam;
     private Spinner accountModePicker;
     private EditText offlinePlayerName;
@@ -94,6 +97,7 @@ public class MainActivity extends Activity {
         tvDeviceInfo.setText("Android " + Build.VERSION.RELEASE + " • " + Build.MANUFACTURER + " "
                 + Build.MODEL + "\nRAM الإجمالي: " + totalRamMb + " MB");
         setupRam();
+        setupResolution();
         setupPresets();
         setupAccount();
         setupActions();
@@ -156,6 +160,8 @@ public class MainActivity extends Activity {
         seekRam = findViewById(R.id.seekRam);
         tvRamValue = findViewById(R.id.tvRamValue);
         tvConfigSummary = findViewById(R.id.tvConfigSummary);
+        resolutionPicker = findViewById(R.id.resolutionPicker);
+        tvResolutionInfo = findViewById(R.id.tvResolutionInfo);
         accountModePicker = findViewById(R.id.accountModePicker);
         offlinePlayerName = findViewById(R.id.offlinePlayerName);
         tvLogs = findViewById(R.id.tvLogs);
@@ -168,28 +174,18 @@ public class MainActivity extends Activity {
     // ---------- Performance ----------
 
     private int ramMaxMb() {
-        ActivityManager am = (ActivityManager) getSystemService(ACTIVITY_SERVICE);
-        ActivityManager.MemoryInfo memory = new ActivityManager.MemoryInfo();
-        if (am != null) am.getMemoryInfo(memory);
-
-        int totalMb = (int) Math.max(512, memory.totalMem / (1024L * 1024L));
-        int availableMb = (int) Math.max(0, memory.availMem / (1024L * 1024L));
-        int thresholdMb = (int) Math.max(0, memory.threshold / (1024L * 1024L));
-        int systemReserveMb = Math.max(512, thresholdMb + 256);
-        int totalCapMb = (int) (totalMb * 0.60f);
-        int availableCapMb = availableMb - systemReserveMb;
-        int cap = Math.min(totalCapMb, Math.max(RAM_MIN_MB, availableCapMb));
-
-        if (memory.lowMemory) cap = Math.min(cap, 768);
-        cap = Math.min(4096, Math.max(RAM_MIN_MB, cap));
-        return Math.max(RAM_MIN_MB, (cap / RAM_STEP_MB) * RAM_STEP_MB);
+        // Keep the slider range stable; clamp the actual heap using live free memory at launch.
+        int cap = Math.min(2048, (int) (totalRamMb * 0.55f));
+        cap = Math.max(512, cap);
+        return Math.max(512, (cap / RAM_STEP_MB) * RAM_STEP_MB);
     }
 
     private int recommendedRamMb() {
         if (totalRamMb >= 6144) return 1536;
         if (totalRamMb >= 4096) return 1280;
         if (totalRamMb >= 2560) return 1024;
-        return 768;
+        if (totalRamMb >= 2048) return 768;
+        return 512;
     }
 
     private void setupRam() {
@@ -206,7 +202,9 @@ public class MainActivity extends Activity {
         showRam(RAM_MIN_MB + seekRam.getProgress() * RAM_STEP_MB);
         seekRam.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
             @Override public void onProgressChanged(SeekBar s, int p, boolean fromUser) {
-                showRam(RAM_MIN_MB + p * RAM_STEP_MB);
+                int mb = RAM_MIN_MB + p * RAM_STEP_MB;
+                showRam(mb);
+                if (fromUser) prefs.edit().putInt(PREF_RAM, mb).apply();
             }
             @Override public void onStartTrackingTouch(SeekBar s) { }
             @Override public void onStopTrackingTouch(SeekBar s) {
@@ -215,6 +213,47 @@ public class MainActivity extends Activity {
                 appendLog("INFO", "تم حفظ حد الذاكرة: " + mb + " MB.");
             }
         });
+    }
+
+    private static final int[] RENDER_SCALES = {40, 50, 60, 75, 90, 100};
+    private static final String[] RENDER_SCALE_LABELS = {
+            "40% — 342×192 (أعلى أداء)",
+            "50% — 426×240",
+            "60% — 512×288",
+            "75% — 640×360",
+            "90% — 768×432",
+            "100% — 854×480 (أوضح صورة)"
+    };
+
+    private void setupResolution() {
+        ArrayAdapter<String> adapter = new ArrayAdapter<>(this,
+                android.R.layout.simple_spinner_item, RENDER_SCALE_LABELS);
+        adapter.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item);
+        resolutionPicker.setAdapter(adapter);
+        int saved = prefs.getInt(PREF_RENDER_SCALE, 60);
+        int selected = 2;
+        for (int i = 0; i < RENDER_SCALES.length; i++) {
+            if (RENDER_SCALES[i] == saved) { selected = i; break; }
+        }
+        resolutionPicker.setSelection(selected);
+        updateResolutionInfo(RENDER_SCALES[selected]);
+        resolutionPicker.setOnItemSelectedListener(new AdapterView.OnItemSelectedListener() {
+            @Override public void onItemSelected(AdapterView<?> parent, View view,
+                                                 int position, long id) {
+                int scale = RENDER_SCALES[Math.max(0,
+                        Math.min(RENDER_SCALES.length - 1, position))];
+                prefs.edit().putInt(PREF_RENDER_SCALE, scale).apply();
+                updateResolutionInfo(scale);
+            }
+            @Override public void onNothingSelected(AdapterView<?> parent) { }
+        });
+    }
+
+    private void updateResolutionInfo(int scale) {
+        int width = ((854 * scale / 100 + 1) / 2) * 2;
+        int height = ((480 * scale / 100 + 1) / 2) * 2;
+        tvResolutionInfo.setText("دقة الرسم الفعلية: " + width + " × " + height
+                + " — تمتد الصورة لملء الشاشة، ويطبق التغيير عند تشغيل اللعبة.");
     }
 
     private void showRam(int mb) {
@@ -681,6 +720,7 @@ public class MainActivity extends Activity {
                     game.putExtra("version_id", version);
                     game.putExtra("java_version", javaVersion);
                     game.putExtra("ram_mb", prefs.getInt(PREF_RAM, recommendedRamMb()));
+                    game.putExtra("render_scale_percent", prefs.getInt(PREF_RENDER_SCALE, 60));
                     game.putExtra("uses_lwjgl3", usesLwjgl3Version(version));
                     startActivity(game);
                 });

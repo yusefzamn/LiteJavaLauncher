@@ -91,6 +91,8 @@ public class GameActivity extends Activity implements SurfaceHolder.Callback {
     private int javaVersion = 17;
     private boolean usesLwjgl3 = true;
     private int ramMb = 256;
+    private int renderWidth = GAME_WIDTH;
+    private int renderHeight = GAME_HEIGHT;
     private float density;
     private float screenWdp;
     private float screenHdp;
@@ -340,7 +342,11 @@ public class GameActivity extends Activity implements SurfaceHolder.Callback {
         versionId = getIntent().getStringExtra("version_id");
         javaVersion = getIntent().getIntExtra("java_version", 17);
         usesLwjgl3 = getIntent().getBooleanExtra("uses_lwjgl3", true);
-        ramMb = getIntent().getIntExtra("ram_mb", 256);
+        ramMb = getIntent().getIntExtra("ram_mb", 512);
+        int renderScale = Math.max(40, Math.min(100,
+                getIntent().getIntExtra("render_scale_percent", 60)));
+        renderWidth = Math.max(2, ((GAME_WIDTH * renderScale / 100 + 1) / 2) * 2);
+        renderHeight = Math.max(2, ((GAME_HEIGHT * renderScale / 100 + 1) / 2) * 2);
         GameLog.start(versionId);
         prefs = getSharedPreferences(PREFS, MODE_PRIVATE);
         loadLayout();
@@ -349,7 +355,8 @@ public class GameActivity extends Activity implements SurfaceHolder.Callback {
         FrameLayout root = new FrameLayout(this);
         root.setMotionEventSplittingEnabled(true);
         SurfaceView surface = new SurfaceView(this);
-        surface.getHolder().setFixedSize(GAME_WIDTH, GAME_HEIGHT);
+        surface.getHolder().setFixedSize(renderWidth, renderHeight);
+        logGameActivity("Selected render buffer: " + renderWidth + "x" + renderHeight, null);
         surface.getHolder().addCallback(this);
         logGameActivity("onCreate-surface-callback-registered", null);
         surface.addOnAttachStateChangeListener(new View.OnAttachStateChangeListener() {
@@ -408,6 +415,8 @@ public class GameActivity extends Activity implements SurfaceHolder.Callback {
         logGameActivity("surfaceCreated-enter", null);
 
         try {
+            JvmBridge.setDisplaySize(renderWidth, renderHeight);
+            logGameActivity("Native display/input size set to " + renderWidth + "x" + renderHeight, null);
             logGameActivity("before-prepare-PojavExec-renderer", null);
             JvmBridge.prepareRendererEnvironment(getApplicationContext(), usesLwjgl3);
             logGameActivity("after-prepare-renderer lwjgl3=" + usesLwjgl3, null);
@@ -422,8 +431,8 @@ public class GameActivity extends Activity implements SurfaceHolder.Callback {
             JvmBridge.setSurface(holder.getSurface());
             logGameActivity("after-setSurface", null);
             if (usesLwjgl3) {
-                CallbackBridge.sendScreenSize(GAME_WIDTH, GAME_HEIGHT);
-                logGameActivity("PojavExec logical input size set to 854x480", null);
+                CallbackBridge.sendScreenSize(renderWidth, renderHeight);
+                logGameActivity("PojavExec input size set to " + renderWidth + "x" + renderHeight, null);
             }
             surfaceReady = true;
             ensureInventoryFrame();
@@ -556,13 +565,13 @@ public class GameActivity extends Activity implements SurfaceHolder.Callback {
     // ---------- Surface touch: tap = place, long press = break, drag = camera ----------
 
     private int gameX(View v, float x) {
-        return Math.max(0, Math.min(GAME_WIDTH - 1,
-                Math.round(x * GAME_WIDTH / Math.max(1, v.getWidth()))));
+        return Math.max(0, Math.min(renderWidth - 1,
+                Math.round(x * renderWidth / Math.max(1, v.getWidth()))));
     }
 
     private int gameY(View v, float y) {
-        return Math.max(0, Math.min(GAME_HEIGHT - 1,
-                Math.round(y * GAME_HEIGHT / Math.max(1, v.getHeight()))));
+        return Math.max(0, Math.min(renderHeight - 1,
+                Math.round(y * renderHeight / Math.max(1, v.getHeight()))));
     }
 
     private boolean isCameraSide(View v, float x, float y) {
@@ -659,17 +668,21 @@ public class GameActivity extends Activity implements SurfaceHolder.Callback {
                     float y = e.getY(index);
                     int gx = gameX(v, x);
                     int gy = gameY(v, y);
-                    if (usesLwjgl3) {
-                        if (cameraGestureInGame) {
-                            moveCursorBy(gx - lastCameraGameX, gy - lastCameraGameY);
+                    // Android may deliver repeated stationary MOVE events while a finger is held.
+                    // Avoid flooding the native input queue with identical cursor updates.
+                    if (gx != lastCameraGameX || gy != lastCameraGameY) {
+                        if (usesLwjgl3) {
+                            if (cameraGestureInGame) {
+                                moveCursorBy(gx - lastCameraGameX, gy - lastCameraGameY);
+                            } else {
+                                CallbackBridge.sendCursorPos(gx, gy);
+                            }
                         } else {
-                            CallbackBridge.sendCursorPos(gx, gy);
+                            JvmBridge.pushTouch(0, gx, gy);
                         }
-                    } else {
-                        JvmBridge.pushTouch(0, gx, gy);
+                        lastCameraGameX = gx;
+                        lastCameraGameY = gy;
                     }
-                    lastCameraGameX = gx;
-                    lastCameraGameY = gy;
                     if (Math.abs(x - downX) > dp(10) || Math.abs(y - downY) > dp(10)) {
                         moved = true;
                         handler.removeCallbacks(longPress);

@@ -14,6 +14,9 @@
 
 
 static int g_xmx_mb = 256;  /* heap size in MB, set from Java before the VM starts */
+static int g_touch_width = 854;
+static int g_touch_height = 480;
+extern touch_queue_t g_touch;
 
 typedef jint (*CreateVM_t)(JavaVM **, void **, void *);
 
@@ -607,9 +610,39 @@ static void queue_xevent(int type, int x, int y, int button, int state) {
 
 static void clamp_virtual_cursor(void) {
     if (g_touch.vx < 0) g_touch.vx = 0;
-    if (g_touch.vx > 853) g_touch.vx = 853;
+    if (g_touch.vx >= g_touch_width) g_touch.vx = g_touch_width - 1;
     if (g_touch.vy < 0) g_touch.vy = 0;
-    if (g_touch.vy > 479) g_touch.vy = 479;
+    if (g_touch.vy >= g_touch_height) g_touch.vy = g_touch_height - 1;
+}
+
+int litejava_get_display_width(void) {
+    return g_touch_width;
+}
+
+int litejava_get_display_height(void) {
+    return g_touch_height;
+}
+
+JNIEXPORT void JNICALL
+Java_com_litejava_launcher_jvm_JvmBridge_setDisplaySize(
+        JNIEnv *env, jclass cls, jint width, jint height) {
+    (void)env;
+    (void)cls;
+    if (width < 240 || width > 854 || height < 135 || height > 480) return;
+
+    pthread_mutex_lock(&g_touch.lock);
+    g_touch_width = width;
+    g_touch_height = height;
+    g_touch.vx = width / 2;
+    g_touch.vy = height / 2;
+    g_touch.tx = g_touch.vx;
+    g_touch.ty = g_touch.vy;
+    clamp_virtual_cursor();
+    pthread_mutex_unlock(&g_touch.lock);
+
+    char message[128];
+    snprintf(message, sizeof message, "Native display size: %dx%d", width, height);
+    report(message);
 }
 
 /* kind: 0 = move, 1 = finger down, 2 = finger up (or cancel). Coordinates are in game pixels. */

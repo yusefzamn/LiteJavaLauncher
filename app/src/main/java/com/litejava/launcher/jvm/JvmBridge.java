@@ -24,6 +24,7 @@ import org.json.JSONObject;
 
 /** Starts the installed Java runtime inside this process and launches the game's main class. */
 public final class JvmBridge {
+    public static native void setDisplaySize(int width, int height);
     public static native void setSurface(android.view.Surface surface);
     public static native void clearSurface();
     /** kind: 0 = move, 1 = finger down, 2 = finger up. x/y are in game pixels (854x480). */
