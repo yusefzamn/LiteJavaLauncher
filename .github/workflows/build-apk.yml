@@ -481,6 +481,9 @@ jobs:
                   'setenv("LIBGL_ES", "3", 1)',
                   'setenv("POJAV_RENDERER", "opengles3", 1)',
                   "SDL3 EGL compatibility proxy enabled",
+                  "prepare_child_library_path()",
+                  'setenv("LD_LIBRARY_PATH", path, 1)',
+                  "APK native library directory added to LD_LIBRARY_PATH",
               ]),
           }
           for name, (source, needles) in checks.items():
