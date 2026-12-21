@@ -5,6 +5,7 @@ on:
     branches:
       - main
       - fix/1122-full-surface-resolution
+      - feature/official-releases-only
       - master
       - development/amethyst-integration
       - fix/mc-1.20.1-crash-diagnostics
@@ -157,6 +158,23 @@ jobs:
           if missing:
               raise SystemExit("Minecraft 1.12.2 surface-size regression: " + repr(missing))
           print("Verified: LWJGL2 1.12.2 receives the measured Android Surface dimensions.")
+          PY
+
+      - name: Verify stable official Minecraft releases only
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          installer = Path("app/src/main/java/com/litejava/launcher/minecraft/MinecraftInstaller.java").read_text()
+          activity = Path("app/src/main/java/com/litejava/launcher/MainActivity.java").read_text()
+          checks = [
+              (installer, 'if (!"release".equals(v.optString("type", ""))) continue;'),
+              (installer, 'if (!"release".equals(local.optString("type", ""))) continue;'),
+              (activity, 'if (!"release".equals(type)) return null;'),
+          ]
+          missing = [needle for source, needle in checks if needle not in source]
+          if missing:
+              raise SystemExit("Official-release-only regression: " + repr(missing))
+          print("Verified: only stable Mojang release entries can be listed or manually selected.")
           PY
 
       - name: Build Debug APK
