@@ -501,10 +501,8 @@ public class MainActivity extends Activity {
     private void installSelectedJava() {
         if (busy) return;
 
-        MinecraftInstaller.VersionInfo choice = selectedVersion();
-        String selection = prefs.getString(PREF_JAVA_SELECTION, "auto");
-        int javaVersion = selectedJavaVersion(choice == null ? "1.20.1" : choice.id, choice == null ? null : choice.type);
-
+        final MinecraftInstaller.VersionInfo choice = selectedVersion();
+        final String selection = prefs.getString(PREF_JAVA_SELECTION, "auto");
         if ("auto".equals(selection) && choice == null) {
             Toast.makeText(this,
                     "اختار إصدار Minecraft أولاً لتحديد Java المناسبة تلقائياً.",
@@ -512,36 +510,56 @@ public class MainActivity extends Activity {
             return;
         }
 
-        if (javaInstalled(javaVersion)) {
-            tvJavaStatus.setText("Java " + javaVersion + " مثبتة بالفعل.");
-            appendLog("INFO", "Java " + javaVersion + " مثبتة بالفعل.");
-            return;
-        }
-
         setBusy(true);
         javaProgress.setVisibility(View.VISIBLE);
         javaProgress.setIndeterminate(true);
         javaProgress.setProgress(0);
-        tvJavaStatus.setText("جارٍ تجهيز Java " + javaVersion + " ARM64...");
+        tvJavaStatus.setText("جارٍ تحديد Java المطلوبة...");
 
         executor.execute(() -> {
+            final int[] javaVersion = {0};
             try {
-                installJavaBlocking(javaVersion);
+                MinecraftInstaller metadataInstaller = new MinecraftInstaller(
+                        getApplicationContext(), new MinecraftInstaller.Listener() {
+                    @Override public void onProgress(String message) {
+                        runOnUiThread(() -> { tvJavaStatus.setText(message); appendLog("INFO", message); });
+                    }
+                    @Override public void onFileProgress(String fileName, int percent) { }
+                });
+                javaVersion[0] = resolveJavaRuntimeVersion(metadataInstaller, choice);
+                if (javaInstalled(javaVersion[0])) {
+                    final int installed = javaVersion[0];
+                    runOnUiThread(() -> {
+                        javaProgress.setVisibility(View.GONE);
+                        tvJavaStatus.setText("Java " + installed + " مثبتة بالفعل.");
+                        appendLog("INFO", "Java " + installed + " مثبتة بالفعل.");
+                        refreshJavaOverview();
+                        setBusy(false);
+                    });
+                    return;
+                }
+
+                final int installing = javaVersion[0];
+                runOnUiThread(() -> tvJavaStatus.setText(
+                        "جارٍ تجهيز Java " + installing + " ARM64..."));
+                installJavaBlocking(installing);
                 runOnUiThread(() -> {
                     javaProgress.setIndeterminate(false);
                     javaProgress.setProgress(100);
                     javaProgress.setVisibility(View.GONE);
-                    tvJavaStatus.setText("تم تثبيت Java " + javaVersion + " بنجاح.");
-                    appendLog("INFO", "اكتمل تثبيت Java " + javaVersion + ".");
+                    tvJavaStatus.setText("تم تثبيت Java " + installing + " بنجاح.");
+                    appendLog("INFO", "اكتمل تثبيت Java " + installing + ".");
                     refreshJavaOverview();
                     setBusy(false);
                 });
             } catch (Exception e) {
+                final int failedVersion = javaVersion[0];
                 runOnUiThread(() -> {
                     javaProgress.setIndeterminate(false);
                     javaProgress.setVisibility(View.GONE);
-                    tvJavaStatus.setText("فشل تثبيت Java " + javaVersion + ": " + e.getMessage());
-                    appendLog("ERROR", "فشل تثبيت Java " + javaVersion + ": " + e.getMessage());
+                    String prefix = failedVersion > 0 ? "Java " + failedVersion : "Java";
+                    tvJavaStatus.setText("فشل التثبيت (" + prefix + "): " + e.getMessage());
+                    appendLog("ERROR", "فشل التثبيت (" + prefix + "): " + e.getMessage());
                     refreshJavaOverview();
                     setBusy(false);
                 });
