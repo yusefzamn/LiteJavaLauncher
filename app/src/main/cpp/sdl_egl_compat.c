@@ -294,22 +294,21 @@ static __eglMustCastToProperFunctionPointerType resolve_gl_symbol(const char *na
     const char *error = dlerror();
     if (error != NULL || symbol == NULL) return NULL;
 
-    if (strcmp(name, "glGenSamplers") == 0 ||
-        strcmp(name, "glBindSampler") == 0 ||
-        strcmp(name, "glDeleteSamplers") == 0 ||
-        strcmp(name, "glSamplerParameteri") == 0 ||
-        strcmp(name, "glVertexAttribDivisor") == 0) {
+    if (strcmp(name, "glVertexAttribDivisor") == 0) {
         pthread_once(&g_resolve_once, resolve_egl_symbols);
         EGLContext current = g_real_get_current_context != NULL
                 ? g_real_get_current_context() : EGL_NO_CONTEXT;
         trace_egl("GL proc from NG-GL4ES: %s=%p currentEGLContext=%p thread=%lu",
                 name, symbol, (void *) current, (unsigned long) pthread_self());
-    } else if (strcmp(name, "glVertexAttribDivisor") == 0) {
+    } else if (strcmp(name, "glGenSamplers") == 0 ||
+               strcmp(name, "glBindSampler") == 0 ||
+               strcmp(name, "glDeleteSamplers") == 0 ||
+               strcmp(name, "glSamplerParameteri") == 0) {
         pthread_once(&g_resolve_once, resolve_egl_symbols);
         EGLContext current = g_real_get_current_context != NULL
                 ? g_real_get_current_context() : EGL_NO_CONTEXT;
-        trace_egl("GL proc from NG-GL4ES missing: %s currentEGLContext=%p thread=%lu",
-                name, (void *) current, (unsigned long) pthread_self());
+        LOGI("GL symbol resolved through NG-GL4ES: %s=%p currentEGLContext=%p",
+                name, symbol, (void *) current);
     }
     return (__eglMustCastToProperFunctionPointerType) symbol;
 }
