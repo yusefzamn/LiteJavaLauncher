@@ -239,23 +239,25 @@ public final class JvmBridge {
     }
 
     /**
-     * Sodium rejects Android launchers that advertise themselves as PojavLauncher.
-     * Remove only that compatibility marker; the SDL3/LWJGL3 renderer variables remain intact.
+     * Removes inherited launcher-identification variables checked by Sodium.
+     * Renderer selection uses the private LITEJAVA_RENDERER variable instead.
      */
-    private static String clearPojavLauncherMarker() {
+    private static String clearSodiumPojavMarkers() {
         try {
-            String inherited = android.system.Os.getenv("POJAV_LAUNCHER");
+            String inheritedLauncher = android.system.Os.getenv("POJAV_LAUNCHER");
+            String inheritedRenderer = android.system.Os.getenv("POJAV_RENDERER");
             android.system.Os.unsetenv("POJAV_LAUNCHER");
-            String remaining = android.system.Os.getenv("POJAV_LAUNCHER");
-            if (remaining != null) {
-                throw new IllegalStateException("POJAV_LAUNCHER is still present after unsetenv");
+            android.system.Os.unsetenv("POJAV_RENDERER");
+            if (android.system.Os.getenv("POJAV_LAUNCHER") != null
+                    || android.system.Os.getenv("POJAV_RENDERER") != null) {
+                throw new IllegalStateException("Sodium Pojav marker remains after unsetenv");
             }
-            return inherited == null
-                    ? "POJAV_LAUNCHER was already absent"
-                    : "Removed inherited POJAV_LAUNCHER marker (value hidden)";
+            return inheritedLauncher == null && inheritedRenderer == null
+                    ? "Sodium Pojav detection markers were already absent"
+                    : "Removed inherited Sodium Pojav detection marker(s) (values hidden)";
         } catch (Exception error) {
             throw new IllegalStateException(
-                    "تعذر إزالة متغير البيئة POJAV_LAUNCHER قبل تشغيل Minecraft", error);
+                    "تعذر إزالة متغيرات كشف Pojav قبل تشغيل Minecraft", error);
         }
     }
 
@@ -271,7 +273,7 @@ public final class JvmBridge {
     }
 
     public static void prepareRendererEnvironment(Context context, boolean lwjgl3, boolean sdl3) {
-        String markerStatus = clearPojavLauncherMarker();
+        String markerStatus = clearSodiumPojavMarkers();
         android.util.Log.i("LiteJavaLauncher", markerStatus);
         File tempDir = new File(context.getCacheDir(), "jvm-tmp");
         if (!tempDir.isDirectory() && !tempDir.mkdirs()) {
@@ -427,7 +429,7 @@ private static void installLibGl(Context context, File destDir) throws Exception
             }
 
             appendLaunchLog(log, "START: launch request");
-            appendLaunchLog(log, clearPojavLauncherMarker());
+            appendLaunchLog(log, clearSodiumPojavMarkers());
             installCrashLog(log.getAbsolutePath());
             appendLaunchLog(log, "NATIVE crash handler installed: " + log.getAbsolutePath());
             stage = "push-focus";
