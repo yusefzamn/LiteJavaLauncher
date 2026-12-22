@@ -109,7 +109,9 @@ endif()
 add_library(shaderc SHARED shaderc_compat.c)
 target_link_options(shaderc PRIVATE "-Wl,--no-as-needed")
 target_link_libraries(shaderc PRIVATE "${LITEJAVA_SHADERC_IMPL}" log)
+# Keep the wrapper basename distinct from the imported implementation file.
 set_target_properties(shaderc PROPERTIES
+    OUTPUT_NAME "litejava_shaderc_compat"
     BUILD_RPATH "$ORIGIN"
     INSTALL_RPATH "$ORIGIN"
 )
