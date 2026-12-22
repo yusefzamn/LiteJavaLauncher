@@ -21,6 +21,7 @@ import android.widget.AutoCompleteTextView;
 import android.widget.Button;
 import android.widget.CheckBox;
 import android.widget.EditText;
+import android.widget.LinearLayout;
 import android.widget.ProgressBar;
 import android.widget.ScrollView;
 import android.widget.SeekBar;
@@ -1572,16 +1573,74 @@ public class MainActivity extends Activity {
     }
 
     private void showProfileActions(String profileId) {
-        final String[] actions = {"نسخ البروفايل", "تصدير نسخة ZIP", "حذف البروفايل"};
+        final String[] actions = {"تعديل بيانات البروفايل", "نسخ البروفايل", "تصدير نسخة ZIP", "حذف البروفايل"};
         new AlertDialog.Builder(this)
                 .setTitle("إدارة البروفايل: " + profileId)
                 .setItems(actions, (dialog, which) -> {
-                    if (which == 0) promptInstanceName(true);
-                    else if (which == 1) chooseProfileExport(profileId);
-                    else if (which == 2) confirmDeleteProfile(profileId);
+                    if (which == 0) editProfileMetadata(profileId);
+                    else if (which == 1) promptInstanceName(true);
+                    else if (which == 2) chooseProfileExport(profileId);
+                    else if (which == 3) confirmDeleteProfile(profileId);
                 })
                 .setNegativeButton("رجوع", (dialog, which) -> showInstanceManager())
                 .show();
+    }
+
+    private void editProfileMetadata(String profileId) {
+        try {
+            JSONObject metadata = instanceManager.getMetadata(profileId);
+            LinearLayout form = new LinearLayout(this);
+            form.setOrientation(LinearLayout.VERTICAL);
+            int pad = (int) (16 * getResources().getDisplayMetrics().density);
+            form.setPadding(pad, pad / 2, pad, 0);
+
+            EditText name = new EditText(this);
+            name.setSingleLine(true);
+            name.setHint("اسم البروفايل");
+            name.setText(metadata.optString("name", profileId));
+            form.addView(name);
+
+            EditText version = new EditText(this);
+            version.setSingleLine(true);
+            version.setHint("إصدار Minecraft (مثال: 1.20.1)");
+            version.setText(metadata.optString("minecraftVersion", ""));
+            form.addView(version);
+
+            EditText loader = new EditText(this);
+            loader.setSingleLine(true);
+            loader.setHint("نوع اللودر: vanilla / fabric / quilt / forge / neoforge");
+            loader.setText(metadata.optString("loader", "vanilla"));
+            form.addView(loader);
+
+            EditText ram = new EditText(this);
+            ram.setSingleLine(true);
+            ram.setInputType(android.text.InputType.TYPE_CLASS_NUMBER);
+            ram.setHint("الرام بالميجابايت (512 - 8192)");
+            ram.setText(String.valueOf(metadata.optInt("ramMb", recommendedRamMb())));
+            form.addView(ram);
+
+            new AlertDialog.Builder(this)
+                    .setTitle("تعديل بيانات البروفايل")
+                    .setMessage("التغييرات دي بتحدّث بيانات البروفايل، ومش بتمسح العوالم أو المودات.")
+                    .setView(form)
+                    .setNegativeButton("إلغاء", null)
+                    .setPositiveButton("حفظ", (dialog, which) -> {
+                        try {
+                            int ramMb = Integer.parseInt(ram.getText().toString().trim());
+                            instanceManager.updateMetadata(profileId, name.getText().toString(),
+                                    version.getText().toString(), loader.getText().toString(), ramMb);
+                            appendLog("INFO", "تم تحديث بيانات البروفايل: " + profileId);
+                            Toast.makeText(this, "تم حفظ بيانات البروفايل.", Toast.LENGTH_LONG).show();
+                        } catch (Exception error) {
+                            Toast.makeText(this, "تعذر حفظ البيانات: " + error.getMessage(),
+                                    Toast.LENGTH_LONG).show();
+                        }
+                    })
+                    .show();
+        } catch (Exception error) {
+            Toast.makeText(this, "تعذر فتح بيانات البروفايل: " + error.getMessage(),
+                    Toast.LENGTH_LONG).show();
+        }
     }
 
     private void confirmDeleteProfile(String profileId) {

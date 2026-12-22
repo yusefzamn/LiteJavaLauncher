@@ -8,7 +8,7 @@ This branch evolves the existing launcher without replacing the known-good runti
 - Each profile owns its mutable Minecraft data: mods, resource packs, shaders, configs, saves, logs, screenshots, and crash reports.
 - Profile metadata is stored in `instance.json`; IDs and canonical paths are validated.
 - Profiles can be deep-cloned, including worlds, mods, and configuration.
-- The profile manager supports ZIP export/import and confirmed deletion; the final remaining profile is protected.
+- The profile manager supports metadata editing (display name, Minecraft version, loader, and RAM target), ZIP export/import, cloning, and confirmed deletion; the final remaining profile is protected.
 - A V2 quick-navigation row opens Home, Profiles, Content Hub, and Settings destinations.
 - The Content Hub lists, imports, and removes profile-scoped Fabric mods, resource packs, shader packs, and Minecraft worlds.
 - ZIP imports validate archive paths and duplicates, limit expanded size, stage world extraction, and avoid following symbolic links during recursive cleanup.
@@ -20,7 +20,7 @@ This branch evolves the existing launcher without replacing the known-good runti
 
 The current launcher still uses the shared `LiteJavaLauncher/game` directory for downloaded Minecraft versions, libraries, and assets. Per-profile game directories are passed to Minecraft as `game_directory`, while shared assets remain common. Existing LWJGL2/GL4ES and SDL3/LWJGL3 paths must remain intact.
 
-The profile archive engine is implemented as a core utility; the profile manager now provides ZIP export/import actions, profile naming on restore, and user-facing error messages. Safe deletion protects the last remaining profile and rejects symbolic links. Profile metadata editing remains.
+The profile archive engine is implemented as a core utility; the profile manager now provides ZIP export/import actions, profile naming on restore, and user-facing error messages. Safe deletion protects the last remaining profile and rejects symbolic links. Profile metadata editing is implemented for profile name, Minecraft version, loader, and RAM target. These values are stored in instance.json and travel with profile ZIP archives. Runtime controls still need to read/write profile-scoped settings consistently; the current launch UI remains globally backed for several controls.
 
 ## Remaining V2 phases
 

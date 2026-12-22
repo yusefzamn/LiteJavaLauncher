@@ -162,6 +162,38 @@ public final class InstanceManager {
         if (!canonical.delete()) throw new IOException("Cannot delete profile data");
     }
 
+    /** Updates editable profile metadata without touching profile game data. */
+    public synchronized void updateMetadata(String id, String name, String minecraftVersion,
+                                            String loader, int ramMb) throws IOException {
+        File root = instanceRoot(id);
+        if (!root.isDirectory()) throw new IOException("Profile does not exist");
+        String cleanName = name == null ? "" : name.trim();
+        if (cleanName.isEmpty() || cleanName.length() > 80) {
+            throw new IllegalArgumentException("Profile name must contain 1 to 80 characters");
+        }
+        String cleanVersion = minecraftVersion == null ? "" : minecraftVersion.trim();
+        if (cleanVersion.length() > 64 || cleanVersion.contains("/") || cleanVersion.contains("\\\\")) {
+            throw new IllegalArgumentException("Invalid Minecraft version");
+        }
+        String cleanLoader = loader == null ? "vanilla"
+                : loader.trim().toLowerCase(java.util.Locale.ROOT);
+        if (!("vanilla".equals(cleanLoader) || "fabric".equals(cleanLoader)
+                || "quilt".equals(cleanLoader) || "forge".equals(cleanLoader)
+                || "neoforge".equals(cleanLoader))) {
+            throw new IllegalArgumentException("Unsupported profile loader");
+        }
+        if (ramMb < 512 || ramMb > 8192) {
+            throw new IllegalArgumentException("RAM must be between 512 and 8192 MB");
+        }
+        JSONObject metadata = readMetadata(root);
+        metadata.put("name", cleanName);
+        metadata.put("minecraftVersion", cleanVersion);
+        metadata.put("loader", cleanLoader);
+        metadata.put("ramMb", ramMb);
+        metadata.put("updatedAt", System.currentTimeMillis());
+        writeMetadata(root, metadata);
+    }
+
     public JSONObject getMetadata(String id) throws IOException {
         return readMetadata(instanceRoot(id));
     }
