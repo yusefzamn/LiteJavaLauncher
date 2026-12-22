@@ -238,12 +238,24 @@ public final class JvmBridge {
         prepareRendererEnvironment(context, lwjgl3, false);
     }
 
+    private static boolean sdlWindowHookLoaded;
+
+    /** Installs SDL3 Android one-window compatibility before SDL's Java bridge loads libSDL3. */
+    private static synchronized void loadSdlWindowHook() {
+        if (sdlWindowHookLoaded) return;
+        System.loadLibrary("litejava_sdl_window_hook");
+        sdlWindowHookLoaded = true;
+        android.util.Log.i("LiteJavaRenderer",
+                "SDL3 primary-window reuse hook loaded before SDL initialization.");
+    }
+
     public static void prepareRendererEnvironment(Context context, boolean lwjgl3, boolean sdl3) {
         File tempDir = new File(context.getCacheDir(), "jvm-tmp");
         if (!tempDir.isDirectory() && !tempDir.mkdirs()) {
             throw new IllegalStateException("تعذر إنشاء مجلد Java المؤقت: " + tempDir);
         }
         if (sdl3) {
+            loadSdlWindowHook();
             setSdl3RendererEnvironment(tempDir);
             return;
         }
@@ -262,6 +274,7 @@ public final class JvmBridge {
         try {
             android.system.Os.setenv("TMPDIR", tempDir.getAbsolutePath(), true);
             android.system.Os.setenv("LITEJAVA_SDL3", "1", true);
+            android.system.Os.setenv("LITEJAVA_SDL_REUSE_WINDOW", "1", true);
             android.system.Os.unsetenv("AMETHYST_RENDERER");
             android.system.Os.unsetenv("POJAV_NATIVEDIR");
             android.system.Os.unsetenv("LITEJAVA_LIBGL");
@@ -269,7 +282,7 @@ public final class JvmBridge {
             android.system.Os.unsetenv("LIBGL_GL");
             android.system.Os.unsetenv("LIBGL_MIPMAP");
             android.util.Log.i("LiteJavaRenderer",
-                    "SDL3 path selected: Vulkan first; SDL OpenGL fallback, no GLFW/PojavExec.");
+                    "SDL3 path selected: primary Android window reuse enabled; no GLFW/PojavExec.");
         } catch (Exception error) {
             throw new IllegalStateException("تعذر تهيئة بيئة SDL3: " + error.getMessage(), error);
         }

@@ -38,6 +38,10 @@ android {
         }
     }
 
+    buildFeatures {
+        prefab true
+    }
+
     compileOptions {
         sourceCompatibility JavaVersion.VERSION_17
         targetCompatibility JavaVersion.VERSION_17
@@ -45,6 +49,7 @@ android {
 }
 
 dependencies {
+    implementation 'com.bytedance:bytehook:1.0.10'
     // Android OpenAL Soft native library required by LWJGL 3 audio.
     implementation files('libs/openal-soft-release.aar')
     implementation files('../third_party/lwjgl2-src/libs/lwjgl-hybrid.jar')

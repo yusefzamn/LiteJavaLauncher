@@ -35,6 +35,39 @@ jobs:
         with:
           gradle-version: '8.4'
 
+      - name: Verify SDL3 Android single-window reuse hook
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          native = Path("app/src/main/cpp/sdl_window_hook.c").read_text()
+          cmake = Path("app/src/main/cpp/CMakeLists.txt").read_text()
+          gradle = Path("app/build.gradle").read_text()
+          bridge = Path("app/src/main/java/com/litejava/launcher/jvm/JvmBridge.java").read_text()
+          activity = Path("app/src/main/java/com/litejava/launcher/GameActivity.java").read_text()
+          checks = [
+              (native, "bytehook_hook_all(NULL, \"dlsym\""),
+              (native, "SDL_CreateWindowWithProperties"),
+              (native, "SDL_DestroyWindow"),
+              (native, "g_primary_window_refs"),
+              (cmake, "find_package(bytehook REQUIRED CONFIG)"),
+              (cmake, "bytehook::bytehook"),
+              (gradle, "com.bytedance:bytehook:1.0.10"),
+              (gradle, "prefab true"),
+              (bridge, 'System.loadLibrary("litejava_sdl_window_hook")'),
+              (bridge, 'LITEJAVA_SDL_REUSE_WINDOW", "1"'),
+              (activity, "SdlBridge.initialize(this, overlay, holder.getSurface()"),
+          ]
+          missing = [needle for source, needle in checks if needle not in source]
+          if missing:
+              raise SystemExit("SDL3 one-window reuse contract missing: " + repr(missing))
+          load_hook = bridge.index('System.loadLibrary("litejava_sdl_window_hook")')
+          init_sdl = activity.index("SdlBridge.initialize(this, overlay, holder.getSurface()")
+          prepare = activity.index("JvmBridge.prepareRendererEnvironment(getApplicationContext(), true, true)")
+          if not (prepare < init_sdl) or load_hook < 0:
+              raise SystemExit("SDL3 window hook must be loaded before SDLActivity initializes SDL3")
+          print("Verified SDL3 dlsym interception, primary-window refcount, ByteHook Prefab and pre-SDL initialization.")
+          PY
+
       - name: Verify packaged LWJGL 3.3.3 ARM64 assets
         run: |
           python3 - <<'PY'

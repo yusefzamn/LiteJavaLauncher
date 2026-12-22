@@ -1,5 +1,9 @@
 cmake_minimum_required(VERSION 3.18)
 project(litejava C CXX)
+
+# ByteHook intercepts SDL3 dlsym lookups so LWJGL/RenderPearl can share
+# Android's single SDL window instead of attempting a second native window.
+find_package(bytehook REQUIRED CONFIG)
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 
@@ -88,3 +92,8 @@ add_dependencies(lwjgl GL)
 # libglfw.so for LWJGL 3 on Android (phase 1). Append to app/src/main/cpp/CMakeLists.txt
 add_library(glfw SHARED glfw_android.c)
 target_link_libraries(glfw litejava log dl android EGL GLESv2)
+
+# SDL3 Android permits one Android_Window. Reuse the first SDL_Window across
+# RenderPearl's hidden GL context window and Minecraft's visible game window.
+add_library(litejava_sdl_window_hook SHARED sdl_window_hook.c)
+target_link_libraries(litejava_sdl_window_hook bytehook::bytehook log dl)
