@@ -343,6 +343,61 @@ jobs:
                       native_names.add(name)
               print(f"Verified {filename}: {expected_size} bytes, {len(entries)} ARM64 native(s): "
                     + ", ".join(Path(n).name for n in entries))
+          # Replace the generic core/OpenGL JNI binaries with the upstream LWJGL 3.4.3
+          # Android build. The previous Qomicex bundle triggered JNI.callPV UnsatisfiedLinkError
+          # while Minecraft 26.4.1 initialized KHR_debug.
+          import io, os
+          upstream_url = "https://github.com/FlameLaunchers/FlameLauncher-SDL3/releases/download/lwjgl-v3.4.3-1/lwjgl-android-arm64-v8a.zip"
+          upstream_sha256 = "35ab39ff5d71370829937b87b12e2c49b3e62dc59b564f7ff282a3dbf133a11f"
+          upstream_data = urllib.request.urlopen(upstream_url, timeout=90).read()
+          actual_upstream_sha256 = hashlib.sha256(upstream_data).hexdigest()
+          if actual_upstream_sha256 != upstream_sha256:
+              raise SystemExit("Untrusted LWJGL Android native release: SHA-256 " + actual_upstream_sha256)
+          native_archive_map = {
+              "liblwjgl.so": "lwjgl-natives-android-arm64-3.4.3.jar",
+              "liblwjgl_opengl.so": "lwjgl-opengl-natives-android-arm64-3.4.3.jar",
+              "liblwjgl_stb.so": "lwjgl-stb-natives-android-arm64-3.4.3.jar",
+              "liblwjgl_vma.so": "lwjgl-vma-natives-android-arm64-3.4.3.jar",
+          }
+          replacements = {}
+          with zipfile.ZipFile(io.BytesIO(upstream_data)) as upstream_zip:
+              for entry in upstream_zip.infolist():
+                  name = Path(entry.filename).name
+                  if name not in native_archive_map:
+                      continue
+                  payload = upstream_zip.read(entry.filename)
+                  if (len(payload) < 20 or payload[:4] != bytes((0x7f, 0x45, 0x4c, 0x46))
+                          or payload[4] != 2 or payload[5] != 1
+                          or payload[18:20] != (183).to_bytes(2, "little")):
+                      raise SystemExit("Upstream native is not ARM64 ELF64: " + name)
+                  if name in replacements:
+                      raise SystemExit("Duplicate native in upstream LWJGL release: " + name)
+                  replacements[name] = payload
+          if set(replacements) != set(native_archive_map):
+              raise SystemExit("Upstream LWJGL release is missing required Android natives: "
+                               + repr(sorted(set(native_archive_map) - set(replacements))))
+          for soname, archive_name in native_archive_map.items():
+              archive_path = root / archive_name
+              temp_path = archive_path.with_suffix(".jar.tmp")
+              replaced = False
+              with zipfile.ZipFile(archive_path, "r") as original, zipfile.ZipFile(temp_path, "w") as rebuilt:
+                  for info in original.infolist():
+                      if Path(info.filename).name == soname:
+                          if replaced:
+                              raise SystemExit("Duplicate native entry in " + archive_name + ": " + soname)
+                          rebuilt.writestr(info, replacements[soname])
+                          replaced = True
+                      else:
+                          rebuilt.writestr(info, original.read(info.filename))
+              if not replaced:
+                  temp_path.unlink(missing_ok=True)
+                  raise SystemExit("Cannot locate " + soname + " in " + archive_name)
+              os.replace(temp_path, archive_path)
+              print(f"Replaced {soname} with upstream LWJGL 3.4.3 Android build "
+                    f"({len(replacements[soname])} bytes)")
+          print("Verified upstream LWJGL 3.4.3 Android native release SHA-256: "
+                + actual_upstream_sha256)
+          
           sdl_jar_path = root / "lwjgl-sdl-natives-android-arm64-3.4.3.jar"
           with zipfile.ZipFile(sdl_jar_path) as sdl_jar:
               sdl_native = sdl_jar.read("libSDL3.so")
