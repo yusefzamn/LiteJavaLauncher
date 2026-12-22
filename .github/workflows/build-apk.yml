@@ -58,12 +58,23 @@ jobs:
           gradle = Path("app/build.gradle").read_text()
           bridge = Path("app/src/main/java/com/litejava/launcher/jvm/JvmBridge.java").read_text()
           activity = Path("app/src/main/java/com/litejava/launcher/GameActivity.java").read_text()
+          surface = Path("app/src/main/java/org/libsdl/app/SDLSurface.java").read_text()
           checks = [
               (native, "bytehook_hook_all("),
               (native, 'NULL, "dlsym"'),
               (native, "SDL_CreateWindowWithProperties"),
               (native, "SDL_DestroyWindow"),
               (native, "g_primary_window_refs"),
+              (native, "configure_reused_window("),
+              (native, "SDL_PROP_WINDOW_CREATE_WIDTH_NUMBER"),
+              (native, "SDL_PROP_WINDOW_CREATE_HEIGHT_NUMBER"),
+              (native, "SDL_SetWindowSize"),
+              (native, "SDL_ShowWindow"),
+              (native, "SDL_RestoreWindow"),
+              (native, "SDL_SyncWindow"),
+              (native, "uint64_t flags"),
+              (surface, "SDLActivity.nativeSetScreenResolution("),
+              (surface, "SDLActivity.onNativeResize();"),
               (cmake, "find_package(bytehook REQUIRED CONFIG)"),
               (cmake, "bytehook::bytehook"),
               (gradle, "com.bytedance:bytehook:1.0.10"),
@@ -80,7 +91,13 @@ jobs:
           prepare = activity.index("JvmBridge.prepareRendererEnvironment(getApplicationContext(), true, true)")
           if not (prepare < init_sdl) or load_hook < 0:
               raise SystemExit("SDL3 window hook must be loaded before SDLActivity initializes SDL3")
-          print("Verified SDL3 dlsym interception, primary-window refcount, ByteHook Prefab and pre-SDL initialization.")
+          changed_surface = surface.index("public void surfaceChanged(SurfaceHolder holder,")
+          resolution_sync = surface.index("SDLActivity.nativeSetScreenResolution(")
+          resize_event = surface.index("SDLActivity.onNativeResize();")
+          egl_surface_change = surface.index("SDLActivity.onNativeSurfaceChanged();")
+          if not (changed_surface < resolution_sync < resize_event < egl_surface_change):
+              raise SystemExit("SDL3 Surface dimensions must reach Android native video state before EGL surface change")
+          print("Verified SDL3 shared-window sizing/visibility and native Android Surface dimensions before EGL initialization.")
           PY
 
       - name: Verify packaged LWJGL 3.3.3 ARM64 assets
