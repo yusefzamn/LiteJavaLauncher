@@ -175,24 +175,18 @@ static void configure_reused_window(SDL_Window *window, int requested_width,
 
     bool restore_called = false;
     bool restore_ok = true;
-    if (!requested_minimized &&
-        (g_get_window_flags == NULL ||
-         (before_flags & SDL_WINDOW_MINIMIZED_FLAG) != 0)) {
-        if (g_restore_window != NULL) {
-            restore_called = true;
-            restore_ok = g_restore_window(window);
-        }
+    if (!requested_minimized && g_restore_window != NULL) {
+        /* Force SDL's renderer/window state out of a stale minimized condition. */
+        restore_called = true;
+        restore_ok = g_restore_window(window);
     }
 
     bool show_called = false;
     bool show_ok = true;
-    if (!requested_hidden &&
-        (g_get_window_flags == NULL ||
-         (before_flags & SDL_WINDOW_HIDDEN_FLAG) != 0)) {
-        if (g_show_window != NULL) {
-            show_called = true;
-            show_ok = g_show_window(window);
-        }
+    if (!requested_hidden && g_show_window != NULL) {
+        /* RenderPearl may have created the shared Android window as hidden. */
+        show_called = true;
+        show_ok = g_show_window(window);
     }
 
     if (g_sync_window != NULL &&
