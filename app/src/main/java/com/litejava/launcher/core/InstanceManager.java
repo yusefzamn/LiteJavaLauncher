@@ -172,7 +172,7 @@ public final class InstanceManager {
             throw new IllegalArgumentException("Profile name must contain 1 to 80 characters");
         }
         String cleanVersion = minecraftVersion == null ? "" : minecraftVersion.trim();
-        if (cleanVersion.length() > 64 || cleanVersion.contains("/") || cleanVersion.contains("\\\\")) {
+        if (cleanVersion.length() > 64 || cleanVersion.contains("/") || cleanVersion.contains("\\")) {
             throw new IllegalArgumentException("Invalid Minecraft version");
         }
         String cleanLoader = loader == null ? "vanilla"

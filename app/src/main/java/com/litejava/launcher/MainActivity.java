@@ -1507,7 +1507,7 @@ public class MainActivity extends Activity {
                     Intent game = new Intent(this, GameActivity.class);
                     game.putExtra("version_id", version);
                     game.putExtra("java_version", javaVersion[0]);
-                    game.putExtra("ram_mb", prefs.getInt(PREF_RAM, recommendedRamMb()));
+                    game.putExtra("ram_mb", selectedProfileRamMb());
                     game.putExtra("scale_factor_percent", prefs.getInt(PREF_SCALE_FACTOR, SCALE_DEFAULT_PERCENT));
                     game.putExtra("uses_lwjgl3", usesLwjgl3Version(version));
                     game.putExtra("uses_sdl3", usesSdl3Version(version));
@@ -1527,6 +1527,18 @@ public class MainActivity extends Activity {
     }
 
     // ---------- V2 profile management ----------
+
+    private int selectedProfileRamMb() {
+        int fallback = prefs.getInt(PREF_RAM, recommendedRamMb());
+        if (instanceManager == null) return fallback;
+        try {
+            String id = prefs.getString(PREF_INSTANCE_ID, "default");
+            int configured = instanceManager.getMetadata(id).optInt("ramMb", fallback);
+            return Math.max(RAM_MIN_MB, Math.min(ramMaxMb(), configured));
+        } catch (Exception ignored) {
+            return fallback;
+        }
+    }
 
     private void ensureSelectedInstance() throws Exception {
         List<String> ids = instanceManager.listInstanceIds();
