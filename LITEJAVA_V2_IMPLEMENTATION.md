@@ -25,7 +25,7 @@ The profile archive engine is implemented as a core utility; the profile manager
 ## Remaining V2 phases
 
 1. Finish the redesigned home and replace the current quick-navigation/legacy long page with dedicated V2 screens.
-2. Complete profile metadata editing and move every applicable setting into profile-specific metadata.
+2. Move the remaining Java, resolution, FPS/VSync, graphics, and selected-version controls into profile-specific metadata; profile name/version/loader/RAM editing is already implemented.
 3. Extend the Content Hub with source browsing/downloads and Minecraft/Fabric/Quilt/Forge compatibility checks; current import is local-file based.
 4. Add account management beyond the current offline-name mode.
 5. Add compatibility diagnostics, clear logs, and profile-scoped crash-report workflows.
