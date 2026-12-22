@@ -867,7 +867,7 @@ static void prepare_child_library_path(void) {
     char path[4096];
     int written = snprintf(path, sizeof(path), "%s%s%s",
             g_native_lib_dir,
-            (current != NULL && current[0] != '\\0') ? ":" : "",
+            (current != NULL && current[0] != '\0') ? ":" : "",
             current != NULL ? current : "");
     if (written < 0 || (size_t) written >= sizeof(path)) {
         report("Child LD_LIBRARY_PATH could not be extended; jspawnhelper may miss libc++_shared.so.");

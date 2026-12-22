@@ -6,6 +6,7 @@
 #include <android/native_window.h>
 
 #include "litejava_egl.h"
+#include "liteperf.h"
 
 extern ANativeWindow *litejava_acquire_window(void);
 extern void litejava_release_window(ANativeWindow *window);
