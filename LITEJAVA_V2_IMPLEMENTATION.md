@@ -10,6 +10,7 @@ This branch evolves the existing launcher without replacing the known-good runti
 - Profiles can be deep-cloned, including worlds, mods, and configuration.
 - The profile manager supports metadata editing (display name, Minecraft version, loader, and RAM target), ZIP export/import, cloning, and confirmed deletion; the final remaining profile is protected.
 - A V2 quick-navigation row opens Home, Profiles, Content Hub, and Settings destinations.
+- Launcher activity logs are mirrored into the active profile's `.minecraft/logs/launcher.log`; log export and crash reports now include that profile's Minecraft `latest.log` and newest crash report where available.
 - The Content Hub lists, imports, and removes profile-scoped Fabric mods, resource packs, shader packs, and Minecraft worlds.
 - ZIP imports validate archive paths and duplicates, limit expanded size, stage world extraction, and avoid following symbolic links during recursive cleanup.
 - `ProfileArchiveManager` streams a profile to/from ZIP without loading the archive into memory.
@@ -28,7 +29,7 @@ The profile archive engine is implemented as a core utility; the profile manager
 2. Refresh and audit profile settings across every profile-switch, import, clone, and restore path; profile name/version/loader/RAM and Java/resolution/FPS/VSync/graphics preferences are now profile-scoped.
 3. Extend the Content Hub with source browsing/downloads and Minecraft/Fabric/Quilt/Forge compatibility checks; current import is local-file based.
 4. Add account management beyond the current offline-name mode.
-5. Add compatibility diagnostics, clear logs, and profile-scoped crash-report workflows.
+5. Finish compatibility diagnostics and review profile-scoped log retention/rotation; launcher logs, selected-profile Minecraft logs, and the newest profile crash report are now included in exports.
 6. Audit every installer, manager, and runtime path for profile scoping, then perform a full source review and only then build/test the APK.
 
 ## Validation policy

@@ -1889,6 +1889,27 @@ public class MainActivity extends Activity {
 
     // ---------- Logs ----------
 
+    private File selectedProfileLogsDirectory() throws IOException {
+        if (instanceManager == null) throw new IOException("Profile manager is unavailable");
+        String id = prefs.getString(PREF_INSTANCE_ID, "default");
+        return instanceManager.getContentDirectory(id, "logs");
+    }
+
+    private File selectedProfileCrashReportsDirectory() throws IOException {
+        if (instanceManager == null) throw new IOException("Profile manager is unavailable");
+        File gameDir = instanceManager.getGameDirectory(
+                prefs.getString(PREF_INSTANCE_ID, "default"));
+        File reports = new File(gameDir, "crash-reports").getCanonicalFile();
+        String root = gameDir.getCanonicalPath() + File.separator;
+        if (!reports.getCanonicalPath().startsWith(root)) {
+            throw new IOException("Crash report path escaped the selected profile");
+        }
+        if (!reports.isDirectory() && !reports.mkdirs()) {
+            throw new IOException("Cannot create profile crash-reports directory");
+        }
+        return reports;
+    }
+
     private void appendLog(String level, String message) {
         String stamp = new SimpleDateFormat("HH:mm:ss", Locale.US).format(new Date());
         String line = stamp + " [" + level + "] " + message;
@@ -1896,6 +1917,10 @@ public class MainActivity extends Activity {
         try (FileWriter w = new FileWriter(pathManager.getLogFile(), true)) {
             w.write(line + "\n");
         } catch (IOException ignored) { }
+        try (FileWriter w = new FileWriter(
+                new File(selectedProfileLogsDirectory(), "launcher.log"), true)) {
+            w.write(line + "\n");
+        } catch (Exception ignored) { }
     }
 
     private void clearLogs() {
@@ -1903,6 +1928,13 @@ public class MainActivity extends Activity {
         try (FileWriter w = new FileWriter(pathManager.getLogFile(), false)) {
             w.write("");
         } catch (IOException ignored) { }
+        try (FileWriter w = new FileWriter(
+                new File(selectedProfileLogsDirectory(), "launcher.log"), false)) {
+            w.write("");
+        } catch (Exception error) {
+            Toast.makeText(this, "تعذر مسح سجل البروفايل: " + error.getMessage(),
+                    Toast.LENGTH_LONG).show();
+        }
         appendLog("INFO", "تم مسح السجل.");
     }
 
@@ -1922,14 +1954,33 @@ public class MainActivity extends Activity {
         String javaSelection = profileString("javaRuntime", prefs.getString(PREF_JAVA_SELECTION, "auto"));
         String javaVersion = "auto".equals(javaSelection) ? "تلقائي" : javaSelection;
         StringBuilder report = new StringBuilder();
+        String profileId = prefs.getString(PREF_INSTANCE_ID, "default");
         report.append("LiteJavaLauncher crash report\n")
+                .append("Profile: ").append(profileId).append("\n")
                 .append("Device: ").append(Build.MANUFACTURER).append(" ").append(Build.MODEL).append("\n")
                 .append("Android: ").append(Build.VERSION.RELEASE).append(" (API ").append(Build.VERSION.SDK_INT).append(")\n")
                 .append("Minecraft: ").append(version).append("\n")
                 .append("Java selection: ").append(javaVersion).append("\n\n")
                 .append("===== Sanitized jvm.log (last 260 lines) =====\n")
-                .append(readSanitizedTail(log, 260, 42000));
+                .append(readSanitizedTail(log, 260, 30000));
         if (!log.isFile()) report.append("\n[jvm.log not found]");
+        try {
+            File profileLogs = selectedProfileLogsDirectory();
+            report.append("\n===== Selected profile launcher.log =====\n")
+                    .append(readSanitizedTail(new File(profileLogs, "launcher.log"), 180, 18000));
+            File gameLog = new File(instanceManager.getGameDirectory(profileId), "logs/latest.log");
+            report.append("\n===== Selected profile Minecraft latest.log =====\n")
+                    .append(readSanitizedTail(gameLog, 220, 26000));
+            File[] crashes = selectedProfileCrashReportsDirectory().listFiles();
+            if (crashes != null && crashes.length > 0) {
+                java.util.Arrays.sort(crashes, (a, b) -> Long.compare(b.lastModified(), a.lastModified()));
+                report.append("\n===== Latest profile crash report =====\n")
+                        .append(readSanitizedTail(crashes[0], 180, 18000));
+            }
+        } catch (Exception profileError) {
+            report.append("\n[Profile diagnostics unavailable: ")
+                    .append(profileError.getClass().getSimpleName()).append("]");
+        }
         Intent send = new Intent(Intent.ACTION_SEND);
         send.setType("text/plain");
         send.putExtra(Intent.EXTRA_SUBJECT, "LiteJavaLauncher crash report - Minecraft " + version);
@@ -2054,8 +2105,19 @@ public class MainActivity extends Activity {
                     "LiteJavaLauncher");
             exported += copyDiagnosticFile(out, "JVM launch and native crash log",
                     new File(sharedRoot, "jvm.log")) ? 1 : 0;
-            exported += copyDiagnosticFile(out, "Minecraft latest.log",
-                    new File(sharedRoot, "game/logs/latest.log")) ? 1 : 0;
+            exported += copyDiagnosticFile(out, "Selected profile launcher.log",
+                    new File(selectedProfileLogsDirectory(), "launcher.log")) ? 1 : 0;
+            String profileId = prefs.getString(PREF_INSTANCE_ID, "default");
+            File profileGame = instanceManager.getGameDirectory(profileId);
+            exported += copyDiagnosticFile(out, "Selected profile Minecraft latest.log",
+                    new File(profileGame, "logs/latest.log")) ? 1 : 0;
+            File[] profileCrashes = selectedProfileCrashReportsDirectory().listFiles();
+            if (profileCrashes != null && profileCrashes.length > 0) {
+                java.util.Arrays.sort(profileCrashes,
+                        (a, b) -> Long.compare(b.lastModified(), a.lastModified()));
+                exported += copyDiagnosticFile(out, "Latest selected profile crash report",
+                        profileCrashes[0]) ? 1 : 0;
+            }
 
             if (exported == 0) {
                 out.write(tvLogs.getText().toString().getBytes("UTF-8"));
