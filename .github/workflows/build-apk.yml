@@ -800,7 +800,7 @@ jobs:
               if missing:
                   raise SystemExit(f"{name} missing SDL3 EGL fallback contract: {missing}")
           gl_lookup = proxy.index("__eglMustCastToProperFunctionPointerType gl_symbol = resolve_gl_symbol(name);")
-          egl_fallback = proxy.index("return g_real_get_proc_address(name);")
+          egl_fallback = proxy.index("symbol = g_real_get_proc_address(name);")
           if gl_lookup > egl_fallback:
               raise SystemExit("GL symbols must resolve through NG-GL4ES before the vendor EGL fallback")
           print("Verified SDL3 routes GL symbols through NG-GL4ES before vendor EGL fallback and preserves the original EGL backend.")
