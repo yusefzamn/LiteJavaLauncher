@@ -822,7 +822,7 @@ static int prepare_sdl3_graphics_environment(void) {
         setenv("LIBGL_GL", "33", 1) != 0 ||
         setenv("LIBGL_USE_MC_COLOR", "1", 1) != 0 ||
         setenv("LIBGL_SRGB", "0", 1) != 0 ||
-        setenv("POJAV_RENDERER", "opengles3", 1) != 0) {
+        setenv("LITEJAVA_RENDERER", "opengles3", 1) != 0) {
         report("SDL3 NG-GL4ES environment setup failed.");
         return -1;
     }
