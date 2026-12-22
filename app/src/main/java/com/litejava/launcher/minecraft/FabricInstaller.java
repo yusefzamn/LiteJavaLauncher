@@ -68,8 +68,7 @@ public final class FabricInstaller {
             throw new IllegalArgumentException("إصدار Fabric غير صالح.");
         }
 
-        minecraft.installVersion(new MinecraftInstaller.VersionInfo(
-                minecraftVersion, "release", ""));
+        minecraft.installVersion(resolveOfficialVersion(minecraftVersion));
 
         String address = META + encode(minecraftVersion) + "/"
                 + encode(loaderVersion) + "/profile/json";
@@ -111,13 +110,25 @@ public final class FabricInstaller {
 
         String parent = profile.optString("inheritsFrom", "");
         requireSafeId(parent);
-        minecraft.installVersion(new MinecraftInstaller.VersionInfo(parent, "release", ""));
+        minecraft.installVersion(resolveOfficialVersion(parent));
         minecraft.installLibraries(profile, profileId);
 
         File mods = new File(gameDir, "mods");
         if (!mods.isDirectory() && !mods.mkdirs()) {
             throw new IOException("تعذر إنشاء مجلد المودات.");
         }
+    }
+
+    private MinecraftInstaller.VersionInfo resolveOfficialVersion(String versionId)
+            throws Exception {
+        List<MinecraftInstaller.VersionInfo> versions = minecraft.listAllVersions();
+        for (MinecraftInstaller.VersionInfo version : versions) {
+            if (versionId.equals(version.id) && "release".equals(version.type)) {
+                return version;
+            }
+        }
+        throw new IOException("إصدار Minecraft الأصلي " + versionId
+                + " غير موجود في قائمة الإصدارات الرسمية.");
     }
 
     public static boolean isFabricProfile(JSONObject metadata) {
