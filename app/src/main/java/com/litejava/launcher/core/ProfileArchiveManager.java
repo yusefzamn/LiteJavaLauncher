@@ -43,13 +43,10 @@ public final class ProfileArchiveManager {
             throw new IOException("Profile is incomplete and cannot be exported");
         }
 
-        ZipOutputStream zip = new ZipOutputStream(new BufferedOutputStream(destination));
-        try {
+        try (ZipOutputStream zip = new ZipOutputStream(new BufferedOutputStream(destination))) {
             addRecursively(root, root, zip);
             zip.finish();
             zip.flush();
-        } finally {
-            // The caller owns the destination stream.
         }
     }
 

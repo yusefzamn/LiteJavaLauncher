@@ -28,6 +28,7 @@ import android.widget.TextView;
 import android.widget.Toast;
 import com.litejava.launcher.core.PathManager;
 import com.litejava.launcher.core.InstanceManager;
+import com.litejava.launcher.core.ProfileArchiveManager;
 import com.litejava.launcher.minecraft.AutoRuntimeInstaller;
 import com.litejava.launcher.minecraft.MinecraftInstaller;
 import com.litejava.launcher.minecraft.RuntimeProbe;
@@ -58,6 +59,9 @@ public class MainActivity extends Activity {
     private static final int REQ_EXPORT_LOG = 104;
     private static final int REQ_STORAGE_PERMISSION = 705;
     private static final int REQ_ADD_FABRIC_MOD = 706;
+    private static final int REQ_EXPORT_PROFILE = 707;
+    private static final int REQ_IMPORT_PROFILE = 708;
+    private String pendingProfileExportId;
     private static final String PREFS = "launcher_prefs";
     private static final String PREF_JAVA_SELECTION = "java_runtime_selection";
     private static final String PREF_MINECRAFT_VERSION = "minecraft_version_selection";
@@ -1221,20 +1225,118 @@ public class MainActivity extends Activity {
             }
             new AlertDialog.Builder(this)
                     .setTitle("بروفايلات اللعبة")
+                    .setMessage("اختار بروفايل لإدارته، أو أنشئ واحد جديد أو استورد نسخة ZIP.")
                     .setItems(labels, (dialog, which) -> {
                         String id = ids.get(which);
                         prefs.edit().putString(PREF_INSTANCE_ID, id).apply();
                         appendLog("INFO", "تم اختيار البروفايل: " + id);
                         Toast.makeText(this, "البروفايل الحالي: " + id, Toast.LENGTH_SHORT).show();
+                        showProfileActions(id);
                     })
                     .setPositiveButton("بروفايل جديد", (dialog, which) -> promptInstanceName(false))
-                    .setNeutralButton("نسخ الحالي", (dialog, which) -> promptInstanceName(true))
+                    .setNeutralButton("استيراد ZIP", (dialog, which) -> chooseProfileImport())
                     .setNegativeButton("إغلاق", null)
                     .show();
         } catch (Exception error) {
             Toast.makeText(this, "تعذر فتح البروفايلات: " + error.getMessage(),
                     Toast.LENGTH_LONG).show();
         }
+    }
+
+    private void showProfileActions(String profileId) {
+        final String[] actions = {"نسخ البروفايل", "تصدير نسخة ZIP"};
+        new AlertDialog.Builder(this)
+                .setTitle("إدارة البروفايل: " + profileId)
+                .setItems(actions, (dialog, which) -> {
+                    if (which == 0) promptInstanceName(true);
+                    else if (which == 1) chooseProfileExport(profileId);
+                })
+                .setNegativeButton("رجوع", (dialog, which) -> showInstanceManager())
+                .show();
+    }
+
+    private void chooseProfileExport(String profileId) {
+        pendingProfileExportId = profileId;
+        Intent intent = new Intent(Intent.ACTION_CREATE_DOCUMENT);
+        intent.addCategory(Intent.CATEGORY_OPENABLE);
+        intent.setType("application/zip");
+        intent.putExtra(Intent.EXTRA_TITLE, "LiteJava-" + profileId + ".zip");
+        startActivityForResult(intent, REQ_EXPORT_PROFILE);
+    }
+
+    private void chooseProfileImport() {
+        Intent intent = new Intent(Intent.ACTION_OPEN_DOCUMENT);
+        intent.addCategory(Intent.CATEGORY_OPENABLE);
+        intent.setType("application/zip");
+        intent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+        startActivityForResult(intent, REQ_IMPORT_PROFILE);
+    }
+
+    private void promptProfileImportName(Uri archiveUri) {
+        final EditText input = new EditText(this);
+        input.setSingleLine(true);
+        input.setHint("اسم جديد للبروفايل (إنجليزي أو أرقام)");
+        new AlertDialog.Builder(this)
+                .setTitle("استيراد بروفايل")
+                .setMessage("هيتم استيراد بيانات اللعبة فقط، من غير تنزيل مكتبات أو Java من جديد.")
+                .setView(input)
+                .setNegativeButton("إلغاء", null)
+                .setPositiveButton("استيراد", (dialog, which) -> {
+                    String name = input.getText().toString().trim();
+                    String id = name.toLowerCase(Locale.ROOT).replaceAll("[^a-z0-9._-]+", "-")
+                            .replaceAll("^-+|-+$", "");
+                    if (id.isEmpty() || !id.matches("[a-z0-9][a-z0-9._-]{0,63}")) {
+                        Toast.makeText(this, "اكتب اسم صالح من حروف إنجليزية أو أرقام.",
+                                Toast.LENGTH_LONG).show();
+                        return;
+                    }
+                    setBusy(true);
+                    executor.execute(() -> {
+                        try (InputStream inputStream = getContentResolver().openInputStream(archiveUri)) {
+                            if (inputStream == null) throw new IOException("تعذر قراءة ملف ZIP.");
+                            File instancesRoot = new File(
+                                    android.os.Environment.getExternalStorageDirectory(),
+                                    "LiteJavaLauncher/instances");
+                            ProfileArchiveManager.importProfile(inputStream, instancesRoot, id);
+                            runOnUiThread(() -> {
+                                prefs.edit().putString(PREF_INSTANCE_ID, id).apply();
+                                appendLog("INFO", "Imported profile archive: " + id);
+                                setBusy(false);
+                                Toast.makeText(this, "تم استيراد البروفايل: " + id,
+                                        Toast.LENGTH_LONG).show();
+                            });
+                        } catch (Exception error) {
+                            runOnUiThread(() -> {
+                                setBusy(false);
+                                Toast.makeText(this, "فشل استيراد البروفايل: "
+                                        + error.getMessage(), Toast.LENGTH_LONG).show();
+                                appendLog("ERROR", "Profile import failed: " + error);
+                            });
+                        }
+                    });
+                }).show();
+    }
+
+    private void exportProfileTo(Uri destinationUri, String profileId) {
+        setBusy(true);
+        executor.execute(() -> {
+            try (OutputStream output = getContentResolver().openOutputStream(destinationUri)) {
+                if (output == null) throw new IOException("تعذر فتح ملف الحفظ.");
+                ProfileArchiveManager.exportProfile(instanceManager.getInstanceRoot(profileId), output);
+                runOnUiThread(() -> {
+                    setBusy(false);
+                    appendLog("INFO", "Exported profile archive: " + profileId);
+                    Toast.makeText(this, "تم تصدير البروفايل بنجاح.", Toast.LENGTH_LONG).show();
+                });
+            } catch (Exception error) {
+                runOnUiThread(() -> {
+                    setBusy(false);
+                    Toast.makeText(this, "فشل تصدير البروفايل: "
+                            + error.getMessage(), Toast.LENGTH_LONG).show();
+                    appendLog("ERROR", "Profile export failed: " + error);
+                });
+            }
+        });
     }
 
     private void promptInstanceName(boolean clone) {
@@ -1386,6 +1488,18 @@ public class MainActivity extends Activity {
         }
         if (requestCode == REQ_EXPORT_LOG && resultCode == RESULT_OK && data != null && data.getData() != null) {
             exportLogTo(data.getData());
+            return;
+        }
+        if (requestCode == REQ_EXPORT_PROFILE && resultCode == RESULT_OK
+                && data != null && data.getData() != null && pendingProfileExportId != null) {
+            String profileId = pendingProfileExportId;
+            pendingProfileExportId = null;
+            exportProfileTo(data.getData(), profileId);
+            return;
+        }
+        if (requestCode == REQ_IMPORT_PROFILE && resultCode == RESULT_OK
+                && data != null && data.getData() != null) {
+            promptProfileImportName(data.getData());
         }
     }
 
