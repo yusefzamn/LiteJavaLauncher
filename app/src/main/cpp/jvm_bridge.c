@@ -789,15 +789,40 @@ static int prepare_sdl3_graphics_environment(void) {
         report("SDL3 EGL proxy path could not be applied to SDL_EGL_LIBRARY.");
         return -1;
     }
-    setenv("LIBGL_ES", "3", 1);
-    setenv("POJAV_RENDERER", "opengles3", 1);
+    /* Minecraft 26.4.1 creates sampler objects during renderer startup.
+     * NG-GL4ES defaults to advertising desktop GL 3.1 on this Qualcomm device,
+     * which hides glGenSamplers from LWJGL even though its GLES3 backend exports
+     * the GLES 3.0 implementation. Force the supported 3.3 compatibility level
+     * before the translator is loaded. */
+    if (setenv("LIBGL_ES", "3", 1) != 0 ||
+        setenv("LIBGL_GL", "33", 1) != 0 ||
+        setenv("POJAV_RENDERER", "opengles3", 1) != 0) {
+        report("SDL3 NG-GL4ES environment setup failed.");
+        return -1;
+    }
 
     if (access(gl_library, R_OK) == 0) {
+        /* Load globally before SDL/LWJGL. NG-GL4ES resolves several GL entry
+         * points through RTLD_DEFAULT, so a local SDL dlopen is insufficient. */
+        dlerror();
+        void *gl_handle = dlopen(gl_library, RTLD_NOW | RTLD_GLOBAL);
+        if (gl_handle == NULL) {
+            const char *error = dlerror();
+            char message[1800];
+            snprintf(message, sizeof message, "SDL3 NG-GL4ES preload failed: %s",
+                     error != NULL ? error : "unknown");
+            report(message);
+            return -1;
+        }
+        if (dlsym(gl_handle, "glGenSamplers") == NULL) {
+            report("SDL3 NG-GL4ES is missing the required glGenSamplers entry point.");
+            return -1;
+        }
         if (setenv("SDL_OPENGL_LIBRARY", gl_library, 1) != 0) {
             report("SDL3 OpenGL library path could not be applied.");
             return -1;
         }
-        report("SDL3 OpenGL library: Krypton/NG-GL4ES GLES3 backend selected.");
+        report("SDL3 NG-GL4ES preloaded RTLD_GLOBAL; LIBGL_ES=3 LIBGL_GL=33; glGenSamplers export verified.");
     } else {
         report("SDL3 NG-GL4ES library is unavailable; SDL will use its default OpenGL library.");
     }
