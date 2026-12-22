@@ -42,6 +42,7 @@ static void preload_dir(const char *dir) {
     if (d == NULL) return;
     struct dirent *e;
     char path[1280];
+    char deferred_shaderc[1280] = {0};
     while ((e = readdir(d)) != NULL) {
         /* GL4ES renderers must load only after the EGL context is current. */
         /* These libraries must be loaded by their owning JVM/class loader.
@@ -54,12 +55,35 @@ static void preload_dir(const char *dir) {
         // SDL/LWJGL 3.4.3 JNI modules are loaded by LWJGL from the embedded JVM.
         if (getenv("LITEJAVA_SDL3") != NULL &&
             strncmp(e->d_name, "liblwjgl", 8) == 0) continue;
+        /* The shaderc wrapper depends on libshaderc_shared.so in this folder.
+         * Load the implementation first so Android's linker can satisfy the
+         * wrapper's DT_NEEDED entry deterministically. */
+        if (getenv("LITEJAVA_SDL3") != NULL &&
+            strcmp(e->d_name, "libshaderc.so") == 0) {
+            snprintf(deferred_shaderc, sizeof deferred_shaderc, "%s/%s", dir, e->d_name);
+            continue;
+        }
         size_t n = strlen(e->d_name);
         if (n < 4 || strcmp(e->d_name + n - 3, ".so") != 0) continue;
         snprintf(path, sizeof path, "%s/%s", dir, e->d_name);
         dlopen(path, RTLD_NOW | RTLD_GLOBAL);
     }
     closedir(d);
+
+    if (deferred_shaderc[0] != '\0') {
+        dlerror();
+        void *shaderc = dlopen(deferred_shaderc, RTLD_NOW | RTLD_GLOBAL);
+        if (shaderc == NULL) {
+            const char *error = dlerror();
+            char message[1800];
+            snprintf(message, sizeof message,
+                    "SDL3 Shaderc compatibility shim preload failed: %s",
+                    error != NULL ? error : "unknown");
+            report(message);
+        } else {
+            report("SDL3 Shaderc compatibility shim loaded after libshaderc_shared.so.");
+        }
+    }
 }
 
 /* libjvm.so in custom Android JREs may depend on libc++_shared.so.
