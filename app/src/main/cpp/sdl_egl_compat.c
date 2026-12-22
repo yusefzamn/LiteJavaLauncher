@@ -37,14 +37,23 @@ typedef __eglMustCastToProperFunctionPointerType (EGLAPIENTRYP PFN_LITE_EGL_GET_
         const char *);
 typedef EGLBoolean (EGLAPIENTRYP PFN_LITE_EGL_BIND_API)(EGLenum);
 typedef EGLenum (EGLAPIENTRYP PFN_LITE_EGL_QUERY_API)(void);
+typedef EGLBoolean (EGLAPIENTRYP PFN_LITE_EGL_MAKE_CURRENT)(
+        EGLDisplay, EGLSurface, EGLSurface, EGLContext);
+typedef EGLContext (EGLAPIENTRYP PFN_LITE_EGL_GET_CURRENT_CONTEXT)(void);
 
 static pthread_once_t g_resolve_once = PTHREAD_ONCE_INIT;
+static pthread_once_t g_gl_resolve_once = PTHREAD_ONCE_INIT;
 static void *g_system_egl;
+static void *g_gl_library;
+static pthread_mutex_t g_context_log_mutex = PTHREAD_MUTEX_INITIALIZER;
+static int g_context_logged;
 static PFN_LITE_EGL_CHOOSE_CONFIG g_real_choose_config;
 static PFN_LITE_EGL_CREATE_CONTEXT g_real_create_context;
 static PFN_LITE_EGL_GET_PROC_ADDRESS g_real_get_proc_address;
 static PFN_LITE_EGL_BIND_API g_real_bind_api;
 static PFN_LITE_EGL_QUERY_API g_real_query_api;
+static PFN_LITE_EGL_MAKE_CURRENT g_real_make_current;
+static PFN_LITE_EGL_GET_CURRENT_CONTEXT g_real_get_current_context;
 
 static void resolve_egl_symbols(void) {
     g_system_egl = dlopen("libEGL.so", RTLD_NOW | RTLD_LOCAL);
@@ -65,6 +74,10 @@ static void resolve_egl_symbols(void) {
             dlsym(g_system_egl, "eglGetProcAddress");
     g_real_bind_api = (PFN_LITE_EGL_BIND_API) dlsym(g_system_egl, "eglBindAPI");
     g_real_query_api = (PFN_LITE_EGL_QUERY_API) dlsym(g_system_egl, "eglQueryAPI");
+    g_real_make_current = (PFN_LITE_EGL_MAKE_CURRENT)
+            dlsym(g_system_egl, "eglMakeCurrent");
+    g_real_get_current_context = (PFN_LITE_EGL_GET_CURRENT_CONTEXT)
+            dlsym(g_system_egl, "eglGetCurrentContext");
 
     if (g_real_choose_config == NULL && g_real_get_proc_address != NULL) {
         g_real_choose_config = (PFN_LITE_EGL_CHOOSE_CONFIG)
@@ -80,12 +93,23 @@ static void resolve_egl_symbols(void) {
     if (g_real_query_api == NULL && g_real_get_proc_address != NULL) {
         g_real_query_api = (PFN_LITE_EGL_QUERY_API) g_real_get_proc_address("eglQueryAPI");
     }
+    if (g_real_make_current == NULL && g_real_get_proc_address != NULL) {
+        g_real_make_current = (PFN_LITE_EGL_MAKE_CURRENT)
+                g_real_get_proc_address("eglMakeCurrent");
+    }
+    if (g_real_get_current_context == NULL && g_real_get_proc_address != NULL) {
+        g_real_get_current_context = (PFN_LITE_EGL_GET_CURRENT_CONTEXT)
+                g_real_get_proc_address("eglGetCurrentContext");
+    }
 
-    LOGI("System EGL resolved: chooseConfig=%s createContext=%s bindAPI=%s getProcAddress=%s",
+    LOGI("System EGL resolved: chooseConfig=%s createContext=%s bindAPI=%s "
+         "getProcAddress=%s makeCurrent=%s currentContext=%s",
          g_real_choose_config != NULL ? "yes" : "no",
          g_real_create_context != NULL ? "yes" : "no",
          g_real_bind_api != NULL ? "yes" : "no",
-         g_real_get_proc_address != NULL ? "yes" : "no");
+         g_real_get_proc_address != NULL ? "yes" : "no",
+         g_real_make_current != NULL ? "yes" : "no",
+         g_real_get_current_context != NULL ? "yes" : "no");
 }
 
 static bool gles_compat_enabled(void) {
@@ -221,6 +245,87 @@ EGLAPI EGLBoolean EGLAPIENTRY eglChooseConfig(
     return fallback;
 }
 
+/*
+ * SDL 3.4.x asks EGL for GL entry points before reaching its SDL_OPENGL_LIBRARY
+ * fallback on EGL 1.5+. Android's vendor eglGetProcAddress can return NULL (or
+ * a vendor dispatch stub) for functions that NG-GL4ES exports. Resolve GL
+ * symbols from the exact renderer library selected by the launcher first.
+ */
+static void resolve_gl_library(void) {
+    const char *path = getenv("SDL_OPENGL_LIBRARY");
+    if (path == NULL || path[0] == '\0') {
+        LOGW("SDL_OPENGL_LIBRARY is not set; GL symbol lookup will use EGL fallback.");
+        return;
+    }
+
+    dlerror();
+    g_gl_library = dlopen(path, RTLD_NOW | RTLD_LOCAL);
+    if (g_gl_library == NULL) {
+        const char *error = dlerror();
+        LOGE("Unable to open SDL_OPENGL_LIBRARY '%s': %s", path,
+             error != NULL ? error : "unknown");
+        return;
+    }
+
+    LOGI("GL function resolver using renderer library: %s", path);
+}
+
+static __eglMustCastToProperFunctionPointerType resolve_gl_symbol(const char *name) {
+    if (name == NULL || strncmp(name, "gl", 2) != 0) return NULL;
+
+    pthread_once(&g_gl_resolve_once, resolve_gl_library);
+    if (g_gl_library == NULL) return NULL;
+
+    dlerror();
+    void *symbol = dlsym(g_gl_library, name);
+    const char *error = dlerror();
+    if (error != NULL || symbol == NULL) return NULL;
+
+    if (strcmp(name, "glGenSamplers") == 0 ||
+        strcmp(name, "glBindSampler") == 0 ||
+        strcmp(name, "glDeleteSamplers") == 0 ||
+        strcmp(name, "glSamplerParameteri") == 0) {
+        EGLContext current = g_real_get_current_context != NULL
+                ? g_real_get_current_context() : EGL_NO_CONTEXT;
+        LOGI("GL symbol resolved through NG-GL4ES: %s=%p currentEGLContext=%p",
+             name, symbol, (void *) current);
+    }
+    return (__eglMustCastToProperFunctionPointerType) symbol;
+}
+
+EGLAPI EGLBoolean EGLAPIENTRY eglMakeCurrent(
+        EGLDisplay display, EGLSurface draw, EGLSurface read, EGLContext context) {
+    pthread_once(&g_resolve_once, resolve_egl_symbols);
+    if (g_real_make_current == NULL) {
+        LOGE("eglMakeCurrent: system EGL entry point is unavailable");
+        return EGL_FALSE;
+    }
+
+    EGLBoolean result = g_real_make_current(display, draw, read, context);
+    if (result == EGL_TRUE) {
+        pthread_mutex_lock(&g_context_log_mutex);
+        if (!g_context_logged) {
+            EGLContext current = g_real_get_current_context != NULL
+                    ? g_real_get_current_context() : context;
+            LOGI("eglMakeCurrent succeeded: requested=%p current=%p draw=%p read=%p thread=%lu",
+                 (void *) context, (void *) current, (void *) draw, (void *) read,
+                 (unsigned long) pthread_self());
+            g_context_logged = 1;
+        }
+        pthread_mutex_unlock(&g_context_log_mutex);
+    } else {
+        LOGW("eglMakeCurrent failed: error=0x%x requestedContext=%p",
+             eglGetError(), (void *) context);
+    }
+    return result;
+}
+
+EGLAPI EGLContext EGLAPIENTRY eglGetCurrentContext(void) {
+    pthread_once(&g_resolve_once, resolve_egl_symbols);
+    return g_real_get_current_context != NULL
+            ? g_real_get_current_context() : EGL_NO_CONTEXT;
+}
+
 EGLAPI EGLBoolean EGLAPIENTRY eglBindAPI(EGLenum api) {
     pthread_once(&g_resolve_once, resolve_egl_symbols);
     if (g_real_bind_api == NULL) return EGL_FALSE;
@@ -281,6 +386,15 @@ EGLAPI EGLContext EGLAPIENTRY eglCreateContext(
 EGLAPI __eglMustCastToProperFunctionPointerType EGLAPIENTRY eglGetProcAddress(
         const char *name) {
     if (name == NULL) return NULL;
+
+    /*
+     * This must precede the vendor EGL fallback. SDL 3.4.22 prefers
+     * eglGetProcAddress() on EGL 1.5+, so a vendor miss here prevents SDL from
+     * ever trying SDL_LoadFunction(SDL_OPENGL_LIBRARY, name).
+     */
+    __eglMustCastToProperFunctionPointerType gl_symbol = resolve_gl_symbol(name);
+    if (gl_symbol != NULL) return gl_symbol;
+
     if (strcmp(name, "eglChooseConfig") == 0) {
         return (__eglMustCastToProperFunctionPointerType) eglChooseConfig;
     }
@@ -292,6 +406,12 @@ EGLAPI __eglMustCastToProperFunctionPointerType EGLAPIENTRY eglGetProcAddress(
     }
     if (strcmp(name, "eglQueryAPI") == 0) {
         return (__eglMustCastToProperFunctionPointerType) eglQueryAPI;
+    }
+    if (strcmp(name, "eglMakeCurrent") == 0) {
+        return (__eglMustCastToProperFunctionPointerType) eglMakeCurrent;
+    }
+    if (strcmp(name, "eglGetCurrentContext") == 0) {
+        return (__eglMustCastToProperFunctionPointerType) eglGetCurrentContext;
     }
 
     pthread_once(&g_resolve_once, resolve_egl_symbols);
