@@ -439,6 +439,165 @@ jobs:
           print(f"Verified SDL3 3.4.22 and all {len(modules)} LWJGL 3.4.3 Android ARM64 modules ({len(native_names)} unique .so files).")
           PY
 
+      - name: Build matched Android Shaderc and SPIRV-Tools
+        env:
+          SHADERC_REF: v2026.4
+        run: |
+          set -euo pipefail
+          src="$RUNNER_TEMP/shaderc-src"
+          build="$RUNNER_TEMP/shaderc-android-arm64"
+          git clone --depth 1 --branch "$SHADERC_REF" https://github.com/google/shaderc.git "$src"
+          python3 "$src/utils/git-sync-deps"
+
+          cmake -S "$src" -B "$build" -G Ninja \
+            -DCMAKE_TOOLCHAIN_FILE="$ANDROID_NDK_HOME/build/cmake/android.toolchain.cmake" \
+            -DANDROID_ABI=arm64-v8a \
+            -DANDROID_PLATFORM=android-26 \
+            -DCMAKE_BUILD_TYPE=Release \
+            -DSHADERC_SKIP_TESTS=ON \
+            -DSHADERC_SKIP_EXAMPLES=ON \
+            -DSHADERC_SKIP_COPYRIGHT_CHECK=ON \
+            -DSHADERC_ENABLE_WERROR_COMPILE=OFF \
+            -DBUILD_SHARED_LIBS=OFF \
+            -DSPIRV_SKIP_EXECUTABLES=ON \
+            -DSPIRV_SKIP_TESTS=ON \
+            -DENABLE_GLSLANG_BINARIES=OFF
+
+          cmake --build "$build" --target shaderc_shared --parallel 2
+          shaderc_lib="$(find "$build" -type f -name 'libshaderc_shared.so' -print -quit)"
+          if [ -z "$shaderc_lib" ]; then
+            echo "Shaderc build did not produce libshaderc_shared.so"
+            exit 1
+          fi
+          readelf -h "$shaderc_lib" | grep -q 'AArch64'
+          readelf -d "$shaderc_lib" | grep -q 'SONAME.*libshaderc_shared.so'
+
+          python3 - "$shaderc_lib" "$src" <<'PY'
+          import hashlib
+          import os
+          import subprocess
+          import sys
+          import zipfile
+          from pathlib import Path
+
+          library = Path(sys.argv[1])
+          source = Path(sys.argv[2])
+          ndk_nm = Path(os.environ["ANDROID_NDK_HOME"]) / \
+              "toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-nm"
+          if not ndk_nm.is_file():
+              raise SystemExit("Android NDK llvm-nm was not found: " + str(ndk_nm))
+
+          output = subprocess.check_output(
+              [str(ndk_nm), "-D", "--defined-only", str(library)], text=True
+          )
+          exported = {line.split()[-1] for line in output.splitlines() if line.split()}
+          required_spv = [
+              "spvSoftwareVersionString",
+              "spvSoftwareVersionDetailsString",
+              "spvTargetEnvDescription",
+              "spvParseTargetEnv",
+              "spvParseVulkanEnv",
+              "spvContextCreate",
+              "spvContextDestroy",
+              "spvValidatorOptionsCreate",
+              "spvValidatorOptionsDestroy",
+              "spvValidatorOptionsSetUniversalLimit",
+              "spvValidatorOptionsSetRelaxStoreStruct",
+              "spvValidatorOptionsSetRelaxLogicalPointer",
+              "spvValidatorOptionsSetBeforeHlslLegalization",
+              "spvValidatorOptionsSetRelaxBlockLayout",
+              "spvValidatorOptionsSetUniformBufferStandardLayout",
+              "spvValidatorOptionsSetScalarBlockLayout",
+              "spvValidatorOptionsSetWorkgroupScalarBlockLayout",
+              "spvValidatorOptionsSetSkipBlockLayout",
+              "spvValidatorOptionsSetAllowLocalSizeId",
+              "spvValidatorOptionsSetAllowOffsetTextureOperand",
+              "spvValidatorOptionsSetAllowVulkan32BitBitwise",
+              "spvValidatorOptionsSetFriendlyNames",
+              "spvOptimizerOptionsCreate",
+              "spvOptimizerOptionsDestroy",
+              "spvOptimizerOptionsSetRunValidator",
+              "spvOptimizerOptionsSetValidatorOptions",
+              "spvOptimizerOptionsSetMaxIdBound",
+              "spvOptimizerOptionsSetPreserveBindings",
+              "spvOptimizerOptionsSetPreserveSpecConstants",
+              "spvReducerOptionsCreate",
+              "spvReducerOptionsDestroy",
+              "spvReducerOptionsSetStepLimit",
+              "spvReducerOptionsSetFailOnValidationError",
+              "spvReducerOptionsSetTargetFunction",
+              "spvFuzzerOptionsCreate",
+              "spvFuzzerOptionsDestroy",
+              "spvFuzzerOptionsEnableReplayValidation",
+              "spvFuzzerOptionsSetRandomSeed",
+              "spvFuzzerOptionsSetReplayRange",
+              "spvFuzzerOptionsSetShrinkerStepLimit",
+              "spvFuzzerOptionsEnableFuzzerPassValidation",
+              "spvFuzzerOptionsEnableAllPasses",
+              "spvTextToBinary",
+              "spvTextToBinaryWithOptions",
+              "spvTextDestroy",
+              "spvBinaryToText",
+              "spvBinaryDestroy",
+              "spvValidate",
+              "spvValidateWithOptions",
+              "spvValidateBinary",
+              "spvDiagnosticCreate",
+              "spvDiagnosticDestroy",
+              "spvDiagnosticPrint",
+              "spvOpcodeString",
+              "spvBinaryParse",
+          ]
+          required_shaderc = [
+              "shaderc_compiler_initialize",
+              "shaderc_compile_options_initialize",
+              "shaderc_compile_options_set_max_id_bound",
+              "shaderc_compile_into_spv",
+              "shaderc_result_get_bytes",
+          ]
+          missing = sorted((set(required_spv) | set(required_shaderc)) - exported)
+          if missing:
+              raise SystemExit("New Android Shaderc is missing LWJGL 3.4.3 exports: "
+                               + ", ".join(missing))
+          print(f"Verified all {len(required_spv)} SPIRV-Tools and "
+                f"{len(required_shaderc)} Shaderc exports required by LWJGL 3.4.3.")
+
+          payload = library.read_bytes()
+          digest = hashlib.sha1(payload).hexdigest()
+          source_commit = subprocess.check_output(
+              ["git", "-C", str(source), "rev-parse", "HEAD"], text=True
+          ).strip()
+          archive = Path(
+              "app/src/main/assets/lwjgl3/3.4.3/natives/"
+              "lwjgl-shaderc-natives-android-arm64-3.4.3.jar"
+          )
+          sidecars = {
+              "libshaderc.so": payload,
+              "libshaderc.so.sha1": (digest + "\n").encode("ascii"),
+              "libshaderc.so.git": (source_commit + "\n").encode("ascii"),
+          }
+          temporary = archive.with_suffix(".jar.tmp")
+          with zipfile.ZipFile(archive, "r") as original:
+              existing = set(original.namelist())
+              absent = sorted(set(sidecars) - existing)
+              if absent:
+                  raise SystemExit("Shaderc native archive is missing sidecars: " + repr(absent))
+              with zipfile.ZipFile(temporary, "w") as rebuilt:
+                  for info in original.infolist():
+                      replacement = sidecars.get(info.filename)
+                      rebuilt.writestr(
+                          info,
+                          replacement if replacement is not None else original.read(info.filename),
+                      )
+          os.replace(temporary, archive)
+
+          link_copy = Path("app/src/main/cpp/shaderc-link/libshaderc.so")
+          link_copy.parent.mkdir(parents=True, exist_ok=True)
+          link_copy.write_bytes(payload)
+          print("Replaced the old Android Shaderc/SPIRV-Tools payload in the LWJGL 3.4.3 "
+                f"archive ({len(payload)} bytes, SHA-1 {digest}, source {source_commit}).")
+          PY
+
       - name: Verify SDL3 3.4.22 and LWJGL 3.4.3 Android routing
         run: |
           python3 - <<'PY'
