@@ -111,6 +111,91 @@ static void clear_exception(JNIEnv *env) {
     if ((*env)->ExceptionCheck(env)) (*env)->ExceptionClear(env);
 }
 
+/*
+ * Sodium checks POJAV_RENDERER through System.getenv() during renderer startup.
+ * Android Os.unsetenv() runs in the launcher ART VM; clear the process environment
+ * again here, immediately before JNI_CreateJavaVM, so the embedded HotSpot VM
+ * takes its initial environment snapshot without inherited Pojav markers.
+ *
+ * This is deliberately limited to the SDL3 route. The legacy GLFW route loads
+ * PojavExec and must retain its own renderer-identification behavior.
+ */
+static int clear_sodium_pojav_markers_native(void) {
+    const char *names[] = {"POJAV_RENDERER", "POJAV_LAUNCHER"};
+    int removed = 0;
+
+    for (size_t i = 0; i < sizeof(names) / sizeof(names[0]); i++) {
+        if (getenv(names[i]) != NULL) removed++;
+        if (unsetenv(names[i]) != 0 || getenv(names[i]) != NULL) {
+            char message[256];
+            snprintf(message, sizeof(message),
+                     "SDL3 Sodium guard: could not clear process environment variable %s",
+                     names[i]);
+            report(message);
+            return -1;
+        }
+    }
+
+    report(removed
+            ? "SDL3 Sodium guard: inherited Pojav markers cleared natively before JVM creation."
+            : "SDL3 Sodium guard: Pojav markers already absent natively before JVM creation.");
+    return 0;
+}
+
+/* Verify the environment as the game JVM itself sees it, not through Android ART. */
+static int verify_sodium_pojav_markers_in_vm(JNIEnv *env) {
+    jclass system_class = (*env)->FindClass(env, "java/lang/System");
+    if (system_class == NULL || (*env)->ExceptionCheck(env)) {
+        clear_exception(env);
+        report("SDL3 Sodium guard: cannot resolve java.lang.System in embedded JVM.");
+        return -1;
+    }
+
+    jmethodID getenv_method = (*env)->GetStaticMethodID(
+            env, system_class, "getenv",
+            "(Ljava/lang/String;)Ljava/lang/String;");
+    if (getenv_method == NULL || (*env)->ExceptionCheck(env)) {
+        clear_exception(env);
+        (*env)->DeleteLocalRef(env, system_class);
+        report("SDL3 Sodium guard: cannot resolve System.getenv(String) in embedded JVM.");
+        return -1;
+    }
+
+    const char *names[] = {"POJAV_RENDERER", "POJAV_LAUNCHER"};
+    for (size_t i = 0; i < sizeof(names) / sizeof(names[0]); i++) {
+        jstring key = (*env)->NewStringUTF(env, names[i]);
+        if (key == NULL || (*env)->ExceptionCheck(env)) {
+            clear_exception(env);
+            (*env)->DeleteLocalRef(env, system_class);
+            report("SDL3 Sodium guard: could not allocate a marker name in embedded JVM.");
+            return -1;
+        }
+
+        jobject value = (*env)->CallStaticObjectMethod(env, system_class, getenv_method, key);
+        (*env)->DeleteLocalRef(env, key);
+        if ((*env)->ExceptionCheck(env)) {
+            clear_exception(env);
+            (*env)->DeleteLocalRef(env, system_class);
+            report("SDL3 Sodium guard: System.getenv() failed inside embedded JVM.");
+            return -1;
+        }
+        if (value != NULL) {
+            char message[256];
+            snprintf(message, sizeof(message),
+                     "SDL3 Sodium guard: embedded JVM still sees %s; refusing to start Minecraft.",
+                     names[i]);
+            report(message);
+            (*env)->DeleteLocalRef(env, value);
+            (*env)->DeleteLocalRef(env, system_class);
+            return -1;
+        }
+    }
+
+    (*env)->DeleteLocalRef(env, system_class);
+    report("SDL3 Sodium guard: embedded JVM System.getenv() confirms both Pojav markers are absent.");
+    return 0;
+}
+
 static void report(const char *msg) {
     fprintf(stderr, "[LiteJava] %s\n", msg);
     fflush(stderr);
@@ -1039,6 +1124,14 @@ static void *jvm_thread(void *unused) {
     vm_args.ignoreUnrecognized = JNI_TRUE;
 
     JNIEnv *env = NULL;
+    /* Clear immediately before VM creation so HotSpot snapshots a clean environment. */
+    if (sdl3_mode && clear_sodium_pojav_markers_native() < 0) {
+        snprintf(g_result, sizeof g_result,
+                 "تعذر تنظيف متغيرات Pojav قبل إنشاء JVM الخاص بمسار SDL3");
+        report(g_result);
+        sem_post(&g_done);
+        return NULL;
+    }
     jint rc = create(&g_vm, (void **)&env, &vm_args);
     if (rc != JNI_OK || env == NULL) {
         snprintf(g_result, sizeof g_result, "JNI_CreateJavaVM أعاد الرمز %d", (int)rc);
@@ -1048,6 +1141,16 @@ static void *jvm_thread(void *unused) {
     }
 
     litejava_crash_install();   /* HotSpot has just installed its own handlers; chain on top of them */
+
+    /* Validate Sodium's actual view of the environment before any game classes load. */
+    if (sdl3_mode && verify_sodium_pojav_markers_in_vm(env) < 0) {
+        snprintf(g_result, sizeof g_result,
+                 "تم إيقاف التشغيل: JVM ما زال يرى متغيرات كشف Pojav الخاصة بـ Sodium");
+        report(g_result);
+        sem_post(&g_done);
+        (*g_vm)->DetachCurrentThread(g_vm);
+        return NULL;
+    }
 
     /* Register the embedded HotSpot VM with PojavExec before GLFW initializes.
      * Do not rely on Android ART's earlier System.loadLibrary call: each VM
