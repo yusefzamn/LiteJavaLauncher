@@ -80,7 +80,7 @@ static void trace_window(const char *format, ...) {
     vsnprintf(message, sizeof(message), format, args);
     va_end(args);
     LOGI("%s", message);
-    fprintf(stderr, "[LiteJavaSDLWindow] %s\\n", message);
+    fprintf(stderr, "[LiteJavaSDLWindow] %s\n", message);
     fflush(stderr);
 }
 
@@ -89,7 +89,14 @@ static void trace_window(const char *format, ...) {
  * but helper lookups pass through unchanged and are cached by proxy_sdl_symbol.
  */
 static void resolve_sdl_helpers(void) {
-    g_sdl_library = dlopen("libSDL3.so", RTLD_NOW | RTLD_LOCAL);
+    const char *library_path = "libSDL3.so";
+    Dl_info library_info;
+    if (g_real_create_window != NULL &&
+        dladdr((void *) g_real_create_window, &library_info) != 0 &&
+        library_info.dli_fname != NULL) {
+        library_path = library_info.dli_fname;
+    }
+    g_sdl_library = dlopen(library_path, RTLD_NOW | RTLD_LOCAL);
     if (g_sdl_library == NULL) {
         const char *error = dlerror();
         trace_window("cannot open SDL3 for window helpers: %s",
@@ -97,11 +104,11 @@ static void resolve_sdl_helpers(void) {
         return;
     }
 
-#define LOAD_SDL_HELPER(type, variable, name) \\
-    do { \\
-        dlerror(); \\
-        variable = (type) dlsym(g_sdl_library, name); \\
-        if (dlerror() != NULL) variable = NULL; \\
+#define LOAD_SDL_HELPER(type, variable, name) \
+    do { \
+        dlerror(); \
+        variable = (type) dlsym(g_sdl_library, name); \
+        if (dlerror() != NULL) variable = NULL; \
     } while (0)
 
     LOAD_SDL_HELPER(sdl_set_window_size_fn, g_set_window_size, "SDL_SetWindowSize");
