@@ -450,7 +450,13 @@ private static void installLibGl(Context context, File destDir) throws Exception
             stage = "read-metadata";
             appendLaunchLog(log, "BEGIN: " + stage);
             String id = versionDir.getName();
-            JSONObject meta = new JSONObject(readAll(metadataFile));
+            JSONObject rawMeta = new JSONObject(readAll(metadataFile));
+            ResolvedVersion resolvedVersion = resolveVersionMetadata(
+                    new File(gameDir, "versions"), id, rawMeta, 0,
+                    new java.util.HashSet<String>());
+            JSONObject meta = resolvedVersion.metadata;
+            JSONObject clientMeta = resolvedVersion.clientMetadata;
+            File clientVersionDir = resolvedVersion.clientVersionDir;
             String mainClass = meta.getString("mainClass");
             boolean lwjgl3 = usesLwjgl3(meta);
             boolean sdl3 = usesSdl3(meta);
@@ -478,7 +484,8 @@ private static void installLibGl(Context context, File destDir) throws Exception
 
             stage = "verify-client-main-jar";
             appendLaunchLog(log, "BEGIN: " + stage);
-            String clientJarStatus = ensureClientMainJar(versionDir, meta, mainClass);
+            String clientJarStatus = ensureClientMainJar(clientVersionDir, clientMeta,
+                    clientMeta.optString("mainClass", mainClass));
             appendLaunchLog(log, "END: " + stage + " " + clientJarStatus);
             if (lwjgl3 && !sdl3) {
                 stage = "initialize-pojavexec-android-bridge";
@@ -536,7 +543,10 @@ private static void installLibGl(Context context, File destDir) throws Exception
                     + " Android native bundle=" + (sdl3 ? "SDL3/LWJGL-3.4.3" :
                         (lwjgl3 ? "GLFW/LWJGL-3.3.3" : "LWJGL2"))
                     + " bundledJars=" + bundledLwjgl.size());
-            String classpath = buildClasspath(gameDir, versionDir, meta, bundledLwjgl);
+            File inheritedClientJar = new File(clientVersionDir,
+                    clientVersionDir.getName() + ".jar");
+            String classpath = buildClasspath(gameDir, versionDir, inheritedClientJar,
+                    meta, bundledLwjgl);
             File jnaGlobal = new File(new File(gameDir, "libraries"), JNA_ANDROID_PATH);
             File jnaVersion = new File(versionDir, "libs/" + JNA_ANDROID_PATH);
             if (lwjgl3 && !classpath.contains(jnaGlobal.getAbsolutePath())
@@ -860,6 +870,115 @@ private static void installLibGl(Context context, File destDir) throws Exception
         }
         return "requested=" + requestedFps + " effective=" + effectiveFps
                 + " enableVsync=" + vsync + " (Minecraft options.txt)";
+    }
+
+    private static final class ResolvedVersion {
+        final JSONObject metadata;
+        final JSONObject clientMetadata;
+        final File clientVersionDir;
+
+        ResolvedVersion(JSONObject metadata, JSONObject clientMetadata, File clientVersionDir) {
+            this.metadata = metadata;
+            this.clientMetadata = clientMetadata;
+            this.clientVersionDir = clientVersionDir;
+        }
+    }
+
+    /**
+     * Resolves launcher-profile inheritance (Fabric -> vanilla) while keeping the
+     * loader main class and prioritizing loader libraries over parent libraries.
+     */
+    private static ResolvedVersion resolveVersionMetadata(File versionsDir, String versionId,
+            JSONObject current, int depth, java.util.Set<String> visited) throws Exception {
+        if (depth > 8 || versionId == null
+                || !versionId.matches("[A-Za-z0-9._+-]{1,128}")) {
+            throw new IllegalStateException("سلسلة توريث إصدارات Minecraft غير صالحة.");
+        }
+        if (!visited.add(versionId)) {
+            throw new IllegalStateException("تم اكتشاف حلقة في inheritsFrom عند " + versionId);
+        }
+
+        JSONObject downloads = current.optJSONObject("downloads");
+        if (downloads != null && downloads.optJSONObject("client") != null) {
+            return new ResolvedVersion(current, current, new File(versionsDir, versionId));
+        }
+
+        String parentId = current.optString("inheritsFrom", "");
+        if (parentId.isEmpty() || !parentId.matches("[A-Za-z0-9._+-]{1,128}")) {
+            throw new IllegalStateException("بيانات الإصدار لا تحتوي على downloads.client أو inheritsFrom صالح.");
+        }
+        File parentFile = new File(new File(versionsDir, parentId), parentId + ".json");
+        if (!parentFile.isFile()) {
+            throw new IllegalStateException("الإصدار الأب " + parentId + " غير مثبت: " + parentFile);
+        }
+        JSONObject parent = new JSONObject(readAll(parentFile));
+        if (!parentId.equals(parent.optString("id", ""))) {
+            throw new IllegalStateException("معرّف ملف الإصدار الأب لا يطابق اسمه: " + parentId);
+        }
+        ResolvedVersion resolvedParent = resolveVersionMetadata(
+                versionsDir, parentId, parent, depth + 1, visited);
+        JSONObject merged = mergeVersionMetadata(resolvedParent.metadata, current);
+        return new ResolvedVersion(merged, resolvedParent.clientMetadata,
+                resolvedParent.clientVersionDir);
+    }
+
+    private static JSONObject mergeVersionMetadata(JSONObject parent, JSONObject child)
+            throws Exception {
+        JSONObject merged = new JSONObject(parent.toString());
+        java.util.Iterator<String> keys = child.keys();
+        while (keys.hasNext()) {
+            String key = keys.next();
+            if ("libraries".equals(key) || "arguments".equals(key)) continue;
+            merged.put(key, child.get(key));
+        }
+
+        JSONArray libraries = new JSONArray();
+        java.util.Set<String> seenLibraries = new java.util.HashSet<>();
+        appendLibraries(libraries, seenLibraries, child.optJSONArray("libraries"));
+        appendLibraries(libraries, seenLibraries, parent.optJSONArray("libraries"));
+        merged.put("libraries", libraries);
+
+        JSONObject arguments = mergeArguments(parent.optJSONObject("arguments"),
+                child.optJSONObject("arguments"));
+        if (arguments.length() > 0) merged.put("arguments", arguments);
+        return merged;
+    }
+
+    private static void appendLibraries(JSONArray output, java.util.Set<String> seen,
+                                        JSONArray libraries) throws Exception {
+        if (libraries == null) return;
+        for (int i = 0; i < libraries.length(); i++) {
+            JSONObject library = libraries.optJSONObject(i);
+            if (library == null) continue;
+            String name = library.optString("name", "");
+            String key = name.isEmpty() ? library.toString() : name;
+            if (seen.add(key)) output.put(library);
+        }
+    }
+
+    private static JSONObject mergeArguments(JSONObject parent, JSONObject child)
+            throws Exception {
+        JSONObject merged = parent == null ? new JSONObject() : new JSONObject(parent.toString());
+        if (child == null) return merged;
+        java.util.Iterator<String> keys = child.keys();
+        while (keys.hasNext()) {
+            String key = keys.next();
+            Object childValue = child.get(key);
+            Object parentValue = merged.opt(key);
+            if (childValue instanceof JSONArray) {
+                JSONArray combined = new JSONArray();
+                if (parentValue instanceof JSONArray) {
+                    JSONArray parentArray = (JSONArray) parentValue;
+                    for (int i = 0; i < parentArray.length(); i++) combined.put(parentArray.get(i));
+                }
+                JSONArray childArray = (JSONArray) childValue;
+                for (int i = 0; i < childArray.length(); i++) combined.put(childArray.get(i));
+                merged.put(key, combined);
+            } else {
+                merged.put(key, childValue);
+            }
+        }
+        return merged;
     }
 
     /** True when the official version metadata selects LWJGL 3. */
@@ -1222,8 +1341,8 @@ private static void installLibGl(Context context, File destDir) throws Exception
         return "not-found";
     }
 
-    private static String buildClasspath(File gameDir, File versionDir, JSONObject meta,
-                                         List<File> bundledLwjgl) throws Exception {
+    private static String buildClasspath(File gameDir, File versionDir, File clientJar,
+                                         JSONObject meta, List<File> bundledLwjgl) throws Exception {
         StringBuilder cp = new StringBuilder();
         for (File jar : bundledLwjgl) {
             if (cp.length() > 0) cp.append(File.pathSeparator);
@@ -1285,7 +1404,9 @@ private static void installLibGl(Context context, File destDir) throws Exception
                 }
             }
         }
-        File clientJar = new File(versionDir, versionDir.getName() + ".jar");
+        if (clientJar == null || !clientJar.isFile()) {
+            throw new IllegalStateException("Minecraft client JAR غير موجود: " + clientJar);
+        }
         if (cp.length() > 0) cp.append(File.pathSeparator);
         cp.append(clientJar.getAbsolutePath());
         return cp.toString();

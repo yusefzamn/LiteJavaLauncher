@@ -934,7 +934,7 @@ static void *jvm_thread(void *unused) {
     if (xms_mb < 128) xms_mb = 128;
     if (xms_mb > 512) xms_mb = 512;
 
-    JavaVMOption opts[24];
+    JavaVMOption opts[25];
     opts[0].optionString = home_opt;
     opts[0].extraInfo = NULL;
     opts[1].optionString = cp_opt;
@@ -1011,6 +1011,16 @@ static void *jvm_thread(void *unused) {
     opts[23].optionString = "-Dorg.lwjgl.util.DebugFunctions=true";
     opts[23].extraInfo = NULL;
 
+    /* Fabric Loader's standard client profile supplies this JVM property. */
+    char fabric_emu_opt[] = "-DFabricMcEmu= net.minecraft.client.main.Main ";
+    if (sdl3_mode) {
+        opts[24].optionString = fabric_emu_opt;
+        opts[24].extraInfo = NULL;
+    } else {
+        opts[19].optionString = fabric_emu_opt;
+        opts[19].extraInfo = NULL;
+    }
+
     char tuning_msg[240];
     snprintf(tuning_msg, sizeof tuning_msg,
              "JVM performance: Xms=%dMB Xmx=%dMB G1GC, GC workers=%d+1, CPUs=%ld",
@@ -1024,7 +1034,7 @@ static void *jvm_thread(void *unused) {
 
     JavaVMInitArgs vm_args;
     vm_args.version = JNI_VERSION_1_6;
-    vm_args.nOptions = sdl3_mode ? 24 : 19;
+    vm_args.nOptions = sdl3_mode ? 25 : 20;
     vm_args.options = opts;
     vm_args.ignoreUnrecognized = JNI_TRUE;
 

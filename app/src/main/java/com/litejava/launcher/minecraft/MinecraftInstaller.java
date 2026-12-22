@@ -27,7 +27,7 @@ public final class MinecraftInstaller {
         public VersionInfo(String id, String type, String url) {
             this.id = id; this.type = type; this.url = url;
         }
-        @Override public String toString() { return id + "  ·  " + type; }
+        @Override public String toString() { return id + "  ·  " + ("fabric".equals(type) ? "Fabric" : type); }
     }
 
     private final File gameDir;
@@ -103,17 +103,19 @@ public final class MinecraftInstaller {
                 if (!jsonFile.isFile()) continue;
                 try {
                     JSONObject local = new JSONObject(readText(jsonFile));
-                    // Do not re-introduce locally installed snapshots or pre-release builds.
-                    if (!"release".equals(local.optString("type", ""))) continue;
+                    // Fabric profiles inherit their client JAR from a vanilla parent version.
+                    boolean fabricProfile = isFabricProfile(local);
                     JSONObject downloads = local.optJSONObject("downloads");
-                    if (downloads == null || !downloads.has("client")) continue;
+                    boolean hasOwnClient = downloads != null && downloads.has("client");
+                    if (!fabricProfile && (!"release".equals(local.optString("type", ""))
+                            || !hasOwnClient)) continue;
                     boolean exists = false;
                     for (VersionInfo item : result) {
                         if (item.id.equals(dir.getName())) { exists = true; break; }
                     }
                     if (!exists) {
                         result.add(new VersionInfo(dir.getName(),
-                                local.optString("type", "release"), ""));
+                                fabricProfile ? "fabric" : "release", ""));
                     }
                 } catch (Exception ignored) {
                     // Ignore incomplete local metadata; it cannot be launched safely.
@@ -125,6 +127,18 @@ public final class MinecraftInstaller {
         progress("الإصدارات المتاحة: " + result.size()
                 + " (تشمل النسخ المحلية).");
         return result;
+    }
+
+    /** Identifies a Fabric client profile whose game JAR is inherited from vanilla. */
+    private static boolean isFabricProfile(JSONObject metadata) {
+        if (metadata == null) return false;
+        String parent = metadata.optString("inheritsFrom", "");
+        String mainClass = metadata.optString("mainClass", "");
+        String id = metadata.optString("id", "");
+        return !parent.isEmpty()
+                && parent.matches("[A-Za-z0-9._-]{1,128}")
+                && id.startsWith("fabric-loader-")
+                && mainClass.startsWith("net.fabricmc.loader.");
     }
 
     /**
@@ -156,7 +170,14 @@ public final class MinecraftInstaller {
             writeJson(metadataFile, metadata.toString());
         }
         JSONObject java = metadata.optJSONObject("javaVersion");
-        if (java == null) return 0;
+        if (java == null) {
+            String parent = metadata.optString("inheritsFrom", "");
+            if (!parent.isEmpty() && !parent.equals(version.id)
+                    && parent.matches("[A-Za-z0-9._-]{1,128}")) {
+                return getDeclaredJavaMajorVersion(new VersionInfo(parent, "release", ""));
+            }
+            return 0;
+        }
         int major = java.optInt("majorVersion", 0);
         if (major < 1 || major > 100) {
             throw new IOException("قيمة Java غير صالحة في بيانات Mojang للإصدار " + version.id);
@@ -231,6 +252,12 @@ public final class MinecraftInstaller {
             File target = globalTarget;
 
             String sha = artifact.sha1;
+            // Some Maven metadata omits hashes. Reuse a non-empty cached artifact rather
+            // than downloading the same file again every time a modded profile launches.
+            if (globalTarget.isFile() && (sha == null || sha.isEmpty())
+                    && globalTarget.length() > 0) {
+                continue;
+            }
             if (globalTarget.isFile() && sha != null && !sha.isEmpty()
                     && !sha1(globalTarget).equalsIgnoreCase(sha)) {
                 target = versionTarget;
@@ -246,6 +273,23 @@ public final class MinecraftInstaller {
             progress("مكتبة: " + new File(path).getName());
             download(artifact.url, target, sha);
         }
+    }
+
+    /**
+     * Installs loader-specific Maven libraries. Any checksum-mismatch fallback is kept
+     * inside the selected profile folder instead of overwriting shared verified files.
+     */
+    public void installLibraries(JSONObject metadata, String versionId) throws Exception {
+        if (metadata == null || versionId == null
+                || !versionId.matches("[A-Za-z0-9._+-]{1,128}")) {
+            throw new IllegalArgumentException("بيانات مكتبات المحمّل غير صالحة.");
+        }
+        File versionDir = new File(new File(gameDir, "versions"), versionId);
+        if (!versionDir.isDirectory() && !versionDir.mkdirs()) {
+            throw new IOException("تعذر إنشاء مجلد مكتبات الإصدار " + versionId);
+        }
+        downloadLibraries(metadata.optJSONArray("libraries"), versionDir);
+        saveDownloadVerificationCache();
     }
 
     private void downloadAssets(JSONObject assetIndex) throws Exception {

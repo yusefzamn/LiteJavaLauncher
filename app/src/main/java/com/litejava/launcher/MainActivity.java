@@ -46,6 +46,7 @@ import java.util.Date;
 import java.util.List;
 import java.util.Locale;
 import java.util.Properties;
+import java.util.zip.ZipFile;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
@@ -53,6 +54,7 @@ import java.util.concurrent.Executors;
 public class MainActivity extends Activity {
     private static final int REQ_EXPORT_LOG = 104;
     private static final int REQ_STORAGE_PERMISSION = 705;
+    private static final int REQ_ADD_FABRIC_MOD = 706;
     private static final String PREFS = "launcher_prefs";
     private static final String PREF_JAVA_SELECTION = "java_runtime_selection";
     private static final String PREF_MINECRAFT_VERSION = "minecraft_version_selection";
@@ -74,6 +76,7 @@ public class MainActivity extends Activity {
     private AutoCompleteTextView versionPicker;
     private Button btnPlay, btnRefresh, btnDiagnostics, btnExportLogs, btnClearLogs, btnShareCrashReport;
     private Button btnInstallJava, btnCheckJava;
+    private Button btnInstallFabric, btnManageMods;
     private Spinner javaVersionPicker;
     private TextView tvJavaVersions;
     private SeekBar seekScale;
@@ -188,6 +191,8 @@ public class MainActivity extends Activity {
         btnExportLogs = findViewById(R.id.btnExportLogs);
         btnClearLogs = findViewById(R.id.btnClearLogs);
         btnShareCrashReport = findViewById(R.id.btnShareCrashReport);
+        btnInstallFabric = findViewById(R.id.btnInstallFabric);
+        btnManageMods = findViewById(R.id.btnManageMods);
     }
 
     // ---------- Performance ----------
@@ -458,6 +463,8 @@ public class MainActivity extends Activity {
     private void setupActions() {
         btnRefresh.setOnClickListener(v -> loadVersions());
         btnPlay.setOnClickListener(v -> playSelected());
+        btnInstallFabric.setOnClickListener(v -> installFabricForSelectedVersion());
+        btnManageMods.setOnClickListener(v -> showModsManager());
         btnDiagnostics.setOnClickListener(v -> runDiagnostics());
         btnInstallJava.setOnClickListener(v -> installSelectedJava());
         btnCheckJava.setOnClickListener(v -> runDiagnostics());
@@ -466,12 +473,227 @@ public class MainActivity extends Activity {
         btnShareCrashReport.setOnClickListener(v -> confirmShareCrashReport());
     }
 
+    private MinecraftInstaller createMinecraftInstaller() {
+        return new MinecraftInstaller(getApplicationContext(),
+                new MinecraftInstaller.Listener() {
+                    @Override public void onProgress(String message) {
+                        runOnUiThread(() -> {
+                            tvPlayStatus.setText(message);
+                            appendLog("INFO", message);
+                        });
+                    }
+                    @Override public void onFileProgress(String fileName, int percent) { }
+                });
+    }
+
+    /** Offers stable Fabric builds for the currently selected vanilla release. */
+    private void installFabricForSelectedVersion() {
+        if (!ensureStoragePermissions() || busy) return;
+        MinecraftInstaller.VersionInfo selected = selectedVersion();
+        if (selected == null || !"release".equals(selected.type)) {
+            Toast.makeText(this, "اختار إصدار Minecraft أصلي من القائمة الأول.", Toast.LENGTH_LONG).show();
+            return;
+        }
+
+        setBusy(true);
+        tvPlayStatus.setText("جارٍ جلب إصدارات Fabric المتوافقة...");
+        final String gameVersion = selected.id;
+        executor.execute(() -> {
+            try {
+                FabricInstaller fabric = new FabricInstaller(createMinecraftInstaller());
+                List<FabricInstaller.LoaderVersion> loaders =
+                        fabric.listLoaderVersions(gameVersion);
+                runOnUiThread(() -> {
+                    setBusy(false);
+                    if (loaders.isEmpty()) {
+                        Toast.makeText(this, "لا يوجد إصدار Fabric متوافق مع " + gameVersion,
+                                Toast.LENGTH_LONG).show();
+                        return;
+                    }
+                    String[] labels = new String[loaders.size()];
+                    for (int i = 0; i < loaders.size(); i++) labels[i] = loaders.get(i).toString();
+                    new AlertDialog.Builder(this)
+                            .setTitle("اختار إصدار Fabric لـ " + gameVersion)
+                            .setItems(labels, (dialog, which) -> {
+                                if (which >= 0 && which < loaders.size()) {
+                                    installFabricProfile(gameVersion, loaders.get(which).version);
+                                }
+                            })
+                            .setNegativeButton("إلغاء", null)
+                            .show();
+                });
+            } catch (Exception error) {
+                runOnUiThread(() -> {
+                    setBusy(false);
+                    tvPlayStatus.setText("تعذر جلب Fabric: " + error.getMessage());
+                    Toast.makeText(this, "فشل جلب إصدارات Fabric: " + error.getMessage(),
+                            Toast.LENGTH_LONG).show();
+                    appendLog("ERROR", "Fabric versions: " + error);
+                });
+            }
+        });
+    }
+
+    private void installFabricProfile(String gameVersion, String loaderVersion) {
+        setBusy(true);
+        tvPlayStatus.setText("جارٍ تثبيت Fabric لـ Minecraft " + gameVersion + "...");
+        executor.execute(() -> {
+            try {
+                MinecraftInstaller installer = createMinecraftInstaller();
+                String profileId = new FabricInstaller(installer).install(
+                        gameVersion, loaderVersion);
+                runOnUiThread(() -> {
+                    prefs.edit().putString(PREF_MINECRAFT_VERSION, profileId).apply();
+                    versionPicker.setText(profileId, false);
+                    tvPlayStatus.setText("Fabric جاهز: " + profileId);
+                    appendLog("INFO", "Fabric profile installed: " + profileId);
+                    setBusy(false);
+                    loadVersions();
+                    Toast.makeText(this, "تم تثبيت Fabric. أضف مودات متوافقة من إدارة المودات.",
+                            Toast.LENGTH_LONG).show();
+                });
+            } catch (Exception error) {
+                runOnUiThread(() -> {
+                    setBusy(false);
+                    tvPlayStatus.setText("فشل تثبيت Fabric: " + error.getMessage());
+                    appendLog("ERROR", "Fabric install failed: " + error);
+                    Toast.makeText(this, "فشل تثبيت Fabric: " + error.getMessage(),
+                            Toast.LENGTH_LONG).show();
+                });
+            }
+        });
+    }
+
+    private File getFabricModsDirectory() {
+        return new File(new File(android.os.Environment.getExternalStorageDirectory(),
+                "LiteJavaLauncher/game"), "mods");
+    }
+
+    /** Lists installed Fabric mods and provides import/removal controls. */
+    private void showModsManager() {
+        File directory = getFabricModsDirectory();
+        if (!directory.isDirectory() && !directory.mkdirs()) {
+            Toast.makeText(this, "تعذر إنشاء مجلد المودات.", Toast.LENGTH_LONG).show();
+            return;
+        }
+        File[] mods = directory.listFiles((dir, name) ->
+                name != null && name.toLowerCase(Locale.ROOT).endsWith(".jar"));
+        if (mods == null) mods = new File[0];
+        java.util.Arrays.sort(mods, (a, b) -> a.getName().compareToIgnoreCase(b.getName()));
+        String message = "مجلد المودات:\n" + directory.getAbsolutePath()
+                + "\n\nعدد ملفات JAR: " + mods.length
+                + "\nالمجلد ده خاص بمودات Fabric؛ لازم تختار إصدار Fabric عند اللعب.";
+        AlertDialog.Builder builder = new AlertDialog.Builder(this)
+                .setTitle("إدارة مودات Fabric")
+                .setMessage(message)
+                .setPositiveButton("إضافة مود", (dialog, which) -> openFabricModPicker())
+                .setNegativeButton("إغلاق", null);
+        if (mods.length > 0) {
+            final File[] listed = mods;
+            builder.setNeutralButton("حذف مود", (dialog, which) -> {
+                String[] names = new String[listed.length];
+                for (int i = 0; i < listed.length; i++) names[i] = listed[i].getName();
+                new AlertDialog.Builder(this)
+                        .setTitle("اختار المود المراد حذفه")
+                        .setItems(names, (removeDialog, index) -> {
+                            if (index >= 0 && index < listed.length) {
+                                if (listed[index].delete()) {
+                                    appendLog("INFO", "Removed Fabric mod: " + listed[index].getName());
+                                    Toast.makeText(this, "تم حذف المود.", Toast.LENGTH_SHORT).show();
+                                    showModsManager();
+                                } else {
+                                    Toast.makeText(this, "تعذر حذف ملف المود.", Toast.LENGTH_LONG).show();
+                                }
+                            }
+                        })
+                        .setNegativeButton("إلغاء", null)
+                        .show();
+            });
+        }
+        builder.show();
+    }
+
+    private void openFabricModPicker() {
+        Intent intent = new Intent(Intent.ACTION_OPEN_DOCUMENT);
+        intent.addCategory(Intent.CATEGORY_OPENABLE);
+        intent.setType("*/*");
+        intent.putExtra(Intent.EXTRA_MIME_TYPES, new String[] {
+                "application/java-archive", "application/zip", "application/octet-stream"
+        });
+        startActivityForResult(intent, REQ_ADD_FABRIC_MOD);
+    }
+
+    private String queryDisplayName(Uri uri) {
+        try (Cursor cursor = getContentResolver().query(uri,
+                new String[] { OpenableColumns.DISPLAY_NAME }, null, null, null)) {
+            if (cursor != null && cursor.moveToFirst()) {
+                int index = cursor.getColumnIndex(OpenableColumns.DISPLAY_NAME);
+                if (index >= 0) return cursor.getString(index);
+            }
+        } catch (Exception ignored) { }
+        return "fabric-mod.jar";
+    }
+
+    private void importFabricMod(Uri uri) throws Exception {
+        String originalName = queryDisplayName(uri);
+        String safeName = originalName == null ? "fabric-mod.jar"
+                : originalName.replaceAll("[^A-Za-z0-9._-]", "_");
+        if (!safeName.toLowerCase(Locale.ROOT).endsWith(".jar")) {
+            throw new IOException("اختار ملف مود بصيغة .jar.");
+        }
+        File directory = getFabricModsDirectory();
+        if (!directory.isDirectory() && !directory.mkdirs()) {
+            throw new IOException("تعذر إنشاء مجلد المودات.");
+        }
+
+        String stem = safeName.substring(0, safeName.length() - 4);
+        File target = new File(directory, safeName);
+        int suffix = 1;
+        while (target.exists()) target = new File(directory, stem + "-" + suffix++ + ".jar");
+        File temporary = new File(directory, target.getName() + ".part");
+        long total = 0L;
+        try (java.io.InputStream input = getContentResolver().openInputStream(uri);
+             java.io.OutputStream output = new FileOutputStream(temporary)) {
+            if (input == null) throw new IOException("تعذر قراءة ملف المود.");
+            byte[] buffer = new byte[32768];
+            int count;
+            while ((count = input.read(buffer)) != -1) {
+                total += count;
+                if (total > 128L * 1024L * 1024L) {
+                    throw new IOException("حجم ملف المود أكبر من الحد المسموح (128 MB).");
+                }
+                output.write(buffer, 0, count);
+            }
+            output.flush();
+        } catch (Exception error) {
+            temporary.delete();
+            throw error;
+        }
+
+        boolean valid;
+        try (ZipFile archive = new ZipFile(temporary)) {
+            valid = archive.getEntry("fabric.mod.json") != null;
+        } catch (Exception invalidArchive) {
+            valid = false;
+        }
+        if (!valid) {
+            temporary.delete();
+            throw new IOException("الملف مش مود Fabric صالح: لم يتم العثور على fabric.mod.json.");
+        }
+        if (!temporary.renameTo(target)) {
+            temporary.delete();
+            throw new IOException("تعذر حفظ ملف المود في مجلد mods.");
+        }
+    }
+
     private void setBusy(boolean value) {
         busy = value;
         btnPlay.setEnabled(!value);
         btnRefresh.setEnabled(!value);
         btnInstallJava.setEnabled(!value);
         btnCheckJava.setEnabled(!value);
+        btnInstallFabric.setEnabled(!value);
+        btnManageMods.setEnabled(!value);
         javaVersionPicker.setEnabled(!value);
     }
 
@@ -725,38 +947,19 @@ public class MainActivity extends Activity {
         });
     }
 
-    /** Reads installed version metadata and selects LWJGL2 or LWJGL3 accordingly. */
+    /** Reads inherited version metadata so Fabric keeps the vanilla rendering backend. */
     private boolean usesLwjgl3Version(String versionId) {
-        File metadataFile = new File(
-                new File(new File(android.os.Environment.getExternalStorageDirectory(),
-                        "LiteJavaLauncher/game"), "versions/" + versionId),
-                versionId + ".json");
-        try (FileInputStream in = new FileInputStream(metadataFile)) {
-            byte[] buffer = new byte[(int) Math.min(metadataFile.length(), 2 * 1024 * 1024)];
-            int count = in.read(buffer);
-            if (count > 0) {
-                JSONObject metadata = new JSONObject(new String(buffer, 0, count, "UTF-8"));
-                JSONArray libraries = metadata.optJSONArray("libraries");
-                if (libraries != null) {
-                    for (int i = 0; i < libraries.length(); i++) {
-                        JSONObject library = libraries.optJSONObject(i);
-                        if (library != null && library.optString("name", "")
-                                .startsWith("org.lwjgl:lwjgl:3.")) return true;
-                    }
-                }
-                return false;
-            }
-        } catch (Exception error) {
-            appendLog("WARN", "تعذر تحديد محرك الرسوم من metadata للإصدار "
-                    + versionId + ": " + error.getMessage());
-        }
-        java.util.regex.Matcher matcher = java.util.regex.Pattern
-                .compile("^1\\.(\\d+)").matcher(versionId == null ? "" : versionId);
-        return matcher.find() && Integer.parseInt(matcher.group(1)) >= 13;
+        return metadataUsesLibrary(versionId, "org.lwjgl:lwjgl:3.", 0);
     }
 
-    /** Detects Mojang's SDL3 rendering backend from installed version metadata. */
+    /** Detects SDL3 in the selected profile or any inherited parent. */
     private boolean usesSdl3Version(String versionId) {
+        return metadataUsesLibrary(versionId, "org.lwjgl:lwjgl-sdl:", 0);
+    }
+
+    private boolean metadataUsesLibrary(String versionId, String prefix, int depth) {
+        if (depth > 8 || versionId == null
+                || !versionId.matches("[A-Za-z0-9._+-]{1,128}")) return false;
         File metadataFile = new File(
                 new File(new File(android.os.Environment.getExternalStorageDirectory(),
                         "LiteJavaLauncher/game"), "versions/" + versionId),
@@ -770,14 +973,23 @@ public class MainActivity extends Activity {
                 if (libraries != null) {
                     for (int i = 0; i < libraries.length(); i++) {
                         JSONObject library = libraries.optJSONObject(i);
-                        if (library != null && library.optString("name", "")
-                                .startsWith("org.lwjgl:lwjgl-sdl:")) return true;
+                        if (library != null
+                                && library.optString("name", "").startsWith(prefix)) return true;
                     }
+                }
+                String parent = metadata.optString("inheritsFrom", "");
+                if (!parent.isEmpty() && !parent.equals(versionId)) {
+                    return metadataUsesLibrary(parent, prefix, depth + 1);
                 }
             }
         } catch (Exception error) {
-            appendLog("WARN", "تعذر تحديد SDL3 من metadata للإصدار "
+            appendLog("WARN", "تعذر قراءة بيانات محرك الرسوم للإصدار "
                     + versionId + ": " + error.getMessage());
+        }
+        if ("org.lwjgl:lwjgl:3.".equals(prefix)) {
+            java.util.regex.Matcher matcher = java.util.regex.Pattern
+                    .compile("^1\\.(\\d+)").matcher(versionId);
+            return matcher.find() && Integer.parseInt(matcher.group(1)) >= 13;
         }
         return false;
     }
@@ -863,20 +1075,28 @@ public class MainActivity extends Activity {
                 "LiteJavaLauncher/game");
         File versionDir = new File(new File(gameDir, "versions"), candidate);
         File metadataFile = new File(versionDir, candidate + ".json");
-        File clientJar = new File(versionDir, candidate + ".jar");
-        if (!metadataFile.isFile() || !clientJar.isFile()) return null;
+        if (!metadataFile.isFile()) return null;
 
-        String type = "release";
+        String type;
         try (FileInputStream in = new FileInputStream(metadataFile)) {
             byte[] buffer = new byte[(int) Math.min(metadataFile.length(), 1024 * 1024)];
             int count = in.read(buffer);
-            if (count > 0) type = new JSONObject(
-                    new String(buffer, 0, count, "UTF-8")).optString("type", "");
+            if (count <= 0) return null;
+            JSONObject metadata = new JSONObject(new String(buffer, 0, count, "UTF-8"));
+            boolean fabric = FabricInstaller.isFabricProfile(metadata);
+            type = fabric ? "fabric" : metadata.optString("type", "");
+            if (fabric) {
+                String parent = metadata.optString("inheritsFrom", "");
+                File parentJar = new File(new File(new File(gameDir, "versions"), parent),
+                        parent + ".jar");
+                if (!parentJar.isFile()) return null;
+            } else if (!new File(versionDir, candidate + ".jar").isFile()
+                    || !"release".equals(type)) {
+                return null;
+            }
         } catch (Exception ignored) {
             return null;
         }
-        // Manual/saved selections must obey the same stable-release-only policy.
-        if (!"release".equals(type)) return null;
         return new MinecraftInstaller.VersionInfo(candidate, type, "");
     }
 
@@ -920,7 +1140,13 @@ public class MainActivity extends Activity {
                     installJavaBlocking(requiredRuntime);
                 }
 
-                String version = installer.installVersion(choice);
+                String version;
+                if ("fabric".equals(choice.type)) {
+                    new FabricInstaller(installer).prepareForLaunch(choice.id);
+                    version = choice.id;
+                } else {
+                    version = installer.installVersion(choice);
+                }
                 runOnUiThread(() -> {
                     playProgress.setIndeterminate(false);
                     playProgress.setProgress(100);
@@ -1040,6 +1266,23 @@ public class MainActivity extends Activity {
 
     @Override protected void onActivityResult(int requestCode, int resultCode, Intent data) {
         super.onActivityResult(requestCode, resultCode, data);
+        if (requestCode == REQ_ADD_FABRIC_MOD && resultCode == RESULT_OK
+                && data != null && data.getData() != null) {
+            Uri uri = data.getData();
+            executor.execute(() -> {
+                try {
+                    importFabricMod(uri);
+                    runOnUiThread(() -> {
+                        appendLog("INFO", "Imported Fabric mod: " + queryDisplayName(uri));
+                        Toast.makeText(this, "تمت إضافة المود إلى مجلد Fabric.", Toast.LENGTH_LONG).show();
+                    });
+                } catch (Exception error) {
+                    runOnUiThread(() -> Toast.makeText(this,
+                            "فشل إضافة المود: " + error.getMessage(), Toast.LENGTH_LONG).show());
+                }
+            });
+            return;
+        }
         if (requestCode == REQ_EXPORT_LOG && resultCode == RESULT_OK && data != null && data.getData() != null) {
             exportLogTo(data.getData());
         }

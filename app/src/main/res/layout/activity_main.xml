@@ -133,6 +133,47 @@
                 android:textSize="17sp"
                 android:textStyle="bold" />
 
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="9dp"
+                android:orientation="horizontal">
+
+                <Button
+                    android:id="@+id/btnInstallFabric"
+                    android:layout_width="0dp"
+                    android:layout_height="46dp"
+                    android:layout_weight="1"
+                    android:background="@drawable/bg_btn_secondary"
+                    android:text="تثبيت Fabric"
+                    android:textAllCaps="false"
+                    android:textColor="#CDE5D5"
+                    android:textSize="13sp" />
+
+                <View
+                    android:layout_width="8dp"
+                    android:layout_height="1dp" />
+
+                <Button
+                    android:id="@+id/btnManageMods"
+                    android:layout_width="0dp"
+                    android:layout_height="46dp"
+                    android:layout_weight="1"
+                    android:background="@drawable/bg_btn_secondary"
+                    android:text="إدارة المودات"
+                    android:textAllCaps="false"
+                    android:textColor="#CDE5D5"
+                    android:textSize="13sp" />
+            </LinearLayout>
+
+            <TextView
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="5dp"
+                android:text="المرحلة الأولى: Fabric ومودات Fabric بصيغة JAR."
+                android:textColor="#9DB6A5"
+                android:textSize="11sp" />
+
             <ProgressBar
                 android:id="@+id/playProgress"
                 style="?android:attr/progressBarStyleHorizontal"
