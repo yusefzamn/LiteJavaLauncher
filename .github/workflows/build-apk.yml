@@ -684,6 +684,9 @@ jobs:
               "SDLActivity": (activity, [
                   "SDL_MICRO_VERSION = 22",
                   "SdlBridge.setMouseGrabbed(enabled)",
+                  "SdlBridge.isEnabled()",
+                  "SDL3 landscape lock",
+                  "ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE",
               ]),
               "jvm_bridge.c": (native, [
                   "LITEJAVA_SDL3",
@@ -697,6 +700,11 @@ jobs:
               missing = [needle for needle in needles if needle not in source]
               if missing:
                   raise SystemExit(f"{name} is missing SDL3 integration: {missing}")
+          orientation_guard = activity.index("if (SdlBridge.isEnabled())")
+          landscape_lock = activity.index("req = ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE;", orientation_guard)
+          apply_orientation = activity.index("mSingleton.setRequestedOrientation(req);", landscape_lock)
+          if not (orientation_guard < landscape_lock < apply_orientation):
+              raise SystemExit("SDL3 must force GameActivity landscape before applying SDL orientation requests")
           if not re.search(r'"lwjgl-stb": \("[0-9a-f]{40}", 204174\)', Path(".github/workflows/build-apk.yml").read_text()):
               raise SystemExit("Invalid LWJGL STB SHA-1 metadata")
           import zipfile
