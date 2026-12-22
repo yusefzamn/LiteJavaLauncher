@@ -120,11 +120,10 @@ public class MainActivity extends Activity {
         } catch (Exception error) {
             throw new IllegalStateException("تعذر تجهيز ملفات البروفايلات: " + error.getMessage(), error);
         }
-        tvDeviceInfo.setText(tvDeviceInfo.getText() + "\nاضغط مطولاً هنا لإدارة البروفايلات");
-        tvDeviceInfo.setOnLongClickListener(v -> { showInstanceManager(); return true; });
-
         tvDeviceInfo.setText("Android " + Build.VERSION.RELEASE + " • " + Build.MANUFACTURER + " "
-                + Build.MODEL + "\nRAM الإجمالي: " + totalRamMb + " MB");
+                + Build.MODEL + "\nRAM الإجمالي: " + totalRamMb + " MB"
+                + "\nاضغط مطولاً هنا لإدارة البروفايلات");
+        tvDeviceInfo.setOnLongClickListener(v -> { showInstanceManager(); return true; });
         setupRam();
         setupScaleFactor();
         setupFpsLimit();
@@ -579,8 +578,13 @@ public class MainActivity extends Activity {
     }
 
     private File getFabricModsDirectory() {
-        return new File(new File(android.os.Environment.getExternalStorageDirectory(),
-                "LiteJavaLauncher/game"), "mods");
+        try {
+            String id = prefs.getString(PREF_INSTANCE_ID, "default");
+            return instanceManager.getContentDirectory(id, "mods");
+        } catch (Exception error) {
+            throw new IllegalStateException("تعذر الوصول لمجلد مودات البروفايل: "
+                    + error.getMessage(), error);
+        }
     }
 
     /** Lists installed Fabric mods and provides import/removal controls. */
