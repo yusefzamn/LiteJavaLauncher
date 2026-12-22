@@ -854,6 +854,45 @@ jobs:
           print("Verified SDL3 routes GL symbols through NG-GL4ES before vendor EGL fallback and preserves the original EGL backend.")
           PY
 
+      - name: Verify Sodium-safe SDL3 embedded JVM environment
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          source = Path("app/src/main/cpp/jvm_bridge.c").read_text()
+
+          clear_helper = source.index("static int clear_sodium_pojav_markers_native(void)")
+          clear_call = source.index("if (sdl3_mode && clear_sodium_pojav_markers_native() < 0)")
+          create_vm = source.index("jint rc = create(&g_vm, (void **)&env, &vm_args);")
+          verify_helper = source.index("static int verify_sodium_pojav_markers_in_vm(JNIEnv *env)")
+          verify_call = source.index("if (sdl3_mode && verify_sodium_pojav_markers_in_vm(env) < 0)")
+          launch_main = source.index("launch_main(env);")
+
+          if not (clear_helper < clear_call < create_vm < verify_helper
+                  and create_vm < verify_call < launch_main):
+              raise SystemExit(
+                  "Sodium markers must be cleared before JNI_CreateJavaVM and "
+                  "verified from System.getenv() before Minecraft main."
+              )
+
+          required = [
+              'unsetenv(names[i])',
+              'getenv(names[i]) != NULL',
+              '"java/lang/System"',
+              '"getenv"',
+              '"(Ljava/lang/String;)Ljava/lang/String;"',
+              'SDL3 Sodium guard: embedded JVM System.getenv() confirms both Pojav markers are absent.',
+          ]
+          missing = [item for item in required if item not in source]
+          if missing:
+              raise SystemExit("Missing embedded JVM Sodium environment checks: " + repr(missing))
+
+          if 'setenv("POJAV_RENDERER"' in source:
+              raise SystemExit("LiteJava must not publish Sodium's Pojav renderer marker.")
+
+          print("Verified: SDL3 clears Pojav markers before HotSpot starts, then checks "
+                "System.getenv() inside the embedded JVM before loading Minecraft.")
+          PY
+
       - name: Verify libc++ is preloaded before the embedded JVM
         run: |
           python3 - <<'PY'
