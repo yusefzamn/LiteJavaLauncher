@@ -745,7 +745,16 @@ jobs:
           ]:
               if token not in source:
                   raise SystemExit("Missing SDL3 readiness contract: " + token)
-          print("Verified: SDL_SetMainReady runs on the embedded JVM launch thread before Minecraft Main.main().")
+          activity = Path("app/src/main/java/com/litejava/launcher/GameActivity.java").read_text()
+          for token in [
+              "if (usesSdl3 && rendererSurfaceInitialized && surfaceReady",
+              "JvmBridge.setDisplaySize(width, height);",
+              "SdlBridge.onSurfaceChanged(holder, format, width, height);",
+              'logGameActivity("SDL3 surface resized "',
+          ]:
+              if token not in activity:
+                  raise SystemExit("Missing SDL3 post-init surface resize handling: " + token)
+          print("Verified: SDL_SetMainReady runs before Minecraft Main.main(), and post-init Android surface resizes are forwarded to SDL3.")
           PY
 
       - name: Verify SDL3 Android EGL compatibility fallback
