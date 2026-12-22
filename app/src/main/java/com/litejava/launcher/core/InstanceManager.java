@@ -136,6 +136,32 @@ public final class InstanceManager {
         return ids;
     }
 
+    /** Deletes one profile permanently; the last remaining profile is protected. */
+    public synchronized void deleteInstance(String id) throws IOException {
+        validateId(id);
+        if (listInstanceIds().size() <= 1) {
+            throw new IOException("At least one profile must remain");
+        }
+        File target = instanceRoot(id);
+        if (!target.isDirectory()) throw new IOException("Profile does not exist");
+        deleteProfileTree(instancesRoot, target);
+    }
+
+    private static void deleteProfileTree(File root, File target) throws IOException {
+        File absolute = target.getAbsoluteFile();
+        File canonical = target.getCanonicalFile();
+        if (!canonical.equals(absolute)) {
+            throw new IOException("Symbolic links are not allowed in profile data");
+        }
+        requireInside(root, canonical);
+        if (canonical.isDirectory()) {
+            File[] children = canonical.listFiles();
+            if (children == null) throw new IOException("Cannot read profile directory");
+            for (File child : children) deleteProfileTree(root, child);
+        }
+        if (!canonical.delete()) throw new IOException("Cannot delete profile data");
+    }
+
     public JSONObject getMetadata(String id) throws IOException {
         return readMetadata(instanceRoot(id));
     }

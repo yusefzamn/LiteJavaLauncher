@@ -39,6 +39,7 @@ import org.json.JSONObject;
 import java.io.File;
 import java.io.BufferedReader;
 import java.io.InputStreamReader;
+import java.io.InputStream;
 import java.io.FileInputStream;
 import java.io.FileOutputStream;
 import java.io.FileWriter;
@@ -1244,14 +1245,38 @@ public class MainActivity extends Activity {
     }
 
     private void showProfileActions(String profileId) {
-        final String[] actions = {"نسخ البروفايل", "تصدير نسخة ZIP"};
+        final String[] actions = {"نسخ البروفايل", "تصدير نسخة ZIP", "حذف البروفايل"};
         new AlertDialog.Builder(this)
                 .setTitle("إدارة البروفايل: " + profileId)
                 .setItems(actions, (dialog, which) -> {
                     if (which == 0) promptInstanceName(true);
                     else if (which == 1) chooseProfileExport(profileId);
+                    else if (which == 2) confirmDeleteProfile(profileId);
                 })
                 .setNegativeButton("رجوع", (dialog, which) -> showInstanceManager())
+                .show();
+    }
+
+    private void confirmDeleteProfile(String profileId) {
+        new AlertDialog.Builder(this)
+                .setTitle("حذف البروفايل")
+                .setMessage("هتحذف نهائيًا بروفايل " + profileId
+                        + " وكل العوالم والمودات والإعدادات الموجودة جواه. مش هتقدر ترجع البيانات دي إلا لو عندك نسخة ZIP.")
+                .setNegativeButton("إلغاء", null)
+                .setPositiveButton("حذف نهائي", (dialog, which) -> {
+                    try {
+                        instanceManager.deleteInstance(profileId);
+                        List<String> remaining = instanceManager.listInstanceIds();
+                        if (profileId.equals(prefs.getString(PREF_INSTANCE_ID, "default"))) {
+                            prefs.edit().putString(PREF_INSTANCE_ID, remaining.get(0)).apply();
+                        }
+                        appendLog("INFO", "Deleted profile: " + profileId);
+                        Toast.makeText(this, "تم حذف البروفايل.", Toast.LENGTH_LONG).show();
+                    } catch (Exception error) {
+                        Toast.makeText(this, "تعذر حذف البروفايل: " + error.getMessage(),
+                                Toast.LENGTH_LONG).show();
+                    }
+                })
                 .show();
     }
 
