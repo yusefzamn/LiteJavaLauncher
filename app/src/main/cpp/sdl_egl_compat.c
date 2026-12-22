@@ -136,7 +136,7 @@ static void resolve_egl_symbols(void) {
 static bool gles_compat_enabled(void) {
     if (getenv("LITEJAVA_SDL3") == NULL) return false;
 
-    const char *renderer = getenv("POJAV_RENDERER");
+    const char *renderer = getenv("LITEJAVA_RENDERER");
     if (renderer == NULL || renderer[0] == '\0') return true;
     if (strstr(renderer, "desktopgl") != NULL) return false;
     if (strncmp(renderer, "gallium_", 8) == 0) return false;
