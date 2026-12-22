@@ -1,5 +1,7 @@
 package com.litejava.launcher;
 
+import com.litejava.launcher.minecraft.FabricInstaller;
+
 import android.Manifest;
 import android.app.Activity;
 import android.app.ActivityManager;
