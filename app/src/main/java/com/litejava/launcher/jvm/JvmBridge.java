@@ -238,6 +238,27 @@ public final class JvmBridge {
         prepareRendererEnvironment(context, lwjgl3, false);
     }
 
+    /**
+     * Sodium rejects Android launchers that advertise themselves as PojavLauncher.
+     * Remove only that compatibility marker; the SDL3/LWJGL3 renderer variables remain intact.
+     */
+    private static String clearPojavLauncherMarker() {
+        try {
+            String inherited = android.system.Os.getenv("POJAV_LAUNCHER");
+            android.system.Os.unsetenv("POJAV_LAUNCHER");
+            String remaining = android.system.Os.getenv("POJAV_LAUNCHER");
+            if (remaining != null) {
+                throw new IllegalStateException("POJAV_LAUNCHER is still present after unsetenv");
+            }
+            return inherited == null
+                    ? "POJAV_LAUNCHER was already absent"
+                    : "Removed inherited POJAV_LAUNCHER marker (value hidden)";
+        } catch (Exception error) {
+            throw new IllegalStateException(
+                    "تعذر إزالة متغير البيئة POJAV_LAUNCHER قبل تشغيل Minecraft", error);
+        }
+    }
+
     private static boolean sdlWindowHookLoaded;
 
     /** Installs SDL3 Android one-window compatibility before SDL's Java bridge loads libSDL3. */
@@ -250,6 +271,8 @@ public final class JvmBridge {
     }
 
     public static void prepareRendererEnvironment(Context context, boolean lwjgl3, boolean sdl3) {
+        String markerStatus = clearPojavLauncherMarker();
+        android.util.Log.i("LiteJavaLauncher", markerStatus);
         File tempDir = new File(context.getCacheDir(), "jvm-tmp");
         if (!tempDir.isDirectory() && !tempDir.mkdirs()) {
             throw new IllegalStateException("تعذر إنشاء مجلد Java المؤقت: " + tempDir);
@@ -404,6 +427,7 @@ private static void installLibGl(Context context, File destDir) throws Exception
             }
 
             appendLaunchLog(log, "START: launch request");
+            appendLaunchLog(log, clearPojavLauncherMarker());
             installCrashLog(log.getAbsolutePath());
             appendLaunchLog(log, "NATIVE crash handler installed: " + log.getAbsolutePath());
             stage = "push-focus";
