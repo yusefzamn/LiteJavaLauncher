@@ -908,6 +908,48 @@ private static void installLibGl(Context context, File destDir) throws Exception
                 && (data[18] & 0xff) == 183 && data[19] == 0;
     }
 
+    /**
+     * Streams one ZIP native entry to disk while validating its ELF64/ARM64 header.
+     * Never buffers an entire .so in the launcher heap; some packaged native modules
+     * are larger than the app's available Java heap on low-memory Android devices.
+     */
+    private static long copyArm64Elf(InputStream in, File target) throws java.io.IOException {
+        byte[] header = new byte[20];
+        int headerLength = 0;
+        while (headerLength < header.length) {
+            int count = in.read(header, headerLength, header.length - headerLength);
+            if (count < 0) break;
+            if (count == 0) continue;
+            headerLength += count;
+        }
+        if (headerLength != header.length || !isArm64Elf(header)) {
+            throw new java.io.IOException("المكتبة ليست ELF ARM64 صالحاً: " + target.getName());
+        }
+
+        long totalBytes = header.length;
+        boolean complete = false;
+        try {
+            try (OutputStream out = new FileOutputStream(target)) {
+                out.write(header);
+                byte[] buffer = new byte[32768];
+                int count;
+                while ((count = in.read(buffer)) != -1) {
+                    if (count == 0) continue;
+                    out.write(buffer, 0, count);
+                    totalBytes += count;
+                }
+            }
+            complete = true;
+            return totalBytes;
+        } finally {
+            if (!complete && target.exists()) {
+                // Do not leave a truncated native library that a later launch may load.
+                // A subsequent launch will report a clear install error if deletion fails.
+                target.delete();
+            }
+        }
+    }
+
     /** Installs the matched Android ARM64 JNI modules for the SDL/LWJGL 3.4.3 runtime. */
     private static String installSdl3LwjglNatives(Context context, File destDir) throws Exception {
         final String assetRoot = "lwjgl3/3.4.3/natives";
@@ -958,24 +1000,15 @@ private static void installLibGl(Context context, File destDir) throws Exception
                     // under its SONAME so the wrapper can depend on it.
                     String installedName = "libshaderc.so".equals(name)
                             ? "libshaderc_shared.so" : name;
-                    java.io.ByteArrayOutputStream bytes = new java.io.ByteArrayOutputStream();
-                    byte[] buffer = new byte[32768];
-                    int count;
-                    while ((count = zip.read(buffer)) != -1) bytes.write(buffer, 0, count);
-                    byte[] payload = bytes.toByteArray();
-                    if (!isArm64Elf(payload)) {
-                        throw new java.io.IOException("المكتبة ليست ELF ARM64 صالحاً: "
-                                + archive + ":" + entryName);
-                    }
-                    if (!copied.add(name)) {
+                    if (copied.contains(name)) {
                         throw new java.io.IOException("مكتبة native مكررة في أرشيفات LWJGL: " + name);
                     }
-                    try (OutputStream out = new FileOutputStream(new File(destDir, installedName))) {
-                        out.write(payload);
-                    }
+                    File nativeFile = new File(destDir, installedName);
+                    long payloadBytes = copyArm64Elf(zip, nativeFile);
+                    copied.add(name);
                     android.util.Log.i("LiteJavaLWJGL", "Installed 3.4.3 native: " + name
                             + (name.equals(installedName) ? "" : " -> " + installedName)
-                            + " (" + payload.length + " bytes)");
+                            + " (" + payloadBytes + " bytes; streamed to disk)");
                 }
             }
         }
