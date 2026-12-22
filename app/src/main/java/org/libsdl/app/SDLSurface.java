@@ -184,6 +184,17 @@ public class SDLSurface extends SurfaceView implements SurfaceHolder.Callback,
             // In case we're waiting on a size change after going fullscreen, send a notification.
             SDLActivity.getContext().notifyAll();
         }
+
+        // Keep SDL's Android video driver in sync with the real Surface before
+        // Android_CreateWindow reads Android_SurfaceWidth/Android_SurfaceHeight.
+        // Without this, SDL can initialize its window as 0x0/1x1 and RenderPearl
+        // treats it as minimized, leaving Minecraft on a black screen.
+        SDLActivity.nativeSetScreenResolution(
+                width, height, nDeviceWidth, nDeviceHeight, density, mDisplay.getRefreshRate());
+        SDLActivity.onNativeResize();
+
+        Log.v("SDL", "Applied native SDL resolution: " + width + "x" + height
+                + " device=" + nDeviceWidth + "x" + nDeviceHeight);
         Log.v("SDL", "Window size: " + width + "x" + height);
         Log.v("SDL", "Device size: " + nDeviceWidth + "x" + nDeviceHeight);
         // Prevent a screen distortion glitch,
