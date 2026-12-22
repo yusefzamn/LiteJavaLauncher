@@ -97,3 +97,19 @@ target_link_libraries(glfw litejava log dl android EGL GLESv2)
 # RenderPearl's hidden GL context window and Minecraft's visible game window.
 add_library(litejava_sdl_window_hook SHARED sdl_window_hook.c)
 target_link_libraries(litejava_sdl_window_hook bytehook::bytehook log dl)
+
+# LWJGL 3.4.3 Java bindings include shaderc_compile_options_set_max_id_bound,
+# while the pinned Android shaderc binary predates that optional API. The
+# compatibility library exports that one function and forwards all other
+# shaderc symbols through its DT_NEEDED dependency.
+set(LITEJAVA_SHADERC_IMPL "${CMAKE_CURRENT_SOURCE_DIR}/shaderc-link/libshaderc.so")
+if(NOT EXISTS "${LITEJAVA_SHADERC_IMPL}")
+    message(FATAL_ERROR "Missing pinned Android libshaderc.so for compatibility link: ${LITEJAVA_SHADERC_IMPL}")
+endif()
+add_library(shaderc SHARED shaderc_compat.c)
+target_link_options(shaderc PRIVATE "-Wl,--no-as-needed")
+target_link_libraries(shaderc PRIVATE "${LITEJAVA_SHADERC_IMPL}" log)
+set_target_properties(shaderc PROPERTIES
+    BUILD_RPATH "$ORIGIN"
+    INSTALL_RPATH "$ORIGIN"
+)
