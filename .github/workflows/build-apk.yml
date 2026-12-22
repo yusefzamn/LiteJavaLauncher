@@ -822,6 +822,8 @@ jobs:
                   'setenv("SDL_EGL_LIBRARY", egl_proxy, 1)',
                   'setenv("SDL_OPENGL_LIBRARY", gl_library, 1)',
                   'setenv("LIBGL_ES", "3", 1)',
+                  'setenv("LIBGL_GL", "33", 1)',
+                  'setenv("LIBGL_USE_MC_COLOR", "1", 1)',
                   'setenv("POJAV_RENDERER", "opengles3", 1)',
                   "SDL3 EGL compatibility proxy enabled",
                   "prepare_child_library_path()",
