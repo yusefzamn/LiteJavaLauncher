@@ -14,6 +14,7 @@
 #include <stdbool.h>
 #include <stdint.h>
 #include <stdio.h>
+#include <stdarg.h>
 #include <stdlib.h>
 #include <string.h>
 
@@ -21,6 +22,18 @@
 #define LOGI(...) __android_log_print(ANDROID_LOG_INFO, TAG, __VA_ARGS__)
 #define LOGW(...) __android_log_print(ANDROID_LOG_WARN, TAG, __VA_ARGS__)
 #define LOGE(...) __android_log_print(ANDROID_LOG_ERROR, TAG, __VA_ARGS__)
+
+/* Mirror critical EGL diagnostics to stderr so they are retained in jvm.log. */
+static void trace_egl(const char *format, ...) {
+    char message[768];
+    va_list args;
+    va_start(args, format);
+    vsnprintf(message, sizeof(message), format, args);
+    va_end(args);
+    LOGI("%s", message);
+    fprintf(stderr, "[LiteJava-SDL-EGL] %s\n", message);
+    fflush(stderr);
+}
 
 #ifndef EGL_CONTEXT_MAJOR_VERSION_KHR
 #define EGL_CONTEXT_MAJOR_VERSION_KHR 0x3098
@@ -284,11 +297,19 @@ static __eglMustCastToProperFunctionPointerType resolve_gl_symbol(const char *na
     if (strcmp(name, "glGenSamplers") == 0 ||
         strcmp(name, "glBindSampler") == 0 ||
         strcmp(name, "glDeleteSamplers") == 0 ||
-        strcmp(name, "glSamplerParameteri") == 0) {
+        strcmp(name, "glSamplerParameteri") == 0 ||
+        strcmp(name, "glVertexAttribDivisor") == 0) {
+        pthread_once(&g_resolve_once, resolve_egl_symbols);
         EGLContext current = g_real_get_current_context != NULL
                 ? g_real_get_current_context() : EGL_NO_CONTEXT;
-        LOGI("GL symbol resolved through NG-GL4ES: %s=%p currentEGLContext=%p",
-             name, symbol, (void *) current);
+        trace_egl("GL proc from NG-GL4ES: %s=%p currentEGLContext=%p thread=%lu",
+                name, symbol, (void *) current, (unsigned long) pthread_self());
+    } else if (strcmp(name, "glVertexAttribDivisor") == 0) {
+        pthread_once(&g_resolve_once, resolve_egl_symbols);
+        EGLContext current = g_real_get_current_context != NULL
+                ? g_real_get_current_context() : EGL_NO_CONTEXT;
+        trace_egl("GL proc from NG-GL4ES missing: %s currentEGLContext=%p thread=%lu",
+                name, (void *) current, (unsigned long) pthread_self());
     }
     return (__eglMustCastToProperFunctionPointerType) symbol;
 }
@@ -297,26 +318,24 @@ EGLAPI EGLBoolean EGLAPIENTRY eglMakeCurrent(
         EGLDisplay display, EGLSurface draw, EGLSurface read, EGLContext context) {
     pthread_once(&g_resolve_once, resolve_egl_symbols);
     if (g_real_make_current == NULL) {
-        LOGE("eglMakeCurrent: system EGL entry point is unavailable");
+        trace_egl("eglMakeCurrent unavailable thread=%lu",
+                (unsigned long) pthread_self());
         return EGL_FALSE;
     }
 
+    EGLContext before = g_real_get_current_context != NULL
+            ? g_real_get_current_context() : EGL_NO_CONTEXT;
+    trace_egl("eglMakeCurrent BEGIN thread=%lu before=%p display=%p draw=%p read=%p request=%p",
+            (unsigned long) pthread_self(), (void *) before, (void *) display,
+            (void *) draw, (void *) read, (void *) context);
+
     EGLBoolean result = g_real_make_current(display, draw, read, context);
-    if (result == EGL_TRUE) {
-        pthread_mutex_lock(&g_context_log_mutex);
-        if (!g_context_logged) {
-            EGLContext current = g_real_get_current_context != NULL
-                    ? g_real_get_current_context() : context;
-            LOGI("eglMakeCurrent succeeded: requested=%p current=%p draw=%p read=%p thread=%lu",
-                 (void *) context, (void *) current, (void *) draw, (void *) read,
-                 (unsigned long) pthread_self());
-            g_context_logged = 1;
-        }
-        pthread_mutex_unlock(&g_context_log_mutex);
-    } else {
-        LOGW("eglMakeCurrent failed: error=0x%x requestedContext=%p",
-             eglGetError(), (void *) context);
-    }
+    EGLint error = result == EGL_TRUE ? EGL_SUCCESS : eglGetError();
+    EGLContext after = g_real_get_current_context != NULL
+            ? g_real_get_current_context() : EGL_NO_CONTEXT;
+    trace_egl("eglMakeCurrent END thread=%lu result=%d error=0x%x after=%p request=%p",
+            (unsigned long) pthread_self(), (int) result, (unsigned int) error,
+            (void *) after, (void *) context);
     return result;
 }
 
@@ -351,8 +370,21 @@ EGLAPI EGLContext EGLAPIENTRY eglCreateContext(
         return EGL_NO_CONTEXT;
     }
 
+    EGLContext before = g_real_get_current_context != NULL
+            ? g_real_get_current_context() : EGL_NO_CONTEXT;
+    trace_egl("eglCreateContext BEGIN thread=%lu display=%p config=%p share=%p current=%p",
+            (unsigned long) pthread_self(), (void *) display, (void *) config,
+            (void *) share, (void *) before);
     EGLContext context = g_real_create_context(display, config, share, attributes);
-    if (context != EGL_NO_CONTEXT || !gles_compat_enabled()) return context;
+    if (context != EGL_NO_CONTEXT || !gles_compat_enabled()) {
+        EGLint error = context != EGL_NO_CONTEXT ? EGL_SUCCESS : eglGetError();
+        trace_egl("eglCreateContext END thread=%lu context=%p error=0x%x",
+                (unsigned long) pthread_self(), (void *) context, (unsigned int) error);
+        return context;
+    }
+    trace_egl("eglCreateContext initial request failed; trying GLES-compatible attributes "
+            "thread=%lu error=0x%x", (unsigned long) pthread_self(),
+            (unsigned int) eglGetError());
 
     EGLint normalized[64];
     int requested_version;
@@ -371,7 +403,13 @@ EGLAPI EGLContext EGLAPIENTRY eglCreateContext(
     LOGW("eglCreateContext retry with GLES-compatible attributes (client version=%d)",
          requested_version);
     context = g_real_create_context(display, config, share, normalized);
-    if (context != EGL_NO_CONTEXT || requested_version <= 2) return context;
+    if (context != EGL_NO_CONTEXT || requested_version <= 2) {
+        EGLint error = context != EGL_NO_CONTEXT ? EGL_SUCCESS : eglGetError();
+        trace_egl("eglCreateContext GLES retry thread=%lu context=%p error=0x%x version=%d",
+                (unsigned long) pthread_self(), (void *) context,
+                (unsigned int) error, requested_version);
+        return context;
+    }
 
     int fallback_version = renderer_es_version();
     LOGW("eglCreateContext retry with renderer GLES version=%d", fallback_version);
@@ -379,7 +417,12 @@ EGLAPI EGLContext EGLAPIENTRY eglCreateContext(
         EGL_CONTEXT_CLIENT_VERSION, fallback_version,
         EGL_NONE
     };
-    return g_real_create_context(display, config, share, fallback);
+    context = g_real_create_context(display, config, share, fallback);
+    EGLint error = context != EGL_NO_CONTEXT ? EGL_SUCCESS : eglGetError();
+    trace_egl("eglCreateContext final fallback thread=%lu context=%p error=0x%x version=%d",
+            (unsigned long) pthread_self(), (void *) context,
+            (unsigned int) error, fallback_version);
+    return context;
 }
 
 /* SDL also resolves EGL entry points through eglGetProcAddress. */
@@ -416,5 +459,13 @@ EGLAPI __eglMustCastToProperFunctionPointerType EGLAPIENTRY eglGetProcAddress(
 
     pthread_once(&g_resolve_once, resolve_egl_symbols);
     if (g_real_get_proc_address == NULL) return NULL;
-    return g_real_get_proc_address(name);
+    __eglMustCastToProperFunctionPointerType symbol = g_real_get_proc_address(name);
+    if (strcmp(name, "glVertexAttribDivisor") == 0) {
+        EGLContext current = g_real_get_current_context != NULL
+                ? g_real_get_current_context() : EGL_NO_CONTEXT;
+        trace_egl("GL proc vendor EGL fallback: %s=%p currentEGLContext=%p thread=%lu",
+                name, (void *) symbol, (void *) current,
+                (unsigned long) pthread_self());
+    }
+    return symbol;
 }
