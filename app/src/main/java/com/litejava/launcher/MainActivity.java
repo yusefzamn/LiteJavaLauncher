@@ -2105,18 +2105,18 @@ public class MainActivity extends Activity {
                     "LiteJavaLauncher");
             exported += copyDiagnosticFile(out, "JVM launch and native crash log",
                     new File(sharedRoot, "jvm.log")) ? 1 : 0;
-            exported += copyDiagnosticFile(out, "Selected profile launcher.log",
-                    new File(selectedProfileLogsDirectory(), "launcher.log")) ? 1 : 0;
+            exported += copySanitizedDiagnosticFile(out, "Selected profile launcher.log",
+                    new File(selectedProfileLogsDirectory(), "launcher.log"), 300, 24000) ? 1 : 0;
             String profileId = prefs.getString(PREF_INSTANCE_ID, "default");
             File profileGame = instanceManager.getGameDirectory(profileId);
-            exported += copyDiagnosticFile(out, "Selected profile Minecraft latest.log",
-                    new File(profileGame, "logs/latest.log")) ? 1 : 0;
+            exported += copySanitizedDiagnosticFile(out, "Selected profile Minecraft latest.log",
+                    new File(profileGame, "logs/latest.log"), 400, 32000) ? 1 : 0;
             File[] profileCrashes = selectedProfileCrashReportsDirectory().listFiles();
             if (profileCrashes != null && profileCrashes.length > 0) {
                 java.util.Arrays.sort(profileCrashes,
                         (a, b) -> Long.compare(b.lastModified(), a.lastModified()));
-                exported += copyDiagnosticFile(out, "Latest selected profile crash report",
-                        profileCrashes[0]) ? 1 : 0;
+                exported += copySanitizedDiagnosticFile(out, "Latest selected profile crash report",
+                        profileCrashes[0], 300, 24000) ? 1 : 0;
             }
 
             if (exported == 0) {
@@ -2136,6 +2136,14 @@ public class MainActivity extends Activity {
             int count;
             while ((count = in.read(buffer)) != -1) out.write(buffer, 0, count);
         }
+        return true;
+    }
+
+    private boolean copySanitizedDiagnosticFile(OutputStream out, String title, File file,
+                                                int maxLines, int maxChars) throws IOException {
+        if (file == null || !file.isFile()) return false;
+        out.write(("\n\n===== " + title + " (sanitized) =====\n").getBytes("UTF-8"));
+        out.write(readSanitizedTail(file, maxLines, maxChars).getBytes("UTF-8"));
         return true;
     }
 
