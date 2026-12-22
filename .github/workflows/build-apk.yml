@@ -463,6 +463,30 @@ jobs:
           git clone --depth 1 --branch "$SHADERC_REF" https://github.com/google/shaderc.git "$src"
           python3 "$src/utils/git-sync-deps"
 
+          # LWJGL 3.4.3 resolves SPIRV-Tools C API functions from libshaderc.so.
+          # Shaderc itself does not call the version/fuzzer/reducer option APIs,
+          # so the static linker would otherwise omit these archive members.
+          # Force the three object files into libshaderc_shared.so; this retains
+          # the real upstream implementations rather than stubbing individual APIs.
+          python3 - "$src/libshaderc/CMakeLists.txt" <<'PY'
+          from pathlib import Path
+          import sys
+
+          cmake_file = Path(sys.argv[1])
+          text = cmake_file.read_text()
+          needle = "target_link_libraries(shaderc_shared PRIVATE ${SHADERC_LIBS})"
+          anchor = """target_link_libraries(shaderc_shared PRIVATE ${SHADERC_LIBS})
+          target_link_options(shaderc_shared PRIVATE
+            "-Wl,-u,spvSoftwareVersionString"
+            "-Wl,-u,spvFuzzerOptionsCreate"
+            "-Wl,-u,spvReducerOptionsCreate"
+          )"""
+          if text.count(needle) != 1:
+              raise SystemExit("Could not patch exactly one shaderc_shared SPIRV-Tools link rule")
+          cmake_file.write_text(text.replace(needle, anchor, 1))
+          print("Pinned the three otherwise-unreferenced SPIRV-Tools C API object files into libshaderc_shared.so")
+          PY
+
           cmake -S "$src" -B "$build" -G Ninja \
             -DCMAKE_TOOLCHAIN_FILE="$ANDROID_NDK_HOME/build/cmake/android.toolchain.cmake" \
             -DANDROID_ABI=arm64-v8a \
