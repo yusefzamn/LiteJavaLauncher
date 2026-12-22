@@ -8,6 +8,10 @@ This branch evolves the existing launcher without replacing the known-good runti
 - Each profile owns its mutable Minecraft data: mods, resource packs, shaders, configs, saves, logs, screenshots, and crash reports.
 - Profile metadata is stored in `instance.json`; IDs and canonical paths are validated.
 - Profiles can be deep-cloned, including worlds, mods, and configuration.
+- The profile manager supports ZIP export/import and confirmed deletion; the final remaining profile is protected.
+- A V2 quick-navigation row opens Home, Profiles, Content Hub, and Settings destinations.
+- The Content Hub lists, imports, and removes profile-scoped Fabric mods, resource packs, shader packs, and Minecraft worlds.
+- ZIP imports validate archive paths and duplicates, limit expanded size, stage world extraction, and avoid following symbolic links during recursive cleanup.
 - `ProfileArchiveManager` streams a profile to/from ZIP without loading the archive into memory.
 - Archive import uses a staging directory, validates metadata and path containment, rejects traversal and duplicate paths, and enforces entry and expanded-size limits.
 - Archives contain only the selected profile; shared libraries, assets, and Java runtimes are deliberately excluded.
@@ -20,12 +24,12 @@ The profile archive engine is implemented as a core utility; the profile manager
 
 ## Remaining V2 phases
 
-1. Complete profile lifecycle UI: export, import, safe deletion, and metadata editing.
-2. Build the redesigned home and navigation experience while preserving the existing launch controls.
-3. Add the content hub for mods, resource packs, shaders, and maps with loader/version compatibility.
-4. Add account management and per-profile runtime settings.
-5. Add compatibility diagnostics, clear logs, and crash-report workflows.
-6. Audit all managers and installers for profile scoping, then perform a full source review and only then build/test the APK.
+1. Finish the redesigned home and replace the current quick-navigation/legacy long page with dedicated V2 screens.
+2. Complete profile metadata editing and move every applicable setting into profile-specific metadata.
+3. Extend the Content Hub with source browsing/downloads and Minecraft/Fabric/Quilt/Forge compatibility checks; current import is local-file based.
+4. Add account management beyond the current offline-name mode.
+5. Add compatibility diagnostics, clear logs, and profile-scoped crash-report workflows.
+6. Audit every installer, manager, and runtime path for profile scoping, then perform a full source review and only then build/test the APK.
 
 ## Validation policy
 
