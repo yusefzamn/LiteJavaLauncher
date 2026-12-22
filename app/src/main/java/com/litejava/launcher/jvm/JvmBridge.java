@@ -767,8 +767,7 @@ private static void installLibGl(Context context, File destDir) throws Exception
 
     private static JSONObject readProfileSettings(File gameDir) {
         try {
-            File profileRoot = gameDir.getParentFile() == null
-                    ? null : gameDir.getParentFile().getParentFile();
+            File profileRoot = gameDir.getParentFile();
             File metadata = profileRoot == null ? null : new File(profileRoot, "instance.json");
             if (metadata == null || !metadata.isFile() || metadata.length() > 65536) {
                 return new JSONObject();

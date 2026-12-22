@@ -250,7 +250,7 @@ public class MainActivity extends Activity {
     private void setupRam() {
         int max = ramMaxMb();
         seekRam.setMax((max - RAM_MIN_MB) / RAM_STEP_MB);
-        int saved = prefs.getInt(PREF_RAM, 0);
+        int saved = selectedProfileRamMb();
         if (saved < 512) {
             saved = Math.min(recommendedRamMb(), max);
         }
@@ -263,12 +263,12 @@ public class MainActivity extends Activity {
             @Override public void onProgressChanged(SeekBar s, int p, boolean fromUser) {
                 int mb = RAM_MIN_MB + p * RAM_STEP_MB;
                 showRam(mb);
-                if (fromUser) prefs.edit().putInt(PREF_RAM, mb).apply();
+                if (fromUser) saveProfileSetting("ramMb", mb);
             }
             @Override public void onStartTrackingTouch(SeekBar s) { }
             @Override public void onStopTrackingTouch(SeekBar s) {
                 int mb = RAM_MIN_MB + s.getProgress() * RAM_STEP_MB;
-                prefs.edit().putInt(PREF_RAM, mb).apply();
+                saveProfileSetting("ramMb", mb);
                 appendLog("INFO", "تم حفظ حد الذاكرة: " + mb + " MB.");
             }
         });

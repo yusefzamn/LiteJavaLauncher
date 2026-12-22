@@ -164,7 +164,7 @@ public final class InstanceManager {
 
     /** Updates editable profile metadata without touching profile game data. */
     public synchronized void updateMetadata(String id, String name, String minecraftVersion,
-                                            String loader, int ramMb) throws IOException {
+                                            String loader, int ramMb) throws Exception {
         File root = instanceRoot(id);
         if (!root.isDirectory()) throw new IOException("Profile does not exist");
         String cleanName = name == null ? "" : name.trim();
@@ -195,14 +195,14 @@ public final class InstanceManager {
     }
 
     /** Returns the settings object stored with one profile. */
-    public synchronized JSONObject getProfileSettings(String id) throws IOException {
+    public synchronized JSONObject getProfileSettings(String id) throws Exception {
         JSONObject metadata = readMetadata(instanceRoot(id));
         JSONObject settings = metadata.optJSONObject("settings");
         return settings == null ? new JSONObject() : new JSONObject(settings.toString());
     }
 
     /** Persists a validated launcher setting inside the selected profile archive. */
-    public synchronized void setProfileSetting(String id, String key, Object value) throws IOException {
+    public synchronized void setProfileSetting(String id, String key, Object value) throws Exception {
         if (key == null) throw new IllegalArgumentException("Setting key is required");
         boolean valid = false;
         if ("javaRuntime".equals(key)) {
@@ -212,6 +212,8 @@ public final class InstanceManager {
         } else if ("minecraftVersion".equals(key)) {
             String v = String.valueOf(value);
             valid = v.length() <= 64 && (v.isEmpty() || v.matches("[A-Za-z0-9._-]+"));
+        } else if ("ramMb".equals(key)) {
+            valid = value instanceof Integer && ((Integer) value) >= 512 && ((Integer) value) <= 8192;
         } else if ("resolutionScalePercent".equals(key)) {
             valid = value instanceof Integer && ((Integer) value) >= 25 && ((Integer) value) <= 100;
         } else if ("fpsLimit".equals(key)) {
@@ -230,6 +232,7 @@ public final class InstanceManager {
         if (settings == null) settings = new JSONObject();
         settings.put(key, value);
         metadata.put("settings", settings);
+        if ("ramMb".equals(key)) metadata.put("ramMb", value);
         if ("minecraftVersion".equals(key)) metadata.put("minecraftVersion", value);
         metadata.put("updatedAt", System.currentTimeMillis());
         writeMetadata(root, metadata);
