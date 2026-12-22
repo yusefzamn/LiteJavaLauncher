@@ -16,7 +16,7 @@ This branch evolves the existing launcher without replacing the known-good runti
 
 The current launcher still uses the shared `LiteJavaLauncher/game` directory for downloaded Minecraft versions, libraries, and assets. Per-profile game directories are passed to Minecraft as `game_directory`, while shared assets remain common. Existing LWJGL2/GL4ES and SDL3/LWJGL3 paths must remain intact.
 
-The profile archive engine is implemented as a core utility; the profile manager now provides ZIP export/import actions, profile naming on restore, and user-facing error messages. Safe deletion and profile metadata editing remain.
+The profile archive engine is implemented as a core utility; the profile manager now provides ZIP export/import actions, profile naming on restore, and user-facing error messages. Safe deletion protects the last remaining profile and rejects symbolic links. Profile metadata editing remains.
 
 ## Remaining V2 phases
 
