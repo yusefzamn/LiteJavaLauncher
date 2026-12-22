@@ -932,7 +932,7 @@ static void *jvm_thread(void *unused) {
     if (xms_mb < 128) xms_mb = 128;
     if (xms_mb > 512) xms_mb = 512;
 
-    JavaVMOption opts[21];
+    JavaVMOption opts[23];
     opts[0].optionString = home_opt;
     opts[0].extraInfo = NULL;
     opts[1].optionString = cp_opt;
@@ -997,6 +997,13 @@ static void *jvm_thread(void *unused) {
     opts[20].optionString = vulkan_library_opt;
     opts[20].extraInfo = NULL;
 
+    /* Keep SDL3 diagnostics actionable: reveal exact LWJGL native paths and
+     * hash/version checks when Mojang-patched Java jars load Android natives. */
+    opts[21].optionString = "-Dorg.lwjgl.util.Debug=true";
+    opts[21].extraInfo = NULL;
+    opts[22].optionString = "-Dorg.lwjgl.util.DebugLoader=true";
+    opts[22].extraInfo = NULL;
+
     char tuning_msg[240];
     snprintf(tuning_msg, sizeof tuning_msg,
              "JVM performance: Xms=%dMB Xmx=%dMB G1GC, GC workers=%d+1, CPUs=%ld",
@@ -1010,7 +1017,7 @@ static void *jvm_thread(void *unused) {
 
     JavaVMInitArgs vm_args;
     vm_args.version = JNI_VERSION_1_6;
-    vm_args.nOptions = sdl3_mode ? 21 : 19;
+    vm_args.nOptions = sdl3_mode ? 23 : 19;
     vm_args.options = opts;
     vm_args.ignoreUnrecognized = JNI_TRUE;
 
