@@ -640,6 +640,7 @@ jobs:
                   'project(litejava C CXX)', 'cxx_runtime_anchor.cpp',
                   'add_library(shaderc SHARED shaderc_compat.c)',
                   'shaderc-link/libshaderc.so',
+                  'OUTPUT_NAME "litejava_shaderc_compat"',
               ]),
               "jvm_bridge.c": (native, [
                   'litejava_cxx_runtime_anchor()',
@@ -693,7 +694,7 @@ jobs:
           required = [
               "lib/arm64-v8a/libSDL3.so",
               "lib/arm64-v8a/liblitejava_sdl_egl.so",
-              "lib/arm64-v8a/libshaderc.so",
+              "lib/arm64-v8a/liblitejava_shaderc_compat.so",
               "lib/arm64-v8a/libc++_shared.so",
               "assets/lwjgl3/3.4.3/natives/lwjgl-natives-android-arm64-3.4.3.jar",
               "assets/lwjgl3/3.4.3/natives/lwjgl-sdl-natives-android-arm64-3.4.3.jar",
@@ -712,13 +713,13 @@ jobs:
           python3 - <<'PY'
           import pathlib, subprocess, tempfile, zipfile
           apk = "app/build/outputs/apk/debug/app-debug.apk"
-          entry = "lib/arm64-v8a/libshaderc.so"
+          entry = "lib/arm64-v8a/liblitejava_shaderc_compat.so"
           with zipfile.ZipFile(apk) as package:
               if entry not in package.namelist():
                   raise SystemExit("APK is missing the shaderc ABI wrapper: " + entry)
               payload = package.read(entry)
           with tempfile.TemporaryDirectory() as directory:
-              library = pathlib.Path(directory) / "libshaderc.so"
+              library = pathlib.Path(directory) / "liblitejava_shaderc_compat.so"
               library.write_bytes(payload)
               dynamic = subprocess.check_output(
                   ["readelf", "-d", str(library)], text=True
