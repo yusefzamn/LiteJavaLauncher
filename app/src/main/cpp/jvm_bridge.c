@@ -932,7 +932,7 @@ static void *jvm_thread(void *unused) {
     if (xms_mb < 128) xms_mb = 128;
     if (xms_mb > 512) xms_mb = 512;
 
-    JavaVMOption opts[23];
+    JavaVMOption opts[24];
     opts[0].optionString = home_opt;
     opts[0].extraInfo = NULL;
     opts[1].optionString = cp_opt;
@@ -1003,6 +1003,9 @@ static void *jvm_thread(void *unused) {
     opts[21].extraInfo = NULL;
     opts[22].optionString = "-Dorg.lwjgl.util.DebugLoader=true";
     opts[22].extraInfo = NULL;
+    /* Log every GL function LWJGL fails to resolve (e.g. glVertexAttribDivisor). */
+    opts[23].optionString = "-Dorg.lwjgl.util.DebugFunctions=true";
+    opts[23].extraInfo = NULL;
 
     char tuning_msg[240];
     snprintf(tuning_msg, sizeof tuning_msg,
@@ -1017,7 +1020,7 @@ static void *jvm_thread(void *unused) {
 
     JavaVMInitArgs vm_args;
     vm_args.version = JNI_VERSION_1_6;
-    vm_args.nOptions = sdl3_mode ? 23 : 19;
+    vm_args.nOptions = sdl3_mode ? 24 : 19;
     vm_args.options = opts;
     vm_args.ignoreUnrecognized = JNI_TRUE;
 
