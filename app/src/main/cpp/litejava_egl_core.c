@@ -263,6 +263,8 @@ void litejava_egl_swap_buffers(void) {
 
     if (!eglSwapBuffers(g_dpy, g_surf))
         fail("eglSwapBuffers failed");
+    else
+        lp_frame_tick();
 }
 
 int litejava_egl_is_current(void) {
