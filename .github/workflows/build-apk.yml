@@ -791,6 +791,7 @@ jobs:
           cmake = Path("app/src/main/cpp/CMakeLists.txt").read_text()
           proxy = Path("app/src/main/cpp/sdl_egl_compat.c").read_text()
           bridge = Path("app/src/main/cpp/jvm_bridge.c").read_text()
+          java_bridge = Path("app/src/main/java/com/litejava/launcher/jvm/JvmBridge.java").read_text()
           checks = {
               "CMake": (cmake, [
                   "add_library(litejava_sdl_egl SHARED sdl_egl_compat.c)",
@@ -816,8 +817,14 @@ jobs:
                   "EGL_CONTEXT_OPENGL_PROFILE_MASK_KHR",
                   "EGL_CONTEXT_FLAGS_KHR",
                   "renderer_es_version()",
+                  'getenv("LITEJAVA_RENDERER")',
                   "EGL_OPENGL_ES2_BIT",
                   "EGL_OPENGL_ES3_BIT_KHR",
+              ]),
+              "JvmBridge Java": (java_bridge, [
+                  "clearSodiumPojavMarkers()",
+                  'Os.unsetenv("POJAV_LAUNCHER")',
+                  'Os.unsetenv("POJAV_RENDERER")',
               ]),
               "JVM bridge": (bridge, [
                   "prepare_sdl3_graphics_environment()",
@@ -827,7 +834,7 @@ jobs:
                   'setenv("LIBGL_GL", "33", 1)',
                   'setenv("LIBGL_USE_MC_COLOR", "1", 1)',
                   'setenv("LIBGL_SRGB", "0", 1)',
-                  'setenv("POJAV_RENDERER", "opengles3", 1)',
+                  'setenv("LITEJAVA_RENDERER", "opengles3", 1)',
                   "SDL3 EGL compatibility proxy enabled",
                   "prepare_child_library_path()",
                   'setenv("LD_LIBRARY_PATH", path, 1)',
@@ -838,6 +845,8 @@ jobs:
               missing = [needle for needle in needles if needle not in source]
               if missing:
                   raise SystemExit(f"{name} missing SDL3 EGL fallback contract: {missing}")
+          if 'setenv("POJAV_RENDERER"' in bridge or 'getenv("POJAV_RENDERER")' in proxy:
+              raise SystemExit("SDL3 renderer must not expose Sodium's POJAV_RENDERER detection variable")
           gl_lookup = proxy.index("__eglMustCastToProperFunctionPointerType gl_symbol = resolve_gl_symbol(name);")
           egl_fallback = proxy.index("symbol = g_real_get_proc_address(name);")
           if gl_lookup > egl_fallback:
