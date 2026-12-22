@@ -52,6 +52,10 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Properties;
 import java.util.zip.ZipFile;
+import java.util.zip.ZipInputStream;
+import java.util.zip.ZipEntry;
+import java.util.HashSet;
+import java.util.Set;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
@@ -62,6 +66,8 @@ public class MainActivity extends Activity {
     private static final int REQ_ADD_FABRIC_MOD = 706;
     private static final int REQ_EXPORT_PROFILE = 707;
     private static final int REQ_IMPORT_PROFILE = 708;
+    private static final int REQ_ADD_CONTENT = 709;
+    private String pendingContentType;
     private String pendingProfileExportId;
     private static final String PREFS = "launcher_prefs";
     private static final String PREF_JAVA_SELECTION = "java_runtime_selection";
@@ -84,7 +90,7 @@ public class MainActivity extends Activity {
     private AutoCompleteTextView versionPicker;
     private Button btnPlay, btnRefresh, btnDiagnostics, btnExportLogs, btnClearLogs, btnShareCrashReport;
     private Button btnInstallJava, btnCheckJava;
-    private Button btnInstallFabric, btnManageMods;
+    private Button btnInstallFabric, btnManageMods, btnContentHub;
     private Spinner javaVersionPicker;
     private TextView tvJavaVersions;
     private SeekBar seekScale;
@@ -211,6 +217,7 @@ public class MainActivity extends Activity {
         btnShareCrashReport = findViewById(R.id.btnShareCrashReport);
         btnInstallFabric = findViewById(R.id.btnInstallFabric);
         btnManageMods = findViewById(R.id.btnManageMods);
+        btnContentHub = findViewById(R.id.btnContentHub);
     }
 
     // ---------- Performance ----------
@@ -483,6 +490,7 @@ public class MainActivity extends Activity {
         btnPlay.setOnClickListener(v -> playSelected());
         btnInstallFabric.setOnClickListener(v -> installFabricForSelectedVersion());
         btnManageMods.setOnClickListener(v -> showModsManager());
+        btnContentHub.setOnClickListener(v -> showContentHub());
         btnDiagnostics.setOnClickListener(v -> runDiagnostics());
         btnInstallJava.setOnClickListener(v -> installSelectedJava());
         btnCheckJava.setOnClickListener(v -> runDiagnostics());
@@ -709,6 +717,294 @@ public class MainActivity extends Activity {
         }
     }
 
+
+    // ---------- V2 Content Hub: profile-scoped mods, packs, shaders and worlds ----------
+
+    private void showContentHub() {
+        final String[] labels = {"المودات (Fabric)", "حزم الموارد", "الشيدرز", "العوالم والخرائط"};
+        final String[] types = {"mods", "resourcepacks", "shaderpacks", "saves"};
+        new AlertDialog.Builder(this)
+                .setTitle("مركز المحتوى")
+                .setMessage("كل المحتوى بيتحفظ داخل البروفايل الحالي: "
+                        + prefs.getString(PREF_INSTANCE_ID, "default"))
+                .setItems(labels, (dialog, which) -> showContentCategory(types[which]))
+                .setNegativeButton("إغلاق", null)
+                .show();
+    }
+
+    private File getProfileContentDirectory(String type) throws IOException {
+        String[] allowed = {"mods", "resourcepacks", "shaderpacks", "saves"};
+        boolean valid = false;
+        for (String value : allowed) if (value.equals(type)) valid = true;
+        if (!valid) throw new IOException("نوع محتوى غير معروف");
+        return instanceManager.getContentDirectory(
+                prefs.getString(PREF_INSTANCE_ID, "default"), type);
+    }
+
+    private File[] listProfileContent(String type, File directory) {
+        File[] files = directory.listFiles(file -> {
+            if (file == null) return false;
+            String name = file.getName().toLowerCase(Locale.ROOT);
+            if ("saves".equals(type)) return file.isDirectory() && new File(file, "level.dat").isFile();
+            if ("mods".equals(type)) return file.isFile() && name.endsWith(".jar");
+            return file.isFile() && name.endsWith(".zip");
+        });
+        if (files == null) return new File[0];
+        java.util.Arrays.sort(files, (a, b) -> a.getName().compareToIgnoreCase(b.getName()));
+        return files;
+    }
+
+    private void showContentCategory(String type) {
+        try {
+            File directory = getProfileContentDirectory(type);
+            if (!directory.isDirectory() && !directory.mkdirs()) {
+                throw new IOException("تعذر إنشاء مجلد المحتوى");
+            }
+            File[] entries = listProfileContent(type, directory);
+            String title = contentTypeLabel(type);
+            StringBuilder message = new StringBuilder("المسار: ")
+                    .append(directory.getAbsolutePath()).append("\n")
+                    .append("العناصر الموجودة: ").append(entries.length);
+            if (entries.length > 0) {
+                message.append("\n\n");
+                for (int i = 0; i < Math.min(entries.length, 12); i++) {
+                    message.append("• ").append(entries[i].getName()).append("\n");
+                }
+                if (entries.length > 12) message.append("… وعناصر أخرى");
+            } else {
+                message.append("\n\nلسه مفيش محتوى هنا. اضغط إضافة علشان تختار ملفات من جهازك.");
+            }
+            AlertDialog.Builder builder = new AlertDialog.Builder(this)
+                    .setTitle(title)
+                    .setMessage(message.toString())
+                    .setPositiveButton("إضافة", (dialog, which) -> openContentPicker(type))
+                    .setNegativeButton("رجوع", (dialog, which) -> showContentHub());
+            if (entries.length > 0) {
+                builder.setNeutralButton("حذف عنصر", (dialog, which) ->
+                        chooseContentRemoval(type, entries));
+            }
+            builder.show();
+        } catch (Exception error) {
+            Toast.makeText(this, "تعذر فتح المحتوى: " + error.getMessage(),
+                    Toast.LENGTH_LONG).show();
+        }
+    }
+
+    private String contentTypeLabel(String type) {
+        if ("mods".equals(type)) return "مودات Fabric";
+        if ("resourcepacks".equals(type)) return "حزم الموارد";
+        if ("shaderpacks".equals(type)) return "الشيدرز";
+        return "العوالم والخرائط";
+    }
+
+    private void chooseContentRemoval(String type, File[] entries) {
+        String[] names = new String[entries.length];
+        for (int i = 0; i < entries.length; i++) names[i] = entries[i].getName();
+        new AlertDialog.Builder(this)
+                .setTitle("اختار العنصر المراد حذفه")
+                .setItems(names, (dialog, which) -> {
+                    if (which < 0 || which >= entries.length) return;
+                    File target = entries[which];
+                    new AlertDialog.Builder(this)
+                            .setTitle("تأكيد الحذف")
+                            .setMessage("هيتم حذف " + target.getName() + " من البروفايل الحالي.")
+                            .setNegativeButton("إلغاء", null)
+                            .setPositiveButton("حذف", (confirm, selected) -> {
+                                try {
+                                    File root = getProfileContentDirectory(type).getCanonicalFile();
+                                    File canonical = target.getCanonicalFile();
+                                    if (!canonical.getParentFile().equals(root)) {
+                                        throw new IOException("مسار العنصر غير آمن");
+                                    }
+                                    deleteContentTree(canonical);
+                                    appendLog("INFO", "Removed " + type + ": " + target.getName());
+                                    showContentCategory(type);
+                                } catch (Exception error) {
+                                    Toast.makeText(this, "فشل الحذف: " + error.getMessage(),
+                                            Toast.LENGTH_LONG).show();
+                                }
+                            }).show();
+                })
+                .setNegativeButton("إلغاء", null)
+                .show();
+    }
+
+    private void deleteContentTree(File file) throws IOException {
+        if (file.isDirectory()) {
+            File[] children = file.listFiles();
+            if (children == null) throw new IOException("تعذر قراءة المجلد");
+            for (File child : children) deleteContentTree(child);
+        }
+        if (!file.delete()) throw new IOException("تعذر حذف " + file.getName());
+    }
+
+    private void openContentPicker(String type) {
+        pendingContentType = type;
+        Intent intent = new Intent(Intent.ACTION_OPEN_DOCUMENT);
+        intent.addCategory(Intent.CATEGORY_OPENABLE);
+        intent.setType("*/*");
+        intent.putExtra(Intent.EXTRA_MIME_TYPES, new String[] {
+                "application/java-archive", "application/zip", "application/octet-stream"
+        });
+        intent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+        startActivityForResult(intent, REQ_ADD_CONTENT);
+    }
+
+    private void importProfileContent(Uri uri, String type) throws Exception {
+        String original = queryDisplayName(uri);
+        String safe = original == null ? "content" : original.replaceAll("[^A-Za-z0-9._-]", "_");
+        String lower = safe.toLowerCase(Locale.ROOT);
+        if ("mods".equals(type)) {
+            if (!lower.endsWith(".jar")) throw new IOException("المود لازم يكون ملف JAR.");
+        } else if (!lower.endsWith(".zip")) {
+            throw new IOException("الملف لازم يكون بصيغة ZIP.");
+        }
+
+        File directory = getProfileContentDirectory(type);
+        if (!directory.isDirectory() && !directory.mkdirs()) throw new IOException("تعذر إنشاء المجلد");
+        if ("saves".equals(type)) {
+            importWorldArchive(uri, safe, directory);
+            return;
+        }
+
+        File temporary = new File(directory, safe + ".part");
+        File target = uniqueContentTarget(directory, safe);
+        long total = 0;
+        try (InputStream input = getContentResolver().openInputStream(uri);
+             OutputStream output = new FileOutputStream(temporary)) {
+            if (input == null) throw new IOException("تعذر قراءة الملف");
+            byte[] buffer = new byte[32768];
+            int count;
+            while ((count = input.read(buffer)) != -1) {
+                total += count;
+                if (total > 512L * 1024L * 1024L) throw new IOException("حجم الملف أكبر من 512 MB");
+                output.write(buffer, 0, count);
+            }
+        } catch (Exception error) {
+            temporary.delete();
+            throw error;
+        }
+
+        try (ZipFile zip = new ZipFile(temporary)) {
+            if ("mods".equals(type) && zip.getEntry("fabric.mod.json") == null) {
+                throw new IOException("الملف مش مود Fabric صالح: fabric.mod.json مش موجود.");
+            }
+            if ("resourcepacks".equals(type) && zip.getEntry("pack.mcmeta") == null
+                    && zip.getEntry("pack.png") == null) {
+                throw new IOException("ملف الموارد مش واضح إنه Resource Pack صالح.");
+            }
+            if ("shaderpacks".equals(type) && zip.size() == 0) {
+                throw new IOException("ملف الشيدر فارغ.");
+            }
+        } catch (IOException error) {
+            temporary.delete();
+            throw error;
+        }
+        if (!temporary.renameTo(target)) {
+            temporary.delete();
+            throw new IOException("تعذر حفظ الملف في مجلد " + type);
+        }
+    }
+
+    private File uniqueContentTarget(File directory, String name) {
+        File target = new File(directory, name);
+        String suffix = "";
+        int dot = name.lastIndexOf('.');
+        String stem = dot > 0 ? name.substring(0, dot) : name;
+        String extension = dot > 0 ? name.substring(dot) : "";
+        int index = 1;
+        while (target.exists()) target = new File(directory, stem + "-" + index++ + extension);
+        return target;
+    }
+
+    private void importWorldArchive(Uri uri, String archiveName, File savesDirectory) throws Exception {
+        String base = archiveName.substring(0, archiveName.length() - 4);
+        File target = uniqueContentTarget(savesDirectory, base);
+        File staging = new File(savesDirectory, ".import-" + System.currentTimeMillis());
+        if (!staging.mkdirs()) throw new IOException("تعذر تجهيز مجلد استيراد العالم");
+        boolean done = false;
+        try {
+            Set<String> seen = new HashSet<>();
+            long total = 0;
+            int countEntries = 0;
+            try (InputStream raw = getContentResolver().openInputStream(uri);
+                 ZipInputStream zip = new ZipInputStream(raw)) {
+                if (raw == null) throw new IOException("تعذر قراءة ملف العالم");
+                ZipEntry entry;
+                byte[] buffer = new byte[32768];
+                while ((entry = zip.getNextEntry()) != null) {
+                    if (++countEntries > 30000) throw new IOException("العالم يحتوي على ملفات كثيرة جدًا");
+                    String name = entry.getName();
+                    validateWorldArchivePath(name);
+                    if (!seen.add(name)) throw new IOException("ملف العالم يحتوي على مسارات مكررة");
+                    File out = new File(staging, name).getCanonicalFile();
+                    String root = staging.getCanonicalPath();
+                    if (!out.getPath().startsWith(root + File.separator) && !out.equals(staging)) {
+                        throw new IOException("مسار غير آمن داخل ZIP");
+                    }
+                    if (entry.isDirectory()) {
+                        if (!out.isDirectory() && !out.mkdirs()) throw new IOException("تعذر إنشاء مجلد");
+                    } else {
+                        File parent = out.getParentFile();
+                        if (!parent.isDirectory() && !parent.mkdirs()) throw new IOException("تعذر إنشاء مجلد");
+                        try (OutputStream output = new FileOutputStream(out)) {
+                            int n;
+                            while ((n = zip.read(buffer)) != -1) {
+                                total += n;
+                                if (total > 1024L * 1024L * 1024L) {
+                                    throw new IOException("حجم العالم بعد فك الضغط أكبر من 1 GB");
+                                }
+                                output.write(buffer, 0, n);
+                            }
+                        }
+                    }
+                    zip.closeEntry();
+                }
+            }
+            File worldRoot = findWorldRoot(staging);
+            if (worldRoot == null) throw new IOException("ملف ZIP مش عالم Minecraft: level.dat مش موجود");
+            if (worldRoot.equals(staging)) {
+                if (!staging.renameTo(target)) throw new IOException("تعذر حفظ العالم");
+            } else {
+                if (!worldRoot.renameTo(target)) throw new IOException("تعذر حفظ العالم");
+                deleteContentTree(staging);
+            }
+            done = true;
+            appendLog("INFO", "Imported world: " + target.getName());
+        } finally {
+            if (!done && staging.exists()) {
+                try { deleteContentTree(staging); } catch (Exception ignored) { }
+            }
+        }
+    }
+
+    private File findWorldRoot(File staging) {
+        if (new File(staging, "level.dat").isFile()) return staging;
+        File[] children = staging.listFiles(File::isDirectory);
+        if (children != null) {
+            for (File child : children) {
+                if (new File(child, "level.dat").isFile()) return child;
+            }
+        }
+        return null;
+    }
+
+    private void validateWorldArchivePath(String path) throws IOException {
+        if (path == null || path.length() == 0 || path.length() > 4096
+                || path.startsWith("/") || path.startsWith("\\")
+                || path.indexOf(':') >= 0 || path.indexOf('\\') >= 0
+                || path.indexOf('\u0000') >= 0) {
+            throw new IOException("مسار ZIP غير صالح");
+        }
+        String normalized = path.endsWith("/") ? path.substring(0, path.length() - 1) : path;
+        if (normalized.length() == 0) throw new IOException("مسار ZIP فارغ");
+        for (String part : normalized.split("/", -1)) {
+            if (part.length() == 0 || ".".equals(part) || "..".equals(part)) {
+                throw new IOException("مسار ZIP بيحاول يخرج بره مجلد العالم");
+            }
+        }
+    }
+
     private void setBusy(boolean value) {
         busy = value;
         btnPlay.setEnabled(!value);
@@ -717,6 +1013,7 @@ public class MainActivity extends Activity {
         btnCheckJava.setEnabled(!value);
         btnInstallFabric.setEnabled(!value);
         btnManageMods.setEnabled(!value);
+        btnContentHub.setEnabled(!value);
         javaVersionPicker.setEnabled(!value);
     }
 
@@ -1507,6 +1804,33 @@ public class MainActivity extends Activity {
                 } catch (Exception error) {
                     runOnUiThread(() -> Toast.makeText(this,
                             "فشل إضافة المود: " + error.getMessage(), Toast.LENGTH_LONG).show());
+                }
+            });
+            return;
+        }
+        if (requestCode == REQ_ADD_CONTENT && resultCode == RESULT_OK
+                && data != null && data.getData() != null && pendingContentType != null) {
+            final String type = pendingContentType;
+            pendingContentType = null;
+            final Uri uri = data.getData();
+            setBusy(true);
+            executor.execute(() -> {
+                try {
+                    importProfileContent(uri, type);
+                    runOnUiThread(() -> {
+                        setBusy(false);
+                        appendLog("INFO", "Imported content into " + type + ": " + queryDisplayName(uri));
+                        Toast.makeText(this, "تمت إضافة المحتوى للبروفايل الحالي.",
+                                Toast.LENGTH_LONG).show();
+                        showContentCategory(type);
+                    });
+                } catch (Exception error) {
+                    runOnUiThread(() -> {
+                        setBusy(false);
+                        appendLog("ERROR", "Content import failed: " + error);
+                        Toast.makeText(this, "فشلت إضافة المحتوى: " + error.getMessage(),
+                                Toast.LENGTH_LONG).show();
+                    });
                 }
             });
             return;

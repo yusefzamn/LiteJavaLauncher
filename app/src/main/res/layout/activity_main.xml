@@ -166,6 +166,17 @@
                     android:textSize="13sp" />
             </LinearLayout>
 
+            <Button
+                android:id="@+id/btnContentHub"
+                android:layout_width="match_parent"
+                android:layout_height="46dp"
+                android:layout_marginTop="9dp"
+                android:background="@drawable/bg_btn_secondary"
+                android:text="مركز المحتوى: مودات • موارد • شيدرز • عوالم"
+                android:textAllCaps="false"
+                android:textColor="#A7F3C0"
+                android:textSize="13sp" />
+
             <TextView
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
