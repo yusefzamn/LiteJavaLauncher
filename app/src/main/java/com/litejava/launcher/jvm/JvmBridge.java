@@ -988,7 +988,7 @@ private static void installLibGl(Context context, File destDir) throws Exception
         }
 
         File shadercCompat = new File(context.getApplicationInfo().nativeLibraryDir,
-                "libshaderc.so");
+                "liblitejava_shaderc_compat.so");
         if (!shadercCompat.isFile()) {
             throw new IllegalStateException("طبقة توافق Shaderc غير موجودة داخل APK: "
                     + shadercCompat);
