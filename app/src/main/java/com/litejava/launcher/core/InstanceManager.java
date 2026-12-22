@@ -60,6 +60,13 @@ public final class InstanceManager {
             metadata.put("loader", loader == null || loader.trim().isEmpty()
                     ? "vanilla" : loader.trim().toLowerCase(java.util.Locale.ROOT));
             metadata.put("ramMb", Math.max(512, ramMb));
+            JSONObject settings = new JSONObject();
+            settings.put("javaRuntime", "auto");
+            settings.put("resolutionScalePercent", 60);
+            settings.put("fpsLimit", 45);
+            settings.put("fpsVsync", false);
+            settings.put("graphicsApi", "auto");
+            metadata.put("settings", settings);
             metadata.put("createdAt", System.currentTimeMillis());
             writeMetadata(root, metadata);
             return root;
