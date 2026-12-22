@@ -785,7 +785,7 @@ static int prepare_sdl3_graphics_environment(void) {
     char egl_proxy[1400];
     char gl_library[1400];
     snprintf(egl_proxy, sizeof egl_proxy, "%s/liblitejava_sdl_egl.so", g_native_lib_dir);
-    snprintf(gl_library, sizeof gl_library, "%s/libng_gl4es.so", g_native_lib_dir);
+    snprintf(gl_library, sizeof gl_library, "%s/liblitejava_gl.so", g_native_lib_dir);
 
     if (access(egl_proxy, R_OK) != 0) {
         report("SDL3 EGL proxy is missing from the APK native library directory.");
@@ -961,7 +961,9 @@ static void *jvm_thread(void *unused) {
     opts[6].extraInfo = NULL;
     opts[7].optionString = "-Dorg.lwjgl.system.allocator=system";
     opts[7].extraInfo = NULL;
-    opts[8].optionString = "-Dorg.lwjgl.opengl.libname=libng_gl4es.so";
+    opts[8].optionString = sdl3_mode
+        ? "-Dorg.lwjgl.opengl.libname=liblitejava_gl.so"
+        : "-Dorg.lwjgl.opengl.libname=libng_gl4es.so";
     opts[8].extraInfo = NULL;
     opts[9].optionString = "-Dorg.lwjgl.freetype.libname=libfreetype.so";
     opts[9].extraInfo = NULL;

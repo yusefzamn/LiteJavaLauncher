@@ -115,3 +115,8 @@ set_target_properties(shaderc PROPERTIES
     BUILD_RPATH "$ORIGIN"
     INSTALL_RPATH "$ORIGIN"
 )
+
+# NG-GL4ES plus the legacy entry points LWJGL needs before it loads GL 3.3 core.
+add_library(litejava_gl SHARED gl_compat_stubs.c)
+target_link_options(litejava_gl PRIVATE "-Wl,--no-as-needed"
+    "-L${CMAKE_CURRENT_SOURCE_DIR}/../jniLibs/arm64-v8a" "-lng_gl4es")
