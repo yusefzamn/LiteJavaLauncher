@@ -554,6 +554,12 @@ jobs:
                   "normalize_choose_config",
                   "g_real_create_context(display, config, share, normalized)",
                   "eglGetProcAddress",
+                  "resolve_gl_library",
+                  'getenv("SDL_OPENGL_LIBRARY")',
+                  "dlsym(g_gl_library, name)",
+                  "GL symbol resolved through NG-GL4ES",
+                  "eglMakeCurrent succeeded",
+                  "eglGetCurrentContext",
                   "eglBindAPI",
                   "eglQueryAPI",
                   "Converting SDL desktop OpenGL API request to native OpenGL ES API.",
@@ -579,7 +585,11 @@ jobs:
               missing = [needle for needle in needles if needle not in source]
               if missing:
                   raise SystemExit(f"{name} missing SDL3 EGL fallback contract: {missing}")
-          print("Verified SDL3 routes EGL through the GLES3-compatible proxy and preserves the original EGL backend.")
+          gl_lookup = proxy.index("__eglMustCastToProperFunctionPointerType gl_symbol = resolve_gl_symbol(name);")
+          egl_fallback = proxy.index("return g_real_get_proc_address(name);")
+          if gl_lookup > egl_fallback:
+              raise SystemExit("GL symbols must resolve through NG-GL4ES before the vendor EGL fallback")
+          print("Verified SDL3 routes GL symbols through NG-GL4ES before vendor EGL fallback and preserves the original EGL backend.")
           PY
 
       - name: Verify libc++ is preloaded before the embedded JVM
