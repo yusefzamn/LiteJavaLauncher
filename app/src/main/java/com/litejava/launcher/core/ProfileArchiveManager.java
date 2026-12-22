@@ -26,7 +26,7 @@ import java.util.zip.ZipOutputStream;
 public final class ProfileArchiveManager {
     private static final int BUFFER_SIZE = 64 * 1024;
     private static final int MAX_ENTRIES = 100_000;
-    private static final long MAX_UNCOMPRESSED_BYTES = 8L * 1024L * 1024L * 1024L;
+    private static final long MAX_UNCOMPRESSED_BYTES = 4L * 1024L * 1024L * 1024L;
     private static final long MAX_SINGLE_FILE_BYTES = 2L * 1024L * 1024L * 1024L;
 
     private ProfileArchiveManager() { }
@@ -199,12 +199,14 @@ public final class ProfileArchiveManager {
                 || path.indexOf('\\') >= 0) {
             throw new IOException("Archive contains an invalid path");
         }
-        String[] segments = path.split("/");
+        String normalized = path.endsWith("/")
+                ? path.substring(0, path.length() - 1) : path;
+        if (normalized.length() == 0) {
+            throw new IOException("Archive contains an empty path");
+        }
+        String[] segments = normalized.split("/", -1);
         for (String segment : segments) {
             if ("..".equals(segment) || ".".equals(segment) || segment.length() == 0) {
-                // A trailing slash is allowed for directory entries.
-                if (segment.length() == 0 && path.endsWith("/")
-                        && segment == segments[segments.length - 1]) continue;
                 throw new IOException("Archive path traversal is not allowed");
             }
         }
