@@ -924,8 +924,11 @@ private static void installLibGl(Context context, File destDir) throws Exception
                 String name = file.getName();
                 boolean staleLwjgl = name.startsWith("liblwjgl") && name.endsWith(".so");
                 boolean staleSdl3 = "libSDL3.so".equals(name);
-                if (file.isFile() && (staleLwjgl || staleSdl3) && !file.delete()) {
-                    throw new java.io.IOException("تعذر إزالة مكتبة LWJGL/SDL3 القديمة: " + file);
+                boolean staleShaderc = "libshaderc.so".equals(name)
+                        || "libshaderc_shared.so".equals(name);
+                if (file.isFile() && (staleLwjgl || staleSdl3 || staleShaderc)
+                        && !file.delete()) {
+                    throw new java.io.IOException("تعذر إزالة مكتبة LWJGL/SDL3/Shaderc القديمة: " + file);
                 }
             }
         }
@@ -950,6 +953,11 @@ private static void installLibGl(Context context, File destDir) throws Exception
                     if (!name.matches("lib[A-Za-z0-9_+-]+\\.so")) {
                         throw new java.io.IOException("اسم مكتبة LWJGL غير صالح: " + entryName);
                     }
+                    // The compatibility wrapper is the java.library.path entry
+                    // "libshaderc.so". Keep the unmodified Android implementation
+                    // under its SONAME so the wrapper can depend on it.
+                    String installedName = "libshaderc.so".equals(name)
+                            ? "libshaderc_shared.so" : name;
                     java.io.ByteArrayOutputStream bytes = new java.io.ByteArrayOutputStream();
                     byte[] buffer = new byte[32768];
                     int count;
@@ -962,20 +970,44 @@ private static void installLibGl(Context context, File destDir) throws Exception
                     if (!copied.add(name)) {
                         throw new java.io.IOException("مكتبة native مكررة في أرشيفات LWJGL: " + name);
                     }
-                    try (OutputStream out = new FileOutputStream(new File(destDir, name))) {
+                    try (OutputStream out = new FileOutputStream(new File(destDir, installedName))) {
                         out.write(payload);
                     }
                     android.util.Log.i("LiteJavaLWJGL", "Installed 3.4.3 native: " + name
+                            + (name.equals(installedName) ? "" : " -> " + installedName)
                             + " (" + payload.length + " bytes)");
                 }
             }
         }
-        String[] required = {"liblwjgl.so", "liblwjgl_opengl.so", "liblwjgl_stb.so", "liblwjgl_vma.so"};
+        String[] required = {"liblwjgl.so", "liblwjgl_opengl.so", "liblwjgl_stb.so",
+                "liblwjgl_vma.so", "libshaderc.so"};
         for (String name : required) {
             if (!copied.contains(name)) {
                 throw new IllegalStateException("حزمة LWJGL 3.4.3 ناقصة: " + name);
             }
         }
+
+        File shadercCompat = new File(context.getApplicationInfo().nativeLibraryDir,
+                "libshaderc.so");
+        if (!shadercCompat.isFile()) {
+            throw new IllegalStateException("طبقة توافق Shaderc غير موجودة داخل APK: "
+                    + shadercCompat);
+        }
+        try (InputStream in = new FileInputStream(shadercCompat);
+             OutputStream out = new FileOutputStream(new File(destDir, "libshaderc.so"))) {
+            byte[] buffer = new byte[32768];
+            int count;
+            while ((count = in.read(buffer)) != -1) out.write(buffer, 0, count);
+        }
+        android.util.Log.i("LiteJavaLWJGL",
+                "Installed shaderc ABI shim: libshaderc.so -> libshaderc_shared.so "
+                + "(default max ID bound 0x3FFFFF preserved).");
+
+        File shadercImplementation = new File(destDir, "libshaderc_shared.so");
+        if (!shadercImplementation.isFile() || shadercImplementation.length() == 0L) {
+            throw new IllegalStateException("مكتبة Shaderc الأصلية غير موجودة بعد تثبيت الحزمة");
+        }
+
         File sdl3 = new File(context.getApplicationInfo().nativeLibraryDir, "libSDL3.so");
         if (!sdl3.isFile()
                 || !sha1File(sdl3).equalsIgnoreCase("3d66e2d4d846eb88481e8c31ef430d19e026e9c8")) {
@@ -992,7 +1024,8 @@ private static void installLibGl(Context context, File destDir) throws Exception
             while ((count = in.read(buffer)) != -1) out.write(buffer, 0, count);
         }
         return "LWJGL 3.4.3: تم تثبيت " + copied.size()
-                + " مكتبة native ARM64؛ SDL3 3.4.22 موحدة من APK، بالإضافة إلى libopenal.so.";
+                + " مكتبة native ARM64؛ Shaderc ABI shim مثبت مع التنفيذ الأصلي؛ "
+                + "SDL3 3.4.22 موحدة من APK، بالإضافة إلى libopenal.so.";
     }
 
     /** Copies liblwjgl.so out of the APK into the runtime's lib directory, where the JVM can find it. */
