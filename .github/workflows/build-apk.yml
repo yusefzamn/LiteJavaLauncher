@@ -417,6 +417,23 @@ jobs:
           sdl_target = Path("app/src/main/jniLibs/arm64-v8a/libSDL3.so")
           sdl_target.parent.mkdir(parents=True, exist_ok=True)
           sdl_target.write_bytes(sdl_native)
+
+          # CMake links the exact pinned implementation as a dependency of the
+          # compatibility wrapper. The runtime installer later renames it to
+          # its ELF SONAME, libshaderc_shared.so.
+          shaderc_jar_path = root / "lwjgl-shaderc-natives-android-arm64-3.4.3.jar"
+          with zipfile.ZipFile(shaderc_jar_path) as shaderc_jar:
+              shaderc_impl = shaderc_jar.read("libshaderc.so")
+          if (len(shaderc_impl) < 20 or shaderc_impl[:4] != bytes((0x7f, 0x45, 0x4c, 0x46))
+                  or shaderc_impl[4] != 2 or shaderc_impl[5] != 1
+                  or shaderc_impl[18:20] != (183).to_bytes(2, "little")):
+              raise SystemExit("Pinned shaderc implementation is not ARM64 ELF64")
+          shaderc_link_dir = Path("app/src/main/cpp/shaderc-link")
+          shaderc_link_dir.mkdir(parents=True, exist_ok=True)
+          (shaderc_link_dir / "libshaderc.so").write_bytes(shaderc_impl)
+          print("Prepared pinned Android shaderc implementation for ABI-wrapper linking: "
+                f"{len(shaderc_impl)} bytes")
+
           print(f"Extracted the exact SDL 3.4.22 binary from {sdl_jar_path}: "
                 f"{len(sdl_native)} bytes, SHA-1 {sdl_sha1}")
           print(f"Verified SDL3 3.4.22 and all {len(modules)} LWJGL 3.4.3 Android ARM64 modules ({len(native_names)} unique .so files).")
@@ -619,13 +636,29 @@ jobs:
           bridge = Path("app/src/main/java/com/litejava/launcher/jvm/JvmBridge.java").read_text()
           checks = {
               "app/build.gradle": (gradle, ['-DANDROID_STL=c++_shared']),
-              "CMakeLists.txt": (cmake, ['project(litejava C CXX)', 'cxx_runtime_anchor.cpp']),
-              "jvm_bridge.c": (native, ['litejava_cxx_runtime_anchor()', 'Android libc++_shared runtime is available']),
+              "CMakeLists.txt": (cmake, [
+                  'project(litejava C CXX)', 'cxx_runtime_anchor.cpp',
+                  'add_library(shaderc SHARED shaderc_compat.c)',
+                  'shaderc-link/libshaderc.so',
+              ]),
+              "jvm_bridge.c": (native, [
+                  'litejava_cxx_runtime_anchor()',
+                  'Android libc++_shared runtime is available',
+                  'deferred_shaderc',
+                  'libshaderc_shared.so',
+              ]),
+              "shaderc_compat.c": (
+                  Path("app/src/main/cpp/shaderc_compat.c").read_text(),
+                  ['shaderc_compile_options_set_max_id_bound',
+                   'LITEJAVA_DEFAULT_MAX_ID_BOUND UINT32_C(0x003FFFFF)'],
+              ),
               "cxx_runtime_anchor.cpp": (anchor, ['std::locale::classic().name()', 'extern "C" int litejava_cxx_runtime_anchor']),
               "JvmBridge.java": (bridge, [
                   'requiresNewerAndroidLwjglBundle(declaredLwjgl)',
                   'مسار Android GLFW الحالي هو 3.3.3',
                   'installSdl3LwjglNatives(context, destDir)',
+                  'libshaderc_shared.so',
+                  'libshaderc.so',
                   'startsWith("org.lwjgl:lwjgl-sdl:")',
               ]),
           }
@@ -660,6 +693,7 @@ jobs:
           required = [
               "lib/arm64-v8a/libSDL3.so",
               "lib/arm64-v8a/liblitejava_sdl_egl.so",
+              "lib/arm64-v8a/libshaderc.so",
               "lib/arm64-v8a/libc++_shared.so",
               "assets/lwjgl3/3.4.3/natives/lwjgl-natives-android-arm64-3.4.3.jar",
               "assets/lwjgl3/3.4.3/natives/lwjgl-sdl-natives-android-arm64-3.4.3.jar",
@@ -671,6 +705,32 @@ jobs:
           if missing:
               raise SystemExit("APK missing SDL3/LWJGL files: " + ", ".join(missing))
           print("Verified SDL3 3.4.22 and LWJGL 3.4.3 Android ARM64 assets.")
+          PY
+
+      - name: Verify SDL3 Shaderc ABI compatibility wrapper in APK
+        run: |
+          python3 - <<'PY'
+          import pathlib, subprocess, tempfile, zipfile
+          apk = "app/build/outputs/apk/debug/app-debug.apk"
+          entry = "lib/arm64-v8a/libshaderc.so"
+          with zipfile.ZipFile(apk) as package:
+              if entry not in package.namelist():
+                  raise SystemExit("APK is missing the shaderc ABI wrapper: " + entry)
+              payload = package.read(entry)
+          with tempfile.TemporaryDirectory() as directory:
+              library = pathlib.Path(directory) / "libshaderc.so"
+              library.write_bytes(payload)
+              dynamic = subprocess.check_output(
+                  ["readelf", "-d", str(library)], text=True
+              )
+              symbols = subprocess.check_output(
+                  ["readelf", "-Ws", str(library)], text=True
+              )
+          if "libshaderc_shared.so" not in dynamic:
+              raise SystemExit("Shaderc wrapper does not depend on libshaderc_shared.so")
+          if "shaderc_compile_options_set_max_id_bound" not in symbols:
+              raise SystemExit("Shaderc wrapper is missing shaderc_compile_options_set_max_id_bound")
+          print("Verified shaderc wrapper export and original implementation dependency.")
           PY
 
       - name: Verify Minecraft 1.20.1 native runtime in APK
