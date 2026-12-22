@@ -233,13 +233,15 @@ jobs:
           activity = Path("app/src/main/java/com/litejava/launcher/MainActivity.java").read_text()
           checks = [
               (installer, 'if (!"release".equals(v.optString("type", ""))) continue;'),
-              (installer, 'if (!"release".equals(local.optString("type", ""))) continue;'),
-              (activity, 'if (!"release".equals(type)) return null;'),
+              (installer, 'if (!fabricProfile && (!"release".equals(local.optString("type", ""))'),
+              (installer, '&& id.startsWith("fabric-loader-")'),
+              (activity, 'FabricInstaller.isFabricProfile(metadata)'),
+              (activity, '|| !"release".equals(type)) {'),
           ]
           missing = [needle for source, needle in checks if needle not in source]
           if missing:
-              raise SystemExit("Official-release-only regression: " + repr(missing))
-          print("Verified: only stable Mojang release entries can be listed or manually selected.")
+              raise SystemExit("Official-release/Fabric profile regression: " + repr(missing))
+          print("Verified: local vanilla entries remain stable Mojang releases; valid Fabric profiles may inherit those releases.")
           PY
 
       - name: Verify Java selection follows Mojang version metadata
