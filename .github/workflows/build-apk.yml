@@ -867,7 +867,7 @@ jobs:
           verify_call = source.index("if (sdl3_mode && verify_sodium_pojav_markers_in_vm(env) < 0)")
           launch_main = source.index("launch_main(env);")
 
-          if not (clear_helper < clear_call < create_vm < verify_helper
+          if not (clear_helper < verify_helper < clear_call < create_vm
                   and create_vm < verify_call < launch_main):
               raise SystemExit(
                   "Sodium markers must be cleared before JNI_CreateJavaVM and "
