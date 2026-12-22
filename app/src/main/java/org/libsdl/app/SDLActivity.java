@@ -1271,6 +1271,19 @@ public class SDLActivity extends Activity implements View.OnSystemUiVisibilityCh
             }
         }
 
+        /*
+         * Minecraft's SDL3 video backend may ask Android to switch to portrait while
+         * its window is being created or resized. GameActivity is intentionally
+         * landscape; allowing this late SDL request can rotate the Android Activity,
+         * destroy its SurfaceView, and leave the renderer with a minimized surface.
+         */
+        if (SdlBridge.isEnabled()) {
+            Log.v(TAG, "setOrientation() SDL3 landscape lock: requested=" + req
+                    + " width=" + w + " height=" + h + " resizable=" + resizable
+                    + " hint=" + hint);
+            req = ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE;
+        }
+
         Log.v(TAG, "setOrientation() requestedOrientation=" + req + " width=" + w +" height="+ h +" resizable=" + resizable + " hint=" + hint);
         mSingleton.setRequestedOrientation(req);
     }
