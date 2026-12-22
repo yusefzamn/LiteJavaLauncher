@@ -38,6 +38,7 @@ STUB(glSecondaryColorP3uiv)
  * before or by the upload and consume it, so the game keeps running.
  */
 #include <dlfcn.h>
+#include <stdint.h>
 #include <stdio.h>
 
 #define EXPORT __attribute__((visibility("default")))
@@ -91,6 +92,60 @@ static void report_upload(const char *call, unsigned int before, unsigned int af
     take_errors(); /* the queries above must not leave errors behind */
 }
 
+typedef void (*bind_buffer_fn)(unsigned int, unsigned int);
+typedef void (*buffer_param_fn)(unsigned int, unsigned int, int *);
+typedef void *(*map_range_fn)(unsigned int, intptr_t, intptr_t, unsigned int);
+typedef unsigned char (*unmap_fn)(unsigned int);
+
+/*
+ * NG-GL4ES rejects animated-texture uploads that read from a pixel unpack
+ * buffer (GL_INVALID_OPERATION). A rejected call changes nothing, so redo it
+ * from the mapped buffer as a normal client-memory upload. RGBA8 only.
+ */
+static void retry_without_pbo(sub_image_2d_fn upload, unsigned int target, int level,
+                              int x, int y, int width, int height,
+                              unsigned int format, unsigned int type, const void *pixels) {
+    static int reports = 0;
+    int pbo = gl_int(0x88EF);                 /* PIXEL_UNPACK_BUFFER_BINDING */
+    if (pbo <= 0 || format != 0x1908 || type != 0x1401) return;
+
+    bind_buffer_fn bind = (bind_buffer_fn) gl4es_symbol("glBindBuffer");
+    buffer_param_fn parameter = (buffer_param_fn) gl4es_symbol("glGetBufferParameteriv");
+    map_range_fn map = (map_range_fn) gl4es_symbol("glMapBufferRange");
+    unmap_fn unmap = (unmap_fn) gl4es_symbol("glUnmapBuffer");
+    if (!bind || !parameter || !map || !unmap) return;
+
+    int size = 0, mapped = 0;
+    parameter(0x88EC, 0x8764, &size);         /* BUFFER_SIZE */
+    parameter(0x88EC, 0x88BC, &mapped);       /* BUFFER_MAPPED */
+    int row = gl_int(0x0CF2), skip_x = gl_int(0x0CF4), skip_y = gl_int(0x0CF3);
+    if (row <= 0) row = width;
+    if (skip_x < 0) skip_x = 0;
+    if (skip_y < 0) skip_y = 0;
+    long long offset = (long long) (uintptr_t) pixels;
+    long long needed = ((long long) (skip_y + height - 1) * row + skip_x + width) * 4;
+    take_errors();
+
+    unsigned int result = 0xFFFF;             /* not attempted */
+    if (!mapped && width > 0 && height > 0 && offset + needed <= size) {
+        const char *data = (const char *) map(0x88EC, 0, size, 0x0001 /* READ */);
+        if (data != NULL) {
+            bind(0x88EC, 0);
+            upload(target, level, x, y, width, height, format, type, data + offset);
+            result = take_errors();
+            bind(0x88EC, (unsigned int) pbo);
+            unmap(0x88EC);
+        }
+        take_errors();
+    }
+    if (reports < 20) {
+        reports++;
+        fprintf(stderr, "[LiteJava-GL] retry without PBO: result=0x%x size=%d mapped=%d "
+                "offset=%lld needed=%lld\n", result, size, mapped, offset, needed);
+        fflush(stderr);
+    }
+}
+
 EXPORT void glTexSubImage2D(unsigned int target, int level, int x, int y,
                             int width, int height, unsigned int format,
                             unsigned int type, const void *pixels) {
@@ -102,6 +157,9 @@ EXPORT void glTexSubImage2D(unsigned int target, int level, int x, int y,
     unsigned int after = take_errors();
     report_upload("glTexSubImage2D", before, after, target, level, x, y, 0,
                   width, height, format, type);
+    if (after != 0) {
+        retry_without_pbo(real, target, level, x, y, width, height, format, type, pixels);
+    }
 }
 
 EXPORT void glTexSubImage3D(unsigned int target, int level, int x, int y, int z,
