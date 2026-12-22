@@ -630,7 +630,28 @@ public class GameActivity extends Activity implements SurfaceHolder.Callback {
                 + " scale=" + resolutionScaleFactor
                 + " expectedBuffer=" + renderWidth + "x" + renderHeight
                 + " matched=" + matchesScaledBuffer, null);
-        if (matchesScaledBuffer) initializeRendererSurface(holder);
+        if (matchesScaledBuffer) {
+            /*
+             * SDL3 keeps its own native window dimensions after first initialization.
+             * Android can resize the same Surface without calling surfaceDestroyed(),
+             * so forward every confirmed post-init size change to SDL instead of
+             * letting RenderPearl keep using a stale/minimized 1x1 surface.
+             */
+            if (usesSdl3 && rendererSurfaceInitialized && surfaceReady
+                    && SdlBridge.isEnabled()) {
+                try {
+                    JvmBridge.setDisplaySize(width, height);
+                    SdlBridge.onSurfaceChanged(holder, format, width, height);
+                    logGameActivity("SDL3 surface resized " + width + "x" + height, null);
+                } catch (Throwable error) {
+                    logGameActivity("FAIL-SDL3-surface-resize", error);
+                    showGameActivityFailure(
+                            "فشل تحديث سطح SDL3: " + error.getClass().getSimpleName());
+                }
+            } else {
+                initializeRendererSurface(holder);
+            }
+        }
     }
 
     @Override
