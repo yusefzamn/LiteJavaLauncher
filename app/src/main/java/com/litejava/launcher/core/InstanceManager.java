@@ -1,0 +1,232 @@
+package com.litejava.launcher.core;
+
+import org.json.JSONObject;
+
+import java.io.File;
+import java.io.FileInputStream;
+import java.io.FileOutputStream;
+import java.io.IOException;
+import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.List;
+
+/**
+ * Owns per-profile Minecraft directories.
+ *
+ * Shared downloads, Java runtimes, libraries and assets remain in the launcher data root;
+ * mutable game data (mods, saves, configs, resource packs, shaders and logs) lives in
+ * instances/<id>/.minecraft and must never be resolved through the shared game directory.
+ */
+public final class InstanceManager {
+    private static final String[] GAME_FOLDERS = {
+            "mods", "resourcepacks", "shaderpacks", "config", "saves", "logs",
+            "screenshots", "crash-reports"
+    };
+
+    private final File instancesRoot;
+
+    public InstanceManager(File launcherDataRoot) throws IOException {
+        if (launcherDataRoot == null) throw new IllegalArgumentException("launcherDataRoot is null");
+        File root = new File(launcherDataRoot, "instances").getCanonicalFile();
+        if (!root.isDirectory() && !root.mkdirs()) {
+            throw new IOException("Cannot create instances directory: " + root);
+        }
+        instancesRoot = root;
+    }
+
+    public synchronized File createInstance(String id, String name,
+                                            String minecraftVersion, String loader,
+                                            int ramMb) throws IOException {
+        validateId(id);
+        File root = instanceRoot(id);
+        if (root.exists()) throw new IOException("Profile already exists: " + id);
+        if (!root.mkdirs()) throw new IOException("Cannot create profile: " + root);
+
+        try {
+            File game = new File(root, ".minecraft");
+            if (!game.mkdirs()) throw new IOException("Cannot create game directory");
+            for (String folder : GAME_FOLDERS) {
+                File dir = new File(game, folder);
+                if (!dir.mkdirs() && !dir.isDirectory()) {
+                    throw new IOException("Cannot create profile folder: " + folder);
+                }
+            }
+            JSONObject metadata = new JSONObject();
+            metadata.put("schema", 1);
+            metadata.put("id", id);
+            metadata.put("name", name == null || name.trim().isEmpty() ? id : name.trim());
+            metadata.put("minecraftVersion", minecraftVersion == null ? "" : minecraftVersion);
+            metadata.put("loader", loader == null || loader.trim().isEmpty()
+                    ? "vanilla" : loader.trim().toLowerCase(java.util.Locale.ROOT));
+            metadata.put("ramMb", Math.max(512, ramMb));
+            metadata.put("createdAt", System.currentTimeMillis());
+            writeMetadata(root, metadata);
+            return root;
+        } catch (Exception e) {
+            deleteRecursively(root);
+            if (e instanceof IOException) throw (IOException) e;
+            throw new IOException("Cannot write profile metadata", e);
+        }
+    }
+
+    /** Deep-clones profile data, including worlds, mods and configuration. */
+    public synchronized File cloneInstance(String sourceId, String newId,
+                                            String newName) throws IOException {
+        validateId(sourceId);
+        validateId(newId);
+        File source = instanceRoot(sourceId);
+        if (!source.isDirectory()) throw new IOException("Source profile does not exist");
+        File destination = instanceRoot(newId);
+        if (destination.exists()) throw new IOException("Target profile already exists");
+        copyRecursively(source, destination);
+
+        try {
+            JSONObject metadata = readMetadata(destination);
+            metadata.put("id", newId);
+            if (newName != null && !newName.trim().isEmpty()) {
+                metadata.put("name", newName.trim());
+            } else {
+                metadata.put("name", metadata.optString("name", sourceId) + " Copy");
+            }
+            metadata.put("createdAt", System.currentTimeMillis());
+            metadata.put("clonedFrom", sourceId);
+            writeMetadata(destination, metadata);
+            return destination;
+        } catch (Exception e) {
+            deleteRecursively(destination);
+            if (e instanceof IOException) throw (IOException) e;
+            throw new IOException("Cannot update cloned profile metadata", e);
+        }
+    }
+
+    public File getInstanceRoot(String id) throws IOException {
+        validateId(id);
+        return instanceRoot(id);
+    }
+
+    public File getGameDirectory(String id) throws IOException {
+        File game = new File(instanceRoot(id), ".minecraft").getCanonicalFile();
+        requireInside(instancesRoot, game);
+        return game;
+    }
+
+    public File getContentDirectory(String id, String contentType) throws IOException {
+        if (!"mods".equals(contentType) && !"resourcepacks".equals(contentType)
+                && !"shaderpacks".equals(contentType) && !"saves".equals(contentType)
+                && !"config".equals(contentType) && !"logs".equals(contentType)) {
+            throw new IllegalArgumentException("Unsupported profile content type");
+        }
+        File dir = new File(getGameDirectory(id), contentType).getCanonicalFile();
+        requireInside(instancesRoot, dir);
+        if (!dir.isDirectory() && !dir.mkdirs()) {
+            throw new IOException("Cannot create profile content directory: " + contentType);
+        }
+        return dir;
+    }
+
+    public synchronized List<String> listInstanceIds() {
+        File[] children = instancesRoot.listFiles(File::isDirectory);
+        if (children == null) return Collections.emptyList();
+        List<String> ids = new ArrayList<>();
+        for (File child : children) {
+            if (new File(child, "instance.json").isFile()) ids.add(child.getName());
+        }
+        Collections.sort(ids);
+        return ids;
+    }
+
+    public JSONObject getMetadata(String id) throws IOException {
+        return readMetadata(instanceRoot(id));
+    }
+
+    private File instanceRoot(String id) throws IOException {
+        validateId(id);
+        File result = new File(instancesRoot, id).getCanonicalFile();
+        requireInside(instancesRoot, result);
+        return result;
+    }
+
+    private static void validateId(String id) {
+        if (id == null || !id.matches("[A-Za-z0-9][A-Za-z0-9._-]{0,63}")) {
+            throw new IllegalArgumentException("Invalid profile id");
+        }
+    }
+
+    private static void requireInside(File parent, File child) throws IOException {
+        String prefix = parent.getCanonicalPath() + File.separator;
+        if (!child.getCanonicalPath().startsWith(prefix)) {
+            throw new IOException("Profile path escaped instances directory");
+        }
+    }
+
+    private static void writeMetadata(File root, JSONObject metadata) throws IOException {
+        File target = new File(root, "instance.json");
+        File temporary = new File(root, "instance.json.tmp");
+        byte[] bytes = (metadata.toString(2) + "\n").getBytes(StandardCharsets.UTF_8);
+        try (FileOutputStream out = new FileOutputStream(temporary)) {
+            out.write(bytes);
+            out.getFD().sync();
+        }
+        if (target.exists() && !target.delete()) throw new IOException("Cannot replace metadata");
+        if (!temporary.renameTo(target)) throw new IOException("Cannot finalize profile metadata");
+    }
+
+    private static JSONObject readMetadata(File root) throws IOException {
+        File file = new File(root, "instance.json");
+        if (!file.isFile()) throw new IOException("Profile metadata is missing");
+        if (file.length() > 64 * 1024) throw new IOException("Profile metadata is too large");
+        byte[] data = new byte[(int) file.length()];
+        try (FileInputStream in = new FileInputStream(file)) {
+            int offset = 0;
+            while (offset < data.length) {
+                int count = in.read(data, offset, data.length - offset);
+                if (count < 0) break;
+                offset += count;
+            }
+            if (offset != data.length) throw new IOException("Incomplete profile metadata");
+        }
+        try {
+            return new JSONObject(new String(data, StandardCharsets.UTF_8));
+        } catch (Exception e) {
+            throw new IOException("Invalid profile metadata", e);
+        }
+    }
+
+    private static void copyRecursively(File source, File destination) throws IOException {
+        if (source.isDirectory()) {
+            if (!destination.mkdirs() && !destination.isDirectory()) {
+                throw new IOException("Cannot create clone directory: " + destination);
+            }
+            File[] children = source.listFiles();
+            if (children == null) throw new IOException("Cannot read profile directory");
+            for (File child : children) {
+                if ("instance.json.tmp".equals(child.getName())) continue;
+                copyRecursively(child, new File(destination, child.getName()));
+            }
+        } else {
+            File parent = destination.getParentFile();
+            if (parent != null && !parent.isDirectory() && !parent.mkdirs()) {
+                throw new IOException("Cannot create clone parent");
+            }
+            try (FileInputStream in = new FileInputStream(source);
+                 FileOutputStream out = new FileOutputStream(destination)) {
+                byte[] buffer = new byte[64 * 1024];
+                int count;
+                while ((count = in.read(buffer)) != -1) out.write(buffer, 0, count);
+                out.getFD().sync();
+            }
+        }
+    }
+
+    private static void deleteRecursively(File file) {
+        if (file == null || !file.exists()) return;
+        if (file.isDirectory()) {
+            File[] children = file.listFiles();
+            if (children != null) for (File child : children) deleteRecursively(child);
+        }
+        // Best effort cleanup after a failed create/clone; never used for user deletion.
+        //noinspection ResultOfMethodCallIgnored
+        file.delete();
+    }
+}
