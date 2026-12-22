@@ -1,5 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <ScrollView xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/mainScroll"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
     android:background="#0B1110"
@@ -71,6 +72,63 @@
                     android:textSize="11sp" />
             </LinearLayout>
         </FrameLayout>
+
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="12dp"
+            android:orientation="horizontal">
+
+            <Button
+                android:id="@+id/navHome"
+                android:layout_width="0dp"
+                android:layout_height="42dp"
+                android:layout_weight="1"
+                android:background="@drawable/bg_btn_secondary"
+                android:text="الرئيسية"
+                android:textAllCaps="false"
+                android:textColor="#A7F3C0"
+                android:textSize="11sp" />
+
+            <View android:layout_width="5dp" android:layout_height="1dp" />
+
+            <Button
+                android:id="@+id/navProfiles"
+                android:layout_width="0dp"
+                android:layout_height="42dp"
+                android:layout_weight="1"
+                android:background="@drawable/bg_btn_secondary"
+                android:text="البروفايلات"
+                android:textAllCaps="false"
+                android:textColor="#DCEBE1"
+                android:textSize="11sp" />
+
+            <View android:layout_width="5dp" android:layout_height="1dp" />
+
+            <Button
+                android:id="@+id/navContent"
+                android:layout_width="0dp"
+                android:layout_height="42dp"
+                android:layout_weight="1"
+                android:background="@drawable/bg_btn_secondary"
+                android:text="المحتوى"
+                android:textAllCaps="false"
+                android:textColor="#DCEBE1"
+                android:textSize="11sp" />
+
+            <View android:layout_width="5dp" android:layout_height="1dp" />
+
+            <Button
+                android:id="@+id/navSettings"
+                android:layout_width="0dp"
+                android:layout_height="42dp"
+                android:layout_weight="1"
+                android:background="@drawable/bg_btn_secondary"
+                android:text="الإعدادات"
+                android:textAllCaps="false"
+                android:textColor="#DCEBE1"
+                android:textSize="11sp" />
+        </LinearLayout>
 
         <TextView
             android:layout_width="wrap_content"
@@ -335,6 +393,7 @@
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
             android:layout_marginTop="22dp"
+            android:id="@+id/navSettingsAnchor"
             android:text="ظبط أداء اللعبة"
             android:textColor="#F0F7F2"
             android:textSize="18sp"

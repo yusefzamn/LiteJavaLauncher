@@ -22,6 +22,7 @@ import android.widget.Button;
 import android.widget.CheckBox;
 import android.widget.EditText;
 import android.widget.ProgressBar;
+import android.widget.ScrollView;
 import android.widget.SeekBar;
 import android.widget.Spinner;
 import android.widget.TextView;
@@ -91,6 +92,8 @@ public class MainActivity extends Activity {
     private Button btnPlay, btnRefresh, btnDiagnostics, btnExportLogs, btnClearLogs, btnShareCrashReport;
     private Button btnInstallJava, btnCheckJava;
     private Button btnInstallFabric, btnManageMods, btnContentHub;
+    private ScrollView mainScroll;
+    private Button navHome, navProfiles, navContent, navSettings;
     private Spinner javaVersionPicker;
     private TextView tvJavaVersions;
     private SeekBar seekScale;
@@ -218,6 +221,11 @@ public class MainActivity extends Activity {
         btnInstallFabric = findViewById(R.id.btnInstallFabric);
         btnManageMods = findViewById(R.id.btnManageMods);
         btnContentHub = findViewById(R.id.btnContentHub);
+        mainScroll = findViewById(R.id.mainScroll);
+        navHome = findViewById(R.id.navHome);
+        navProfiles = findViewById(R.id.navProfiles);
+        navContent = findViewById(R.id.navContent);
+        navSettings = findViewById(R.id.navSettings);
     }
 
     // ---------- Performance ----------
@@ -491,6 +499,11 @@ public class MainActivity extends Activity {
         btnInstallFabric.setOnClickListener(v -> installFabricForSelectedVersion());
         btnManageMods.setOnClickListener(v -> showModsManager());
         btnContentHub.setOnClickListener(v -> showContentHub());
+        navHome.setOnClickListener(v -> mainScroll.smoothScrollTo(0, 0));
+        navProfiles.setOnClickListener(v -> showInstanceManager());
+        navContent.setOnClickListener(v -> showContentHub());
+        navSettings.setOnClickListener(v -> mainScroll.smoothScrollTo(0,
+                findViewById(R.id.navSettingsAnchor).getTop()));
         btnDiagnostics.setOnClickListener(v -> runDiagnostics());
         btnInstallJava.setOnClickListener(v -> installSelectedJava());
         btnCheckJava.setOnClickListener(v -> runDiagnostics());
