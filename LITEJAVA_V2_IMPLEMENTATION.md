@@ -1,28 +1,32 @@
 # LiteJava Launcher V2 — implementation foundation
 
-This branch starts the V2 work without replacing the currently working launcher screen or changing either graphics/runtime route.
+This branch evolves the existing launcher without replacing the known-good runtime paths prematurely.
 
-## Included in this phase
+## Implemented foundations
 
-- `InstanceManager` creates independent profile roots under `LiteJavaLauncherData/instances/<id>/`.
-- Every profile gets its own `.minecraft` directory and mutable data folders: `mods`, `resourcepacks`, `shaderpacks`, `config`, `saves`, `logs`, `screenshots`, and `crash-reports`.
-- Profile metadata is stored in `instance.json` (Minecraft version, loader, RAM, profile name).
-- IDs are validated and canonical-path containment is checked to prevent traversal outside the instances root.
-- Profiles can be deep-cloned, including worlds, mods and configuration; clone metadata receives a new ID and source marker.
-- Shared immutable/download data (Java runtimes, libraries, assets) remains outside profile folders to avoid duplicating large files.
+- `InstanceManager` creates independent profile roots under `LiteJavaLauncher/instances/<id>/`.
+- Each profile owns its mutable Minecraft data: mods, resource packs, shaders, configs, saves, logs, screenshots, and crash reports.
+- Profile metadata is stored in `instance.json`; IDs and canonical paths are validated.
+- Profiles can be deep-cloned, including worlds, mods, and configuration.
+- `ProfileArchiveManager` streams a profile to/from ZIP without loading the archive into memory.
+- Archive import uses a staging directory, validates metadata and path containment, rejects traversal and duplicate paths, and enforces entry and expanded-size limits.
+- Archives contain only the selected profile; shared libraries, assets, and Java runtimes are deliberately excluded.
 
-## Important integration boundary
+## Current integration boundary
 
-This is the storage foundation, **not yet a complete V2 launcher**. The current installer and launch pipeline still use the legacy shared `LiteJavaLauncher/game` directory. Do not claim that existing installs are isolated until the installer, mod manager, logs/crash routing, and `GameActivity/JvmBridge` launch arguments are migrated to a selected profile. That migration is the next phase and must preserve LWJGL2/GL4ES and SDL3/LWJGL3 behavior.
+The current launcher still uses the shared `LiteJavaLauncher/game` directory for downloaded Minecraft versions, libraries, and assets. Per-profile game directories are passed to Minecraft as `game_directory`, while shared assets remain common. Existing LWJGL2/GL4ES and SDL3/LWJGL3 paths must remain intact.
 
-## Planned phases
+The profile archive engine is implemented as a core utility; the profile manager UI still needs dedicated export/import actions and user-facing conflict handling.
 
-1. Migrate version installation and launch to the selected profile's game directory.
-2. Add profile selection, creation and clone UI.
-3. Route mods/resource packs/shaders/worlds and logs through the selected profile.
-4. Add compatibility checks and a content hub.
-5. Add profile export/import and account/runtime polish.
+## Remaining V2 phases
 
-## Validation
+1. Complete profile lifecycle UI: export, import, safe deletion, and metadata editing.
+2. Build the redesigned home and navigation experience while preserving the existing launch controls.
+3. Add the content hub for mods, resource packs, shaders, and maps with loader/version compatibility.
+4. Add account management and per-profile runtime settings.
+5. Add compatibility diagnostics, clear logs, and crash-report workflows.
+6. Audit all managers and installers for profile scoping, then perform a full source review and only then build/test the APK.
 
-Build and run both a vanilla profile and a Fabric profile after each launch-path migration. Confirm that adding a mod or world to one profile does not change the other profile.
+## Validation policy
+
+Do not trigger an APK build during feature development. Perform one complete build after all V2 phases are implemented. Runtime behavior, including profile isolation and both renderer paths, must then be tested on device.

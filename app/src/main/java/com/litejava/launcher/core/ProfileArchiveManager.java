@@ -1,0 +1,268 @@
+package com.litejava.launcher.core;
+
+import org.json.JSONObject;
+
+import java.io.BufferedInputStream;
+import java.io.BufferedOutputStream;
+import java.io.File;
+import java.io.FileInputStream;
+import java.io.FileOutputStream;
+import java.io.IOException;
+import java.io.InputStream;
+import java.io.OutputStream;
+import java.nio.charset.StandardCharsets;
+import java.util.HashSet;
+import java.util.Set;
+import java.util.zip.ZipEntry;
+import java.util.zip.ZipInputStream;
+import java.util.zip.ZipOutputStream;
+
+/**
+ * Safe, streaming ZIP backup/restore for one LiteJava profile.
+ *
+ * Archive entries are relative to the profile root and contain instance.json
+ * plus .minecraft/. No shared launcher downloads or Java runtimes are included.
+ */
+public final class ProfileArchiveManager {
+    private static final int BUFFER_SIZE = 64 * 1024;
+    private static final int MAX_ENTRIES = 100_000;
+    private static final long MAX_UNCOMPRESSED_BYTES = 8L * 1024L * 1024L * 1024L;
+    private static final long MAX_SINGLE_FILE_BYTES = 2L * 1024L * 1024L * 1024L;
+
+    private ProfileArchiveManager() { }
+
+    /** Writes a profile archive without loading the profile into memory. */
+    public static void exportProfile(File profileRoot, OutputStream destination)
+            throws IOException {
+        if (profileRoot == null || destination == null) {
+            throw new IllegalArgumentException("profileRoot and destination are required");
+        }
+        File root = profileRoot.getCanonicalFile();
+        if (!root.isDirectory() || !new File(root, "instance.json").isFile()
+                || !new File(root, ".minecraft").isDirectory()) {
+            throw new IOException("Profile is incomplete and cannot be exported");
+        }
+
+        ZipOutputStream zip = new ZipOutputStream(new BufferedOutputStream(destination));
+        try {
+            addRecursively(root, root, zip);
+            zip.finish();
+            zip.flush();
+        } finally {
+            // The caller owns the destination stream.
+        }
+    }
+
+    private static void addRecursively(File root, File current, ZipOutputStream zip)
+            throws IOException {
+        File canonical = current.getCanonicalFile();
+        requireInside(root, canonical);
+        if (canonical.isDirectory()) {
+            File[] children = canonical.listFiles();
+            if (children == null) throw new IOException("Cannot read profile directory");
+            for (File child : children) {
+                if ("instance.json.tmp".equals(child.getName())
+                        || child.getName().endsWith(".part")) continue;
+                addRecursively(root, child, zip);
+            }
+            return;
+        }
+
+        String relative = root.toURI().relativize(canonical.toURI()).getPath();
+        validateArchivePath(relative);
+        ZipEntry entry = new ZipEntry(relative);
+        entry.setTime(canonical.lastModified());
+        zip.putNextEntry(entry);
+        try (InputStream input = new BufferedInputStream(new FileInputStream(canonical))) {
+            byte[] buffer = new byte[BUFFER_SIZE];
+            int count;
+            long written = 0;
+            while ((count = input.read(buffer)) != -1) {
+                written += count;
+                if (written > MAX_SINGLE_FILE_BYTES) {
+                    throw new IOException("Profile file exceeds archive size limit");
+                }
+                zip.write(buffer, 0, count);
+            }
+        } finally {
+            zip.closeEntry();
+        }
+    }
+
+    /**
+     * Imports an archive under a caller-selected new ID. Extraction happens in a
+     * private staging directory and is published only after metadata validation.
+     */
+    public static File importProfile(InputStream source, File instancesRoot, String newId)
+            throws IOException {
+        if (source == null || instancesRoot == null) {
+            throw new IllegalArgumentException("source and instancesRoot are required");
+        }
+        validateId(newId);
+        File root = instancesRoot.getCanonicalFile();
+        if (!root.isDirectory() && !root.mkdirs()) {
+            throw new IOException("Cannot create instances directory");
+        }
+
+        File destination = new File(root, newId).getCanonicalFile();
+        requireInside(root, destination);
+        if (destination.exists()) throw new IOException("A profile with this ID already exists");
+
+        File staging = new File(root, "." + newId + ".importing").getCanonicalFile();
+        requireInside(root, staging);
+        if (staging.exists()) deleteRecursively(staging);
+        if (!staging.mkdirs()) throw new IOException("Cannot create import staging directory");
+
+        boolean published = false;
+        try {
+            extractSafely(source, staging);
+            File metadataFile = new File(staging, "instance.json");
+            File gameDirectory = new File(staging, ".minecraft");
+            if (!metadataFile.isFile() || !gameDirectory.isDirectory()) {
+                throw new IOException("Archive is missing profile metadata or game data");
+            }
+
+            JSONObject metadata = readMetadata(metadataFile);
+            metadata.put("id", newId);
+            metadata.put("importedAt", System.currentTimeMillis());
+            writeMetadata(metadataFile, metadata);
+
+            // Ensure the common profile directories exist after restoring older archives.
+            String[] folders = {
+                    "mods", "resourcepacks", "shaderpacks", "config", "saves",
+                    "logs", "screenshots", "crash-reports"
+            };
+            for (String folder : folders) {
+                File directory = new File(gameDirectory, folder).getCanonicalFile();
+                requireInside(staging, directory);
+                if (!directory.isDirectory() && !directory.mkdirs()) {
+                    throw new IOException("Cannot restore profile folder: " + folder);
+                }
+            }
+
+            if (!staging.renameTo(destination)) {
+                throw new IOException("Cannot publish imported profile");
+            }
+            published = true;
+            return destination;
+        } finally {
+            if (!published) deleteRecursively(staging);
+        }
+    }
+
+    private static void extractSafely(InputStream source, File staging) throws IOException {
+        Set<String> seen = new HashSet<>();
+        long totalBytes = 0;
+        int entryCount = 0;
+        try (ZipInputStream zip = new ZipInputStream(new BufferedInputStream(source))) {
+            ZipEntry entry;
+            byte[] buffer = new byte[BUFFER_SIZE];
+            while ((entry = zip.getNextEntry()) != null) {
+                if (++entryCount > MAX_ENTRIES) throw new IOException("Archive has too many entries");
+                String name = entry.getName();
+                validateArchivePath(name);
+                if (!seen.add(name)) throw new IOException("Archive contains duplicate paths");
+
+                File target = new File(staging, name).getCanonicalFile();
+                requireInside(staging, target);
+                if (entry.isDirectory() || name.endsWith("/")) {
+                    if (!target.isDirectory() && !target.mkdirs()) {
+                        throw new IOException("Cannot create archive directory");
+                    }
+                    zip.closeEntry();
+                    continue;
+                }
+
+                File parent = target.getParentFile();
+                if (parent != null && !parent.isDirectory() && !parent.mkdirs()) {
+                    throw new IOException("Cannot create archive parent directory");
+                }
+                long entryBytes = 0;
+                try (OutputStream output = new BufferedOutputStream(new FileOutputStream(target))) {
+                    int count;
+                    while ((count = zip.read(buffer)) != -1) {
+                        entryBytes += count;
+                        totalBytes += count;
+                        if (entryBytes > MAX_SINGLE_FILE_BYTES
+                                || totalBytes > MAX_UNCOMPRESSED_BYTES) {
+                            throw new IOException("Archive exceeds the allowed expanded size");
+                        }
+                        output.write(buffer, 0, count);
+                    }
+                }
+                zip.closeEntry();
+            }
+        }
+    }
+
+    private static void validateArchivePath(String path) throws IOException {
+        if (path == null || path.length() == 0 || path.length() > 4096
+                || path.startsWith("/") || path.startsWith("\\")
+                || path.indexOf(':') >= 0 || path.indexOf('\u0000') >= 0
+                || path.indexOf('\\') >= 0) {
+            throw new IOException("Archive contains an invalid path");
+        }
+        String[] segments = path.split("/");
+        for (String segment : segments) {
+            if ("..".equals(segment) || ".".equals(segment) || segment.length() == 0) {
+                // A trailing slash is allowed for directory entries.
+                if (segment.length() == 0 && path.endsWith("/")
+                        && segment == segments[segments.length - 1]) continue;
+                throw new IOException("Archive path traversal is not allowed");
+            }
+        }
+    }
+
+    private static void validateId(String id) {
+        if (id == null || !id.matches("[A-Za-z0-9][A-Za-z0-9._-]{0,63}")) {
+            throw new IllegalArgumentException("Invalid profile ID");
+        }
+    }
+
+    private static void requireInside(File root, File child) throws IOException {
+        String base = root.getCanonicalPath();
+        String path = child.getCanonicalPath();
+        if (!path.equals(base) && !path.startsWith(base + File.separator)) {
+            throw new IOException("Profile archive path escaped its root");
+        }
+    }
+
+    private static JSONObject readMetadata(File file) throws IOException {
+        if (file.length() > 64 * 1024) throw new IOException("Profile metadata is too large");
+        byte[] bytes = new byte[(int) file.length()];
+        try (InputStream input = new FileInputStream(file)) {
+            int offset = 0;
+            while (offset < bytes.length) {
+                int count = input.read(bytes, offset, bytes.length - offset);
+                if (count < 0) throw new IOException("Incomplete profile metadata");
+                offset += count;
+            }
+        }
+        try {
+            return new JSONObject(new String(bytes, StandardCharsets.UTF_8));
+        } catch (Exception error) {
+            throw new IOException("Invalid profile metadata", error);
+        }
+    }
+
+    private static void writeMetadata(File file, JSONObject metadata) throws IOException {
+        File temporary = new File(file.getParentFile(), "instance.json.tmp");
+        byte[] bytes = (metadata.toString(2) + "\n").getBytes(StandardCharsets.UTF_8);
+        try (FileOutputStream output = new FileOutputStream(temporary)) {
+            output.write(bytes);
+            output.getFD().sync();
+        }
+        if (file.exists() && !file.delete()) throw new IOException("Cannot replace profile metadata");
+        if (!temporary.renameTo(file)) throw new IOException("Cannot finalize profile metadata");
+    }
+
+    private static void deleteRecursively(File file) {
+        if (file == null || !file.exists()) return;
+        if (file.isDirectory()) {
+            File[] children = file.listFiles();
+            if (children != null) for (File child : children) deleteRecursively(child);
+        }
+        //noinspection ResultOfMethodCallIgnored
+        file.delete();
+    }
+}
