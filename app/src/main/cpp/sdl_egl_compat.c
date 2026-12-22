@@ -35,6 +35,12 @@ static void trace_egl(const char *format, ...) {
     fflush(stderr);
 }
 
+#ifndef EGL_GL_COLORSPACE_KHR
+#define EGL_GL_COLORSPACE_KHR 0x309D
+#endif
+#ifndef EGL_GL_COLORSPACE_LINEAR_KHR
+#define EGL_GL_COLORSPACE_LINEAR_KHR 0x308A
+#endif
 #ifndef EGL_CONTEXT_MAJOR_VERSION_KHR
 #define EGL_CONTEXT_MAJOR_VERSION_KHR 0x3098
 #endif
@@ -53,6 +59,8 @@ typedef EGLenum (EGLAPIENTRYP PFN_LITE_EGL_QUERY_API)(void);
 typedef EGLBoolean (EGLAPIENTRYP PFN_LITE_EGL_MAKE_CURRENT)(
         EGLDisplay, EGLSurface, EGLSurface, EGLContext);
 typedef EGLContext (EGLAPIENTRYP PFN_LITE_EGL_GET_CURRENT_CONTEXT)(void);
+typedef EGLSurface (EGLAPIENTRYP PFN_LITE_EGL_CREATE_WINDOW_SURFACE)(
+        EGLDisplay, EGLConfig, EGLNativeWindowType, const EGLint *);
 
 static pthread_once_t g_resolve_once = PTHREAD_ONCE_INIT;
 static pthread_once_t g_gl_resolve_once = PTHREAD_ONCE_INIT;
@@ -424,6 +432,46 @@ EGLAPI EGLContext EGLAPIENTRY eglCreateContext(
     return context;
 }
 
+/*
+ * Minecraft writes colors that are already sRGB-encoded. On GLES an sRGB
+ * window surface encodes them a second time (washed-out image), so always
+ * create the SDL3 window surface with a linear colorspace.
+ */
+EGLAPI EGLSurface EGLAPIENTRY eglCreateWindowSurface(
+        EGLDisplay display, EGLConfig config, EGLNativeWindowType window,
+        const EGLint *attributes) {
+    pthread_once(&g_resolve_once, resolve_egl_symbols);
+    PFN_LITE_EGL_CREATE_WINDOW_SURFACE real = g_system_egl != NULL
+            ? (PFN_LITE_EGL_CREATE_WINDOW_SURFACE)
+                    dlsym(g_system_egl, "eglCreateWindowSurface")
+            : NULL;
+    if (real == NULL) {
+        trace_egl("eglCreateWindowSurface unavailable");
+        return EGL_NO_SURFACE;
+    }
+
+    EGLint patched[64];
+    size_t out = 0;
+    EGLint requested = 0;
+    if (attributes != NULL) {
+        for (size_t in = 0; attributes[in] != EGL_NONE && out + 3 <= 64; in += 2) {
+            patched[out] = attributes[in];
+            patched[out + 1] = attributes[in + 1];
+            if (attributes[in] == EGL_GL_COLORSPACE_KHR) {
+                requested = attributes[in + 1];
+                patched[out + 1] = EGL_GL_COLORSPACE_LINEAR_KHR;
+            }
+            out += 2;
+        }
+    }
+    patched[out] = EGL_NONE;
+
+    EGLSurface surface = real(display, config, window, patched);
+    trace_egl("eglCreateWindowSurface requestedColorspace=0x%x forcedLinear=%d surface=%p",
+            (unsigned int) requested, requested != 0, (void *) surface);
+    return surface;
+}
+
 /* SDL also resolves EGL entry points through eglGetProcAddress. */
 EGLAPI __eglMustCastToProperFunctionPointerType EGLAPIENTRY eglGetProcAddress(
         const char *name) {
@@ -437,6 +485,9 @@ EGLAPI __eglMustCastToProperFunctionPointerType EGLAPIENTRY eglGetProcAddress(
     __eglMustCastToProperFunctionPointerType gl_symbol = resolve_gl_symbol(name);
     if (gl_symbol != NULL) return gl_symbol;
 
+    if (strcmp(name, "eglCreateWindowSurface") == 0) {
+        return (__eglMustCastToProperFunctionPointerType) eglCreateWindowSurface;
+    }
     if (strcmp(name, "eglChooseConfig") == 0) {
         return (__eglMustCastToProperFunctionPointerType) eglChooseConfig;
     }

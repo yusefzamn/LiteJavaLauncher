@@ -821,7 +821,7 @@ static int prepare_sdl3_graphics_environment(void) {
     if (setenv("LIBGL_ES", "3", 1) != 0 ||
         setenv("LIBGL_GL", "33", 1) != 0 ||
         setenv("LIBGL_USE_MC_COLOR", "1", 1) != 0 ||
-        setenv("LIBGL_SRGB", "1", 1) != 0 ||
+        setenv("LIBGL_SRGB", "0", 1) != 0 ||
         setenv("POJAV_RENDERER", "opengles3", 1) != 0) {
         report("SDL3 NG-GL4ES environment setup failed.");
         return -1;
@@ -848,7 +848,7 @@ static int prepare_sdl3_graphics_environment(void) {
             report("SDL3 OpenGL library path could not be applied.");
             return -1;
         }
-        report("SDL3 NG-GL4ES preloaded RTLD_GLOBAL; LIBGL_ES=3 LIBGL_GL=33 LIBGL_USE_MC_COLOR=1 LIBGL_SRGB=1; glGenSamplers export verified.");
+        report("SDL3 NG-GL4ES preloaded RTLD_GLOBAL; LIBGL_ES=3 LIBGL_GL=33 LIBGL_USE_MC_COLOR=1 LIBGL_SRGB=0; glGenSamplers export verified.");
     } else {
         report("SDL3 NG-GL4ES library is unavailable; SDL will use its default OpenGL library.");
     }
