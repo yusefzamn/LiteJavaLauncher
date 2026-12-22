@@ -20,12 +20,12 @@ This branch evolves the existing launcher without replacing the known-good runti
 
 The current launcher still uses the shared `LiteJavaLauncher/game` directory for downloaded Minecraft versions, libraries, and assets. Per-profile game directories are passed to Minecraft as `game_directory`, while shared assets remain common. Existing LWJGL2/GL4ES and SDL3/LWJGL3 paths must remain intact.
 
-The profile archive engine is implemented as a core utility; the profile manager now provides ZIP export/import actions, profile naming on restore, and user-facing error messages. Safe deletion protects the last remaining profile and rejects symbolic links. Profile metadata editing is implemented for profile name, Minecraft version, loader, and RAM target. These values are stored in instance.json and travel with profile ZIP archives. Runtime controls still need to read/write profile-scoped settings consistently; the current launch UI remains globally backed for several controls.
+The profile archive engine is implemented as a core utility; the profile manager now provides ZIP export/import actions, profile naming on restore, and user-facing error messages. Safe deletion protects the last remaining profile and rejects symbolic links. Profile metadata editing is implemented for profile name, Minecraft version, loader, and RAM target. These values are stored in instance.json and travel with profile ZIP archives. Java runtime selection, Minecraft version, resolution scale, FPS limit, VSync, and graphics preference are now stored under each profile's settings object and are read from the selected profile at launch. RAM remains a top-level profile metadata field. SharedPreferences are retained only as migration/fallback values.
 
 ## Remaining V2 phases
 
 1. Finish the redesigned home and replace the current quick-navigation/legacy long page with dedicated V2 screens.
-2. Move the remaining Java, resolution, FPS/VSync, graphics, and selected-version controls into profile-specific metadata; profile name/version/loader/RAM editing is already implemented.
+2. Refresh and audit profile settings across every profile-switch, import, clone, and restore path; profile name/version/loader/RAM and Java/resolution/FPS/VSync/graphics preferences are now profile-scoped.
 3. Extend the Content Hub with source browsing/downloads and Minecraft/Fabric/Quilt/Forge compatibility checks; current import is local-file based.
 4. Add account management beyond the current offline-name mode.
 5. Add compatibility diagnostics, clear logs, and profile-scoped crash-report workflows.

@@ -194,6 +194,47 @@ public final class InstanceManager {
         writeMetadata(root, metadata);
     }
 
+    /** Returns the settings object stored with one profile. */
+    public synchronized JSONObject getProfileSettings(String id) throws IOException {
+        JSONObject metadata = readMetadata(instanceRoot(id));
+        JSONObject settings = metadata.optJSONObject("settings");
+        return settings == null ? new JSONObject() : new JSONObject(settings.toString());
+    }
+
+    /** Persists a validated launcher setting inside the selected profile archive. */
+    public synchronized void setProfileSetting(String id, String key, Object value) throws IOException {
+        if (key == null) throw new IllegalArgumentException("Setting key is required");
+        boolean valid = false;
+        if ("javaRuntime".equals(key)) {
+            String v = String.valueOf(value);
+            valid = "auto".equals(v) || "8".equals(v) || "17".equals(v)
+                    || "21".equals(v) || "25".equals(v);
+        } else if ("minecraftVersion".equals(key)) {
+            String v = String.valueOf(value);
+            valid = v.length() <= 64 && (v.isEmpty() || v.matches("[A-Za-z0-9._-]+"));
+        } else if ("resolutionScalePercent".equals(key)) {
+            valid = value instanceof Integer && ((Integer) value) >= 25 && ((Integer) value) <= 100;
+        } else if ("fpsLimit".equals(key)) {
+            int v = value instanceof Integer ? (Integer) value : -1;
+            valid = v == 30 || v == 45 || v == 60 || v == 90 || v == 120 || v == 260;
+        } else if ("fpsVsync".equals(key)) {
+            valid = value instanceof Boolean;
+        } else if ("graphicsApi".equals(key)) {
+            String v = String.valueOf(value);
+            valid = "auto".equals(v) || "opengl".equals(v) || "vulkan".equals(v);
+        }
+        if (!valid) throw new IllegalArgumentException("Invalid value for profile setting: " + key);
+        File root = instanceRoot(id);
+        JSONObject metadata = readMetadata(root);
+        JSONObject settings = metadata.optJSONObject("settings");
+        if (settings == null) settings = new JSONObject();
+        settings.put(key, value);
+        metadata.put("settings", settings);
+        if ("minecraftVersion".equals(key)) metadata.put("minecraftVersion", value);
+        metadata.put("updatedAt", System.currentTimeMillis());
+        writeMetadata(root, metadata);
+    }
+
     public JSONObject getMetadata(String id) throws IOException {
         return readMetadata(instanceRoot(id));
     }

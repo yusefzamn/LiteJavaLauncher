@@ -147,9 +147,10 @@ public class MainActivity extends Activity {
         setupAccount();
         setupActions();
         setupJavaManager();
+        applySelectedProfileSettingsToUi();
 
         // Restore the last selected version immediately; the online manifest may still be loading.
-        String savedVersion = prefs.getString(PREF_MINECRAFT_VERSION, "");
+        String savedVersion = profileString("minecraftVersion", prefs.getString(PREF_MINECRAFT_VERSION, ""));
         if (!savedVersion.isEmpty()) versionPicker.setText(savedVersion, false);
 
         appendLog("INFO", "تم تشغيل LiteJava Launcher.");
@@ -275,11 +276,12 @@ public class MainActivity extends Activity {
 
     /** Continuous Pojav-style factor applied to the measured full-screen SurfaceView. */
     private void setupScaleFactor() {
-        int saved = prefs.getInt(PREF_SCALE_FACTOR,
-                prefs.getInt("render_scale_percent", SCALE_DEFAULT_PERCENT));
+        int saved = profileInt("resolutionScalePercent", prefs.getInt(PREF_SCALE_FACTOR,
+                prefs.getInt("render_scale_percent", SCALE_DEFAULT_PERCENT)));
         saved = Math.max(SCALE_MIN_PERCENT, Math.min(SCALE_MAX_PERCENT, saved));
         // One-time migration from the former discrete resolution selector.
         prefs.edit().putInt(PREF_SCALE_FACTOR, saved).remove("render_scale_percent").apply();
+        saveProfileSetting("resolutionScalePercent", saved);
         seekScale.setMax(SCALE_MAX_PERCENT - SCALE_MIN_PERCENT);
         seekScale.setProgress(saved - SCALE_MIN_PERCENT);
         updateScaleFactorValue(saved);
@@ -287,12 +289,12 @@ public class MainActivity extends Activity {
             @Override public void onProgressChanged(SeekBar bar, int progress, boolean fromUser) {
                 int percent = SCALE_MIN_PERCENT + progress;
                 updateScaleFactorValue(percent);
-                if (fromUser) prefs.edit().putInt(PREF_SCALE_FACTOR, percent).apply();
+                if (fromUser) saveProfileSetting("resolutionScalePercent", percent);
             }
             @Override public void onStartTrackingTouch(SeekBar bar) { }
             @Override public void onStopTrackingTouch(SeekBar bar) {
                 int percent = SCALE_MIN_PERCENT + bar.getProgress();
-                prefs.edit().putInt(PREF_SCALE_FACTOR, percent).apply();
+                saveProfileSetting("resolutionScalePercent", percent);
                 appendLog("INFO", "تم حفظ Scale Factor: " + percent + "% ("
                         + String.format(Locale.US, "%.2fx", percent / 100.0f) + ").");
             }
@@ -308,7 +310,7 @@ public class MainActivity extends Activity {
 
     private void setupFpsLimit() {
         seekFps.setMax(FPS_LIMITS.length - 1);
-        int savedFps = prefs.getInt(PREF_FPS_LIMIT, 45);
+        int savedFps = profileInt("fpsLimit", prefs.getInt(PREF_FPS_LIMIT, 45));
         int selected = 1;
         for (int i = 0; i < FPS_LIMITS.length; i++) {
             if (FPS_LIMITS[i] == savedFps) {
@@ -317,7 +319,7 @@ public class MainActivity extends Activity {
             }
         }
         seekFps.setProgress(selected);
-        checkVsync.setChecked(prefs.getBoolean(PREF_FPS_VSYNC, false));
+        checkVsync.setChecked(profileBoolean("fpsVsync", prefs.getBoolean(PREF_FPS_VSYNC, false)));
         updateFpsSummary();
 
         seekFps.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
@@ -326,7 +328,7 @@ public class MainActivity extends Activity {
                 int index = Math.max(0, Math.min(FPS_LIMITS.length - 1, progress));
                 int fps = FPS_LIMITS[index];
                 updateFpsSummary();
-                if (fromUser) prefs.edit().putInt(PREF_FPS_LIMIT, fps).apply();
+                if (fromUser) saveProfileSetting("fpsLimit", fps);
             }
 
             @Override public void onStartTrackingTouch(SeekBar seekBar) { }
@@ -334,14 +336,14 @@ public class MainActivity extends Activity {
             @Override public void onStopTrackingTouch(SeekBar seekBar) {
                 int fps = FPS_LIMITS[Math.max(0,
                         Math.min(FPS_LIMITS.length - 1, seekBar.getProgress()))];
-                prefs.edit().putInt(PREF_FPS_LIMIT, fps).apply();
+                saveProfileSetting("fpsLimit", fps);
                 appendLog("INFO", "تم حفظ حد الإطارات: "
                         + (fps == 260 ? "Unlimited" : fps + " FPS") + ".");
             }
         });
 
         checkVsync.setOnCheckedChangeListener((button, checked) -> {
-            prefs.edit().putBoolean(PREF_FPS_VSYNC, checked).apply();
+            saveProfileSetting("fpsVsync", checked);
             updateFpsSummary();
             appendLog("INFO", checked
                     ? "تم تفعيل VSync؛ معدل العرض سيتبع تحديث الشاشة."
@@ -362,7 +364,7 @@ public class MainActivity extends Activity {
         adapter.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item);
         graphicsApiPicker.setAdapter(adapter);
 
-        String saved = prefs.getString(PREF_GRAPHICS_API, "auto");
+        String saved = profileString("graphicsApi", prefs.getString(PREF_GRAPHICS_API, "auto"));
         int selected = 0;
         for (int i = 0; i < GRAPHICS_API_VALUES.length; i++) {
             if (GRAPHICS_API_VALUES[i].equals(saved)) {
@@ -378,7 +380,7 @@ public class MainActivity extends Activity {
                                                  int position, long id) {
                 int index = Math.max(0, Math.min(GRAPHICS_API_VALUES.length - 1, position));
                 String value = GRAPHICS_API_VALUES[index];
-                prefs.edit().putString(PREF_GRAPHICS_API, value).apply();
+                saveProfileSetting("graphicsApi", value);
                 updateGraphicsApiHint(index);
                 appendLog("INFO", "تم حفظ تفضيل واجهة الرسوميات: " + value
                         + " (يُطبّق عند تشغيل Minecraft).");
@@ -1077,7 +1079,7 @@ public class MainActivity extends Activity {
         adapter.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item);
         javaVersionPicker.setAdapter(adapter);
 
-        String saved = prefs.getString(PREF_JAVA_SELECTION, "auto");
+        String saved = profileString("javaRuntime", prefs.getString(PREF_JAVA_SELECTION, "auto"));
         int position = 0;
         if (!"auto".equals(saved)) {
             try {
@@ -1092,7 +1094,7 @@ public class MainActivity extends Activity {
         javaVersionPicker.setOnItemSelectedListener(new AdapterView.OnItemSelectedListener() {
             @Override public void onItemSelected(AdapterView<?> parent, View view, int pos, long id) {
                 String value = pos == 0 ? "auto" : String.valueOf(JAVA_VERSIONS[pos - 1]);
-                prefs.edit().putString(PREF_JAVA_SELECTION, value).apply();
+                saveProfileSetting("javaRuntime", value);
                 refreshJavaOverview();
             }
 
@@ -1113,7 +1115,7 @@ public class MainActivity extends Activity {
     /** Chooses the first bundled runtime that satisfies Mojang's declared Java minimum. */
     private int resolveJavaRuntimeVersion(MinecraftInstaller installer,
                                           MinecraftInstaller.VersionInfo choice) throws Exception {
-        String selection = prefs.getString(PREF_JAVA_SELECTION, "auto");
+        String selection = profileString("javaRuntime", prefs.getString(PREF_JAVA_SELECTION, "auto"));
         if (!"auto".equals(selection)) {
             try {
                 int forced = Integer.parseInt(selection);
@@ -1140,7 +1142,7 @@ public class MainActivity extends Activity {
         }
         tvJavaVersions.setText(status.toString());
 
-        String selected = prefs.getString(PREF_JAVA_SELECTION, "auto");
+        String selected = profileString("javaRuntime", prefs.getString(PREF_JAVA_SELECTION, "auto"));
         tvJavaStatus.setText("وضع الاختيار: " +
                 ("auto".equals(selected) ? "تلقائي حسب إصدار Minecraft" : "Java " + selected));
     }
@@ -1149,7 +1151,7 @@ public class MainActivity extends Activity {
         if (busy) return;
 
         final MinecraftInstaller.VersionInfo choice = selectedVersion();
-        final String selection = prefs.getString(PREF_JAVA_SELECTION, "auto");
+        final String selection = profileString("javaRuntime", prefs.getString(PREF_JAVA_SELECTION, "auto"));
         if ("auto".equals(selection) && choice == null) {
             Toast.makeText(this,
                     "اختار إصدار Minecraft أولاً لتحديد Java المناسبة تلقائياً.",
@@ -1253,7 +1255,7 @@ public class MainActivity extends Activity {
     }
 
     private void runDiagnostics() {
-        String selected = prefs.getString(PREF_JAVA_SELECTION, "auto");
+        String selected = profileString("javaRuntime", prefs.getString(PREF_JAVA_SELECTION, "auto"));
         MinecraftInstaller.VersionInfo choice = selectedVersion();
 
         if ("auto".equals(selected) && choice == null) {
@@ -1370,7 +1372,7 @@ public class MainActivity extends Activity {
                     }
                     versionPicker.setAdapter(new ArrayAdapter<>(this,
                             android.R.layout.simple_dropdown_item_1line, labels));
-                    String savedVersion = prefs.getString(PREF_MINECRAFT_VERSION, "");
+                    String savedVersion = profileString("minecraftVersion", prefs.getString(PREF_MINECRAFT_VERSION, ""));
                     String selectedLabel = null;
                     if (!savedVersion.isEmpty()) {
                         for (MinecraftInstaller.VersionInfo v : found) {
@@ -1389,13 +1391,12 @@ public class MainActivity extends Activity {
                             if (v.toString().equals(selectedLabel)) { initial = v; break; }
                         }
                         if (initial != null) {
-                            prefs.edit().putString(PREF_MINECRAFT_VERSION, initial.id).apply();
+                            saveProfileSetting("minecraftVersion", initial.id);
                         }
                     }
                     versionPicker.setOnItemClickListener((parent, view, position, id) -> {
                         if (position >= 0 && position < versions.size()) {
-                            prefs.edit().putString(PREF_MINECRAFT_VERSION,
-                                    versions.get(position).id).apply();
+                            saveProfileSetting("minecraftVersion", versions.get(position).id);
                         }
                     });
                     btnRefresh.setEnabled(true);
@@ -1418,7 +1419,7 @@ public class MainActivity extends Activity {
 
         // The saved version can be launched from local metadata before the remote list loads.
         String candidate = text.isEmpty()
-                ? prefs.getString(PREF_MINECRAFT_VERSION, "") : text;
+                ? profileString("minecraftVersion", prefs.getString(PREF_MINECRAFT_VERSION, "")) : text;
         if (candidate.isEmpty()
                 || !candidate.matches("[A-Za-z0-9._-]+")) return null;
 
@@ -1460,7 +1461,7 @@ public class MainActivity extends Activity {
             Toast.makeText(this, "اختر إصداراً من القائمة أولاً", Toast.LENGTH_LONG).show();
             return;
         }
-        prefs.edit().putString(PREF_MINECRAFT_VERSION, choice.id).apply();
+        saveProfileSetting("minecraftVersion", choice.id);
 
         setBusy(true);
         playProgress.setVisibility(View.VISIBLE);
@@ -1508,7 +1509,7 @@ public class MainActivity extends Activity {
                     game.putExtra("version_id", version);
                     game.putExtra("java_version", javaVersion[0]);
                     game.putExtra("ram_mb", selectedProfileRamMb());
-                    game.putExtra("scale_factor_percent", prefs.getInt(PREF_SCALE_FACTOR, SCALE_DEFAULT_PERCENT));
+                    game.putExtra("scale_factor_percent", profileInt("resolutionScalePercent", prefs.getInt(PREF_SCALE_FACTOR, SCALE_DEFAULT_PERCENT)));
                     game.putExtra("uses_lwjgl3", usesLwjgl3Version(version));
                     game.putExtra("uses_sdl3", usesSdl3Version(version));
                     game.putExtra("instance_id", prefs.getString(PREF_INSTANCE_ID, "default"));
@@ -1528,6 +1529,84 @@ public class MainActivity extends Activity {
 
     // ---------- V2 profile management ----------
 
+    private Object readProfileSetting(String key, Object fallback) {
+        if (instanceManager == null) return fallback;
+        try {
+            String id = prefs.getString(PREF_INSTANCE_ID, "default");
+            org.json.JSONObject metadata = instanceManager.getMetadata(id);
+            if ("minecraftVersion".equals(key)) {
+                String version = metadata.optString("minecraftVersion", "");
+                if (!version.isEmpty()) return version;
+            }
+            org.json.JSONObject settings = metadata.optJSONObject("settings");
+            return settings != null && settings.has(key) ? settings.get(key) : fallback;
+        } catch (Exception ignored) {
+            return fallback;
+        }
+    }
+
+    private int profileInt(String key, int fallback) {
+        Object value = readProfileSetting(key, fallback);
+        return value instanceof Number ? ((Number) value).intValue() : fallback;
+    }
+
+    private boolean profileBoolean(String key, boolean fallback) {
+        Object value = readProfileSetting(key, fallback);
+        return value instanceof Boolean ? (Boolean) value : fallback;
+    }
+
+    private String profileString(String key, String fallback) {
+        Object value = readProfileSetting(key, fallback);
+        return value instanceof String ? (String) value : fallback;
+    }
+
+    private void saveProfileSetting(String key, Object value) {
+        try {
+            String id = prefs.getString(PREF_INSTANCE_ID, "default");
+            instanceManager.setProfileSetting(id, key, value);
+            if ("javaRuntime".equals(key)) prefs.edit().putString(PREF_JAVA_SELECTION, String.valueOf(value)).apply();
+            else if ("minecraftVersion".equals(key)) prefs.edit().putString(PREF_MINECRAFT_VERSION, String.valueOf(value)).apply();
+            else if ("resolutionScalePercent".equals(key)) prefs.edit().putInt(PREF_SCALE_FACTOR, ((Number) value).intValue()).apply();
+            else if ("fpsLimit".equals(key)) prefs.edit().putInt(PREF_FPS_LIMIT, ((Number) value).intValue()).apply();
+            else if ("fpsVsync".equals(key)) prefs.edit().putBoolean(PREF_FPS_VSYNC, (Boolean) value).apply();
+            else if ("graphicsApi".equals(key)) prefs.edit().putString(PREF_GRAPHICS_API, String.valueOf(value)).apply();
+        } catch (Exception error) {
+            appendLog("ERROR", "تعذر حفظ إعداد البروفايل " + key + ": " + error.getMessage());
+            Toast.makeText(this, "تعذر حفظ الإعداد داخل البروفايل.", Toast.LENGTH_SHORT).show();
+        }
+    }
+
+    private void applySelectedProfileSettingsToUi() {
+        int ram = selectedProfileRamMb();
+        seekRam.setProgress(Math.max(0, Math.min(seekRam.getMax(), (ram - RAM_MIN_MB) / RAM_STEP_MB)));
+        int scale = profileInt("resolutionScalePercent", SCALE_DEFAULT_PERCENT);
+        seekScale.setProgress(Math.max(0, Math.min(seekScale.getMax(), scale - SCALE_MIN_PERCENT)));
+        int fps = profileInt("fpsLimit", 45);
+        int fpsIndex = 1;
+        for (int i = 0; i < FPS_LIMITS.length; i++) if (FPS_LIMITS[i] == fps) fpsIndex = i;
+        seekFps.setProgress(fpsIndex);
+        checkVsync.setChecked(profileBoolean("fpsVsync", false));
+        String graphics = profileString("graphicsApi", "auto");
+        for (int i = 0; i < GRAPHICS_API_VALUES.length; i++) {
+            if (GRAPHICS_API_VALUES[i].equals(graphics)) { graphicsApiPicker.setSelection(i); break; }
+        }
+        String java = profileString("javaRuntime", "auto");
+        int javaPosition = 0;
+        if (!"auto".equals(java)) {
+            try {
+                int version = Integer.parseInt(java);
+                for (int i = 0; i < JAVA_VERSIONS.length; i++) if (JAVA_VERSIONS[i] == version) javaPosition = i + 1;
+            } catch (NumberFormatException ignored) { }
+        }
+        javaVersionPicker.setSelection(javaPosition);
+        String version = profileString("minecraftVersion", "");
+        if (!version.isEmpty()) versionPicker.setText(version, false);
+        updateFpsSummary();
+        updateScaleFactorValue(scale);
+        updateGraphicsApiHint(graphicsApiPicker.getSelectedItemPosition());
+        refreshJavaOverview();
+    }
+
     private int selectedProfileRamMb() {
         int fallback = prefs.getInt(PREF_RAM, recommendedRamMb());
         if (instanceManager == null) return fallback;
@@ -1544,7 +1623,7 @@ public class MainActivity extends Activity {
         List<String> ids = instanceManager.listInstanceIds();
         if (ids.isEmpty()) {
             instanceManager.createInstance("default", "الأساسي",
-                    prefs.getString(PREF_MINECRAFT_VERSION, ""), "vanilla",
+                    profileString("minecraftVersion", prefs.getString(PREF_MINECRAFT_VERSION, "")), "vanilla",
                     prefs.getInt(PREF_RAM, recommendedRamMb()));
             ids = instanceManager.listInstanceIds();
         }
@@ -1570,6 +1649,7 @@ public class MainActivity extends Activity {
                     .setItems(labels, (dialog, which) -> {
                         String id = ids.get(which);
                         prefs.edit().putString(PREF_INSTANCE_ID, id).apply();
+                        applySelectedProfileSettingsToUi();
                         appendLog("INFO", "تم اختيار البروفايل: " + id);
                         Toast.makeText(this, "البروفايل الحالي: " + id, Toast.LENGTH_SHORT).show();
                         showProfileActions(id);
@@ -1785,7 +1865,7 @@ public class MainActivity extends Activity {
                                     prefs.getString(PREF_INSTANCE_ID, "default"), id, name);
                         } else {
                             instanceManager.createInstance(id, name,
-                                    prefs.getString(PREF_MINECRAFT_VERSION, ""),
+                                    profileString("minecraftVersion", prefs.getString(PREF_MINECRAFT_VERSION, "")),
                                     "vanilla", prefs.getInt(PREF_RAM, recommendedRamMb()));
                         }
                         prefs.edit().putString(PREF_INSTANCE_ID, id).apply();
@@ -1832,7 +1912,7 @@ public class MainActivity extends Activity {
         File log = new File(android.os.Environment.getExternalStorageDirectory(),
                 "LiteJavaLauncher/jvm.log");
         String version = prefs.getString(PREF_MINECRAFT_VERSION, "غير محدد");
-        String javaSelection = prefs.getString(PREF_JAVA_SELECTION, "auto");
+        String javaSelection = profileString("javaRuntime", prefs.getString(PREF_JAVA_SELECTION, "auto"));
         String javaVersion = "auto".equals(javaSelection) ? "تلقائي" : javaSelection;
         StringBuilder report = new StringBuilder();
         report.append("LiteJavaLauncher crash report\n")

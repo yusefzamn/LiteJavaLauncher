@@ -765,6 +765,32 @@ private static void installLibGl(Context context, File destDir) throws Exception
         return "تم ضبط مسافة الرؤية إلى 4 وتقليل المؤثرات ومعدل الإطارات إلى 45 مرة واحدة.";
     }
 
+    private static JSONObject readProfileSettings(File gameDir) {
+        try {
+            File profileRoot = gameDir.getParentFile() == null
+                    ? null : gameDir.getParentFile().getParentFile();
+            File metadata = profileRoot == null ? null : new File(profileRoot, "instance.json");
+            if (metadata == null || !metadata.isFile() || metadata.length() > 65536) {
+                return new JSONObject();
+            }
+            try (InputStream input = new FileInputStream(metadata)) {
+                byte[] data = new byte[(int) metadata.length()];
+                int offset = 0;
+                while (offset < data.length) {
+                    int count = input.read(data, offset, data.length - offset);
+                    if (count < 0) break;
+                    offset += count;
+                }
+                if (offset != data.length) return new JSONObject();
+                JSONObject root = new JSONObject(new String(data, java.nio.charset.StandardCharsets.UTF_8));
+                JSONObject settings = root.optJSONObject("settings");
+                return settings == null ? new JSONObject() : settings;
+            }
+        } catch (Exception ignored) {
+            return new JSONObject();
+        }
+    }
+
     /**
      * Applies the launcher's graphics API preference for Minecraft versions that support it.
      * Auto prefers Vulkan only when Android advertises the Vulkan 1.2 feature level;
@@ -772,9 +798,10 @@ private static void installLibGl(Context context, File destDir) throws Exception
      */
     private static String applySdl3GraphicsPreference(Context context, File gameDir)
             throws Exception {
-        android.content.SharedPreferences prefs =
-                context.getSharedPreferences("launcher_prefs", Context.MODE_PRIVATE);
-        String requested = prefs.getString("graphics_api_preference", "auto");
+        JSONObject profileSettings = readProfileSettings(gameDir);
+        String requested = profileSettings.optString("graphicsApi",
+                context.getSharedPreferences("launcher_prefs", Context.MODE_PRIVATE)
+                        .getString("graphics_api_preference", "auto"));
         if (!"auto".equals(requested)
                 && !"opengl".equals(requested)
                 && !"vulkan".equals(requested)) {
@@ -838,9 +865,10 @@ private static void installLibGl(Context context, File destDir) throws Exception
      */
     private static String applyFramePacingOptions(Context context, File gameDir)
             throws Exception {
-        android.content.SharedPreferences prefs =
-                context.getSharedPreferences("launcher_prefs", Context.MODE_PRIVATE);
-        int requestedFps = prefs.getInt("fps_limit", 45);
+        JSONObject profileSettings = readProfileSettings(gameDir);
+        int requestedFps = profileSettings.optInt("fpsLimit",
+                context.getSharedPreferences("launcher_prefs", Context.MODE_PRIVATE)
+                        .getInt("fps_limit", 45));
         int[] supportedFps = {30, 45, 60, 90, 120, 260};
         boolean supported = false;
         for (int value : supportedFps) {
@@ -851,7 +879,9 @@ private static void installLibGl(Context context, File destDir) throws Exception
         }
         if (!supported) requestedFps = 45;
 
-        boolean vsync = prefs.getBoolean("fps_vsync", false);
+        boolean vsync = profileSettings.optBoolean("fpsVsync",
+                context.getSharedPreferences("launcher_prefs", Context.MODE_PRIVATE)
+                        .getBoolean("fps_vsync", false));
         // Let VSync be the only limiter when selected; 260 is Minecraft's Unlimited value.
         int effectiveFps = vsync ? 260 : requestedFps;
 
