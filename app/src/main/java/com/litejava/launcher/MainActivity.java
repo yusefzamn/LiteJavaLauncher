@@ -263,7 +263,7 @@ public class MainActivity extends Activity {
             @Override public void onProgressChanged(SeekBar s, int p, boolean fromUser) {
                 int mb = RAM_MIN_MB + p * RAM_STEP_MB;
                 showRam(mb);
-                if (fromUser) saveProfileSetting("ramMb", mb);
+                // Persist once when the user releases the slider.
             }
             @Override public void onStartTrackingTouch(SeekBar s) { }
             @Override public void onStopTrackingTouch(SeekBar s) {
@@ -289,7 +289,7 @@ public class MainActivity extends Activity {
             @Override public void onProgressChanged(SeekBar bar, int progress, boolean fromUser) {
                 int percent = SCALE_MIN_PERCENT + progress;
                 updateScaleFactorValue(percent);
-                if (fromUser) saveProfileSetting("resolutionScalePercent", percent);
+                // Persist once when the user releases the slider.
             }
             @Override public void onStartTrackingTouch(SeekBar bar) { }
             @Override public void onStopTrackingTouch(SeekBar bar) {
@@ -328,7 +328,7 @@ public class MainActivity extends Activity {
                 int index = Math.max(0, Math.min(FPS_LIMITS.length - 1, progress));
                 int fps = FPS_LIMITS[index];
                 updateFpsSummary();
-                if (fromUser) saveProfileSetting("fpsLimit", fps);
+                // Persist once when the user releases the slider.
             }
 
             @Override public void onStartTrackingTouch(SeekBar seekBar) { }
@@ -1116,16 +1116,23 @@ public class MainActivity extends Activity {
     private int resolveJavaRuntimeVersion(MinecraftInstaller installer,
                                           MinecraftInstaller.VersionInfo choice) throws Exception {
         String selection = profileString("javaRuntime", prefs.getString(PREF_JAVA_SELECTION, "auto"));
+        int requiredMajor = installer.getDeclaredJavaMajorVersion(choice);
+        if (requiredMajor <= 0) requiredMajor = javaVersionFor(choice.id, choice.type);
         if (!"auto".equals(selection)) {
             try {
                 int forced = Integer.parseInt(selection);
-                for (int supported : JAVA_VERSIONS) if (supported == forced) return forced;
-            } catch (NumberFormatException ignored) { }
-            throw new IllegalArgumentException("اختيار Java اليدوي غير مدعوم: " + selection);
+                boolean supported = false;
+                for (int value : JAVA_VERSIONS) if (value == forced) supported = true;
+                if (!supported) throw new IllegalArgumentException("اختيار Java اليدوي غير مدعوم: " + selection);
+                if (forced < requiredMajor) {
+                    throw new IllegalArgumentException("الإصدار " + choice.id + " يحتاج Java "
+                            + requiredMajor + " أو أحدث؛ اختيارك الحالي Java " + forced + ".");
+                }
+                return forced;
+            } catch (NumberFormatException ignored) {
+                throw new IllegalArgumentException("اختيار Java اليدوي غير مدعوم: " + selection);
+            }
         }
-
-        int requiredMajor = installer.getDeclaredJavaMajorVersion(choice);
-        if (requiredMajor <= 0) return javaVersionFor(choice.id, choice.type);
         for (int supported : JAVA_VERSIONS) {
             if (supported >= requiredMajor) return supported;
         }
