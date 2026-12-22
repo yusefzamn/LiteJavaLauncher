@@ -27,6 +27,7 @@ import android.widget.Spinner;
 import android.widget.TextView;
 import android.widget.Toast;
 import com.litejava.launcher.core.PathManager;
+import com.litejava.launcher.core.InstanceManager;
 import com.litejava.launcher.minecraft.AutoRuntimeInstaller;
 import com.litejava.launcher.minecraft.MinecraftInstaller;
 import com.litejava.launcher.minecraft.RuntimeProbe;
@@ -94,6 +95,8 @@ public class MainActivity extends Activity {
 
     private SharedPreferences prefs;
     private PathManager pathManager;
+    private InstanceManager instanceManager;
+    private static final String PREF_INSTANCE_ID = "selected_instance_id";
     private WeakDeviceConfig currentConfig;
     private int totalRamMb;
     private boolean busy;
@@ -110,6 +113,15 @@ public class MainActivity extends Activity {
         pathManager = new PathManager(getFilesDir());
         pathManager.ensureDirectoriesExist();
         totalRamMb = totalRamMb();
+        try {
+            instanceManager = new InstanceManager(new File(
+                    android.os.Environment.getExternalStorageDirectory(), "LiteJavaLauncher"));
+            ensureSelectedInstance();
+        } catch (Exception error) {
+            throw new IllegalStateException("تعذر تجهيز ملفات البروفايلات: " + error.getMessage(), error);
+        }
+        tvDeviceInfo.setText(tvDeviceInfo.getText() + "\nاضغط مطولاً هنا لإدارة البروفايلات");
+        tvDeviceInfo.setOnLongClickListener(v -> { showInstanceManager(); return true; });
 
         tvDeviceInfo.setText("Android " + Build.VERSION.RELEASE + " • " + Build.MANUFACTURER + " "
                 + Build.MODEL + "\nRAM الإجمالي: " + totalRamMb + " MB");
@@ -1162,6 +1174,7 @@ public class MainActivity extends Activity {
                     game.putExtra("scale_factor_percent", prefs.getInt(PREF_SCALE_FACTOR, SCALE_DEFAULT_PERCENT));
                     game.putExtra("uses_lwjgl3", usesLwjgl3Version(version));
                     game.putExtra("uses_sdl3", usesSdl3Version(version));
+                    game.putExtra("instance_id", prefs.getString(PREF_INSTANCE_ID, "default"));
                     startActivity(game);
                 });
             } catch (Exception e) {
@@ -1174,6 +1187,88 @@ public class MainActivity extends Activity {
                 });
             }
         });
+    }
+
+    // ---------- V2 profile management ----------
+
+    private void ensureSelectedInstance() throws Exception {
+        List<String> ids = instanceManager.listInstanceIds();
+        if (ids.isEmpty()) {
+            instanceManager.createInstance("default", "الأساسي",
+                    prefs.getString(PREF_MINECRAFT_VERSION, ""), "vanilla",
+                    prefs.getInt(PREF_RAM, recommendedRamMb()));
+            ids = instanceManager.listInstanceIds();
+        }
+        String selected = prefs.getString(PREF_INSTANCE_ID, "default");
+        if (!ids.contains(selected)) selected = ids.get(0);
+        prefs.edit().putString(PREF_INSTANCE_ID, selected).apply();
+    }
+
+    private void showInstanceManager() {
+        if (instanceManager == null) return;
+        try {
+            List<String> ids = instanceManager.listInstanceIds();
+            String selected = prefs.getString(PREF_INSTANCE_ID, "default");
+            String[] labels = new String[ids.size()];
+            for (int i = 0; i < ids.size(); i++) {
+                org.json.JSONObject meta = instanceManager.getMetadata(ids.get(i));
+                labels[i] = (ids.get(i).equals(selected) ? "✓ " : "")
+                        + meta.optString("name", ids.get(i)) + "  (" + ids.get(i) + ")";
+            }
+            new AlertDialog.Builder(this)
+                    .setTitle("بروفايلات اللعبة")
+                    .setItems(labels, (dialog, which) -> {
+                        String id = ids.get(which);
+                        prefs.edit().putString(PREF_INSTANCE_ID, id).apply();
+                        appendLog("INFO", "تم اختيار البروفايل: " + id);
+                        Toast.makeText(this, "البروفايل الحالي: " + id, Toast.LENGTH_SHORT).show();
+                    })
+                    .setPositiveButton("بروفايل جديد", (dialog, which) -> promptInstanceName(false))
+                    .setNeutralButton("نسخ الحالي", (dialog, which) -> promptInstanceName(true))
+                    .setNegativeButton("إغلاق", null)
+                    .show();
+        } catch (Exception error) {
+            Toast.makeText(this, "تعذر فتح البروفايلات: " + error.getMessage(),
+                    Toast.LENGTH_LONG).show();
+        }
+    }
+
+    private void promptInstanceName(boolean clone) {
+        final EditText input = new EditText(this);
+        input.setSingleLine(true);
+        input.setHint("اسم البروفايل (حروف إنجليزية أو أرقام)");
+        new AlertDialog.Builder(this)
+                .setTitle(clone ? "نسخ البروفايل الحالي" : "إنشاء بروفايل")
+                .setView(input)
+                .setNegativeButton("إلغاء", null)
+                .setPositiveButton(clone ? "نسخ" : "إنشاء", (dialog, which) -> {
+                    String name = input.getText().toString().trim();
+                    String id = name.toLowerCase(Locale.ROOT).replaceAll("[^a-z0-9._-]+", "-")
+                            .replaceAll("^-+|-+$", "");
+                    if (id.isEmpty() || !id.matches("[a-z0-9][a-z0-9._-]{0,63}")) {
+                        Toast.makeText(this, "اكتب اسم صالح من حروف إنجليزية أو أرقام.",
+                                Toast.LENGTH_LONG).show();
+                        return;
+                    }
+                    try {
+                        if (clone) {
+                            instanceManager.cloneInstance(
+                                    prefs.getString(PREF_INSTANCE_ID, "default"), id, name);
+                        } else {
+                            instanceManager.createInstance(id, name,
+                                    prefs.getString(PREF_MINECRAFT_VERSION, ""),
+                                    "vanilla", prefs.getInt(PREF_RAM, recommendedRamMb()));
+                        }
+                        prefs.edit().putString(PREF_INSTANCE_ID, id).apply();
+                        appendLog("INFO", (clone ? "تم نسخ" : "تم إنشاء")
+                                + " البروفايل " + id);
+                        Toast.makeText(this, "تم تجهيز البروفايل: " + id,
+                                Toast.LENGTH_LONG).show();
+                    } catch (Exception error) {
+                        Toast.makeText(this, "فشل تجهيز البروفايل: " + error.getMessage(),
+                                Toast.LENGTH_LONG).show();
+                    }
+                }).show();
     }
 
     // ---------- Logs ----------

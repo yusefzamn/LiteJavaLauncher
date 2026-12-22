@@ -401,7 +401,8 @@ private static void installLibGl(Context context, File destDir) throws Exception
     /** Runs once per app session and records failures before and after JVM startup. */
     public static synchronized String startFromRuntime(Context context, int javaVersion,
                                                              String versionId, int ramMb,
-                                                             int displayWidth, int displayHeight) {
+                                                             int displayWidth, int displayHeight,
+                                                             String instanceId) {
         if (attempted) return "JVM: سبق تشغيله في هذه الجلسة.";
         attempted = true;
 
@@ -460,8 +461,20 @@ private static void installLibGl(Context context, File destDir) throws Exception
             appendLaunchLog(log, "END: " + stage + " libjvm=" + libjvm);
             appendLaunchLog(log, "java_home=" + javaHome);
 
-            File gameDir = new File(android.os.Environment.getExternalStorageDirectory(),
-                    "LiteJavaLauncher/game");
+            File launcherRoot = new File(android.os.Environment.getExternalStorageDirectory(),
+                    "LiteJavaLauncher");
+            File gameDir = new File(launcherRoot, "game");
+            if (instanceId == null || !instanceId.matches("[A-Za-z0-9][A-Za-z0-9._-]{0,63}")) {
+                return launchFailure(log, "معرّف البروفايل غير صالح.");
+            }
+            File instancesRoot = new File(launcherRoot, "instances").getCanonicalFile();
+            File profileGameDir = new File(new File(instancesRoot, instanceId), ".minecraft")
+                    .getCanonicalFile();
+            if (!profileGameDir.getPath().startsWith(instancesRoot.getPath() + File.separator)
+                    || !profileGameDir.isDirectory()) {
+                return launchFailure(log, "مجلد البروفايل غير موجود أو غير صالح: " + instanceId);
+            }
+            appendLaunchLog(log, "INSTANCE: id=" + instanceId + " gameDir=" + profileGameDir);
             File versionDir = new File(new File(gameDir, "versions"), versionId);
 
             stage = "check-version-metadata";
@@ -523,12 +536,12 @@ private static void installLibGl(Context context, File destDir) throws Exception
             } else if (sdl3) {
                 appendLaunchLog(log, "SDL3: GLFW/PojavExec bridge intentionally skipped.");
             }
-            String performanceStatus = applyWeakDeviceOptions(gameDir);
+            String performanceStatus = applyWeakDeviceOptions(profileGameDir);
             appendLaunchLog(log, "PERFORMANCE: " + performanceStatus);
-            String framePacingStatus = applyFramePacingOptions(context, gameDir);
+            String framePacingStatus = applyFramePacingOptions(context, profileGameDir);
             appendLaunchLog(log, "FRAME_PACING: " + framePacingStatus);
             if (sdl3) {
-                String graphicsApiStatus = applySdl3GraphicsPreference(context, gameDir);
+                String graphicsApiStatus = applySdl3GraphicsPreference(context, profileGameDir);
                 appendLaunchLog(log, "GRAPHICS_API: " + graphicsApiStatus);
             }
 
@@ -583,7 +596,7 @@ private static void installLibGl(Context context, File destDir) throws Exception
 
             stage = "build-game-arguments";
             appendLaunchLog(log, "BEGIN: " + stage);
-            String args = buildArgs(gameDir, id, meta, lwjgl3, displayWidth, displayHeight);
+            String args = buildArgs(gameDir, profileGameDir, id, meta, lwjgl3, displayWidth, displayHeight);
             appendLaunchLog(log, "END: " + stage + " chars=" + args.length());
             appendLaunchLog(log, "DISPLAY_ARGUMENTS: lwjgl3=" + lwjgl3
                     + " surface=" + displayWidth + "x" + displayHeight
@@ -1454,7 +1467,7 @@ private static void installLibGl(Context context, File destDir) throws Exception
         return LibraryResolver.allowed(rules);
     }
 
-    private static String buildArgs(File gameDir, String versionId, JSONObject meta,
+    private static String buildArgs(File sharedGameDir, File profileGameDir, String versionId, JSONObject meta,
                                     boolean lwjgl3, int surfaceWidth, int surfaceHeight) throws Exception {
         JSONObject assetIndex = meta.optJSONObject("assetIndex");
         String assetsId = assetIndex == null ? "legacy" : assetIndex.optString("id", "legacy");
@@ -1462,8 +1475,8 @@ private static void installLibGl(Context context, File destDir) throws Exception
         java.util.Map<String, String> values = new java.util.HashMap<>();
         values.put("auth_player_name", "LiteJava");
         values.put("version_name", versionId);
-        values.put("game_directory", gameDir.getAbsolutePath());
-        values.put("assets_root", new File(gameDir, "assets").getAbsolutePath());
+        values.put("game_directory", profileGameDir.getAbsolutePath());
+        values.put("assets_root", new File(sharedGameDir, "assets").getAbsolutePath());
         values.put("assets_index_name", assetsId);
         values.put("auth_uuid", "00000000000000000000000000000000");
         values.put("auth_access_token", "0");
