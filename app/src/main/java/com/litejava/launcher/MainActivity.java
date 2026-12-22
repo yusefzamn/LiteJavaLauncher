@@ -830,6 +830,11 @@ public class MainActivity extends Activity {
     }
 
     private void deleteContentTree(File file) throws IOException {
+        // Never recurse through a symbolic link into data outside the profile.
+        if (!file.getAbsoluteFile().equals(file.getCanonicalFile())) {
+            if (!file.delete()) throw new IOException("تعذر حذف الرابط: " + file.getName());
+            return;
+        }
         if (file.isDirectory()) {
             File[] children = file.listFiles();
             if (children == null) throw new IOException("تعذر قراءة المجلد");
@@ -886,12 +891,12 @@ public class MainActivity extends Activity {
         }
 
         try (ZipFile zip = new ZipFile(temporary)) {
+            validateContentZip(zip);
             if ("mods".equals(type) && zip.getEntry("fabric.mod.json") == null) {
                 throw new IOException("الملف مش مود Fabric صالح: fabric.mod.json مش موجود.");
             }
-            if ("resourcepacks".equals(type) && zip.getEntry("pack.mcmeta") == null
-                    && zip.getEntry("pack.png") == null) {
-                throw new IOException("ملف الموارد مش واضح إنه Resource Pack صالح.");
+            if ("resourcepacks".equals(type) && zip.getEntry("pack.mcmeta") == null) {
+                throw new IOException("ملف الموارد مش صالح: pack.mcmeta مش موجود.");
             }
             if ("shaderpacks".equals(type) && zip.size() == 0) {
                 throw new IOException("ملف الشيدر فارغ.");
@@ -903,6 +908,18 @@ public class MainActivity extends Activity {
         if (!temporary.renameTo(target)) {
             temporary.delete();
             throw new IOException("تعذر حفظ الملف في مجلد " + type);
+        }
+    }
+
+    private void validateContentZip(ZipFile zip) throws IOException {
+        Set<String> names = new HashSet<>();
+        java.util.Enumeration<? extends ZipEntry> entries = zip.entries();
+        int count = 0;
+        while (entries.hasMoreElements()) {
+            ZipEntry entry = entries.nextElement();
+            if (++count > 30000) throw new IOException("ملف ZIP يحتوي على عناصر كثيرة جدًا");
+            validateWorldArchivePath(entry.getName());
+            if (!names.add(entry.getName())) throw new IOException("ملف ZIP يحتوي على مسارات مكررة");
         }
     }
 
