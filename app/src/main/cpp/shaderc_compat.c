@@ -7,6 +7,7 @@
  * The original shaderc library remains a DT_NEEDED dependency of this shim;
  * all other shaderc symbols are resolved from that dependency.
  */
+#include <stddef.h>
 #include <stdint.h>
 #include <android/log.h>
 
