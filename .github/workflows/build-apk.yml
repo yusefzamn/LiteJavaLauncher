@@ -772,7 +772,7 @@ jobs:
                   'getenv("SDL_OPENGL_LIBRARY")',
                   "dlsym(g_gl_library, name)",
                   "GL symbol resolved through NG-GL4ES",
-                  "eglMakeCurrent succeeded",
+                  "eglMakeCurrent END",
                   "eglGetCurrentContext",
                   "eglBindAPI",
                   "eglQueryAPI",
