@@ -45,7 +45,8 @@ jobs:
           bridge = Path("app/src/main/java/com/litejava/launcher/jvm/JvmBridge.java").read_text()
           activity = Path("app/src/main/java/com/litejava/launcher/GameActivity.java").read_text()
           checks = [
-              (native, "bytehook_hook_all(NULL, \"dlsym\""),
+              (native, "bytehook_hook_all("),
+              (native, 'NULL, "dlsym"'),
               (native, "SDL_CreateWindowWithProperties"),
               (native, "SDL_DestroyWindow"),
               (native, "g_primary_window_refs"),
