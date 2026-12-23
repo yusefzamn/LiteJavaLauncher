@@ -28,11 +28,20 @@ public final class InstanceManager {
 
     public InstanceManager(File launcherDataRoot) throws IOException {
         if (launcherDataRoot == null) throw new IllegalArgumentException("launcherDataRoot is null");
-        File root = new File(launcherDataRoot, "instances").getCanonicalFile();
+        File dataRoot = launcherDataRoot.getCanonicalFile();
+        File requestedRoot = new File(dataRoot, "instances").getAbsoluteFile();
+        File root = requestedRoot.getCanonicalFile();
+        if (!requestedRoot.equals(root) || !root.getParentFile().equals(dataRoot)) {
+            throw new IOException("Symbolic links are not allowed for the instances root");
+        }
         if (!root.isDirectory() && !root.mkdirs()) {
             throw new IOException("Cannot create instances directory: " + root);
         }
         instancesRoot = root;
+    }
+
+    public File getInstancesRoot() {
+        return instancesRoot;
     }
 
     public synchronized File createInstance(String id, String name,
