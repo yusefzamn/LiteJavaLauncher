@@ -2148,7 +2148,7 @@ public class MainActivity extends Activity {
         }
         long total = 0;
         try (InputStream input = getContentResolver().openInputStream(uri);
-             OutputStream output = new FileOutputStream(temporary)) {
+             FileOutputStream output = new FileOutputStream(temporary)) {
             if (input == null) throw new IOException("تعذر قراءة الملف");
             byte[] buffer = new byte[32768];
             int count;
@@ -2157,6 +2157,8 @@ public class MainActivity extends Activity {
                 if (total > 512L * 1024L * 1024L) throw new IOException("حجم الملف أكبر من 512 MB");
                 output.write(buffer, 0, count);
             }
+            output.flush();
+            output.getFD().sync();
         } catch (Exception error) {
             temporary.delete();
             deleteOwnedContentReservation(target);
@@ -2482,7 +2484,7 @@ public class MainActivity extends Activity {
                             if (!requestedOut.equals(requestedOut.getCanonicalFile())) {
                                 throw new IOException("مسار ملف العالم تغيّر أثناء فك الضغط.");
                             }
-                            try (OutputStream output = new FileOutputStream(out)) {
+                            try (FileOutputStream output = new FileOutputStream(out)) {
                                 int n;
                                 long entryBytes = 0L;
                                 while ((n = zip.read(buffer)) != -1) {
@@ -2494,6 +2496,8 @@ public class MainActivity extends Activity {
                                     }
                                     output.write(buffer, 0, n);
                                 }
+                                output.flush();
+                                output.getFD().sync();
                             }
                         }
                         zip.closeEntry();
