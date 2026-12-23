@@ -1,6 +1,7 @@
 package com.litejava.launcher;
 
 import com.litejava.launcher.minecraft.FabricInstaller;
+import com.litejava.launcher.content.ModrinthClient;
 
 import android.Manifest;
 import android.app.Activity;
@@ -102,6 +103,8 @@ public class MainActivity extends Activity {
     private static final int PAGE_CONTENT = 2;
     private static final int PAGE_SETTINGS = 3;
     private int currentPage = PAGE_HOME;
+    private int modrinthRequestSequence = 0;
+    private boolean contentDownloadBusy = false;
     private ProgressBar javaProgress, playProgress;
     private AutoCompleteTextView versionPicker;
     private Button btnPlay, btnRefresh, btnDiagnostics, btnExportLogs, btnClearLogs, btnShareCrashReport;
@@ -687,8 +690,16 @@ public class MainActivity extends Activity {
                 String profileId = new FabricInstaller(installer).install(
                         gameVersion, loaderVersion);
                 runOnUiThread(() -> {
+                    String activeInstance = prefs.getString(PREF_INSTANCE_ID, "default");
+                    JSONObject activeMetadata = instanceManager.getMetadata(activeInstance);
+                    instanceManager.updateMetadata(activeInstance,
+                            activeMetadata.optString("name", activeInstance),
+                            profileId, "fabric",
+                            activeMetadata.optInt("ramMb", selectedProfileRamMb()));
+                    instanceManager.setProfileSetting(activeInstance, "minecraftVersion", profileId);
                     prefs.edit().putString(PREF_MINECRAFT_VERSION, profileId).apply();
                     versionPicker.setText(profileId, false);
+                    refreshDashboardSummary();
                     tvPlayStatus.setText("Fabric جاهز: " + profileId);
                     appendLog("INFO", "Fabric profile installed: " + profileId);
                     setBusy(false);
@@ -962,6 +973,12 @@ public class MainActivity extends Activity {
             contentScreenContent.addView(back);
             addPickerCardGap(contentScreenContent);
 
+            if (!"saves".equals(type)) {
+                Button browse = createScreenButton("تصفح وتنزيل من Modrinth", false,
+                        v -> showModrinthBrowser(type));
+                contentScreenContent.addView(browse);
+                addPickerCardGap(contentScreenContent);
+            }
             Button add = createScreenButton("＋ إضافة من الجهاز", true,
                     v -> openContentPicker(type));
             contentScreenContent.addView(add);
@@ -993,6 +1010,286 @@ public class MainActivity extends Activity {
         }
     }
 
+    private String currentProfileLoader() {
+        try {
+            String id = prefs.getString(PREF_INSTANCE_ID, "default");
+            return instanceManager.getMetadata(id).optString("loader", "vanilla")
+                    .trim().toLowerCase(Locale.ROOT);
+        } catch (Exception ignored) {
+            return "vanilla";
+        }
+    }
+
+    private boolean isSupportedModrinthLoader(String loader) {
+        return "fabric".equals(loader) || "quilt".equals(loader)
+                || "forge".equals(loader) || "neoforge".equals(loader);
+    }
+
+    private String selectedMinecraftGameVersion() {
+        String selected = profileString("minecraftVersion", "");
+        if (selected.isEmpty() && versionPicker != null) {
+            selected = versionPicker.getText().toString().trim();
+        }
+        if (selected == null) return "";
+        selected = selected.replaceFirst("\\s+\\([^)]*\\)$", "");
+        java.util.regex.Matcher matcher = java.util.regex.Pattern
+                .compile("(\\d+\\.\\d+(?:\\.\\d+)?)$")
+                .matcher(selected);
+        return matcher.find() ? matcher.group(1) : "";
+    }
+
+    private String modrinthProjectType(String contentType) {
+        if ("mods".equals(contentType)) return "mod";
+        if ("resourcepacks".equals(contentType)) return "resourcepack";
+        if ("shaderpacks".equals(contentType)) return "shader";
+        return "";
+    }
+
+    private void showModrinthBrowser(String contentType) {
+        showModrinthBrowser(contentType, "");
+    }
+
+    private void showModrinthBrowser(String contentType, String initialQuery) {
+        if (!"mods".equals(contentType) && !"resourcepacks".equals(contentType)
+                && !"shaderpacks".equals(contentType)) return;
+        showLauncherPage(PAGE_CONTENT);
+        contentScreenContent.removeAllViews();
+        String label = contentTypeLabel(contentType);
+        addScreenIntro(contentScreenContent, "اكتشف " + label,
+                "تصفّح مشاريع Modrinth المتوافقة مع بروفايلك، وثبّت النسخة المناسبة مباشرة.");
+
+        Button back = createScreenButton("← رجوع للمحتوى", false,
+                v -> showContentCategory(contentType));
+        contentScreenContent.addView(back);
+        addPickerCardGap(contentScreenContent);
+
+        String gameVersion = selectedMinecraftGameVersion();
+        String loader = currentProfileLoader();
+        TextView compatibility = new TextView(this);
+        String compatibilityText = "Minecraft " + (gameVersion.isEmpty() ? "غير محدد" : gameVersion);
+        if ("mods".equals(contentType)) compatibilityText += "  •  " + loader;
+        compatibility.setText("المصدر: Modrinth  •  " + compatibilityText);
+        compatibility.setTextColor(0xFF83D99D);
+        compatibility.setTextSize(11);
+        compatibility.setPadding(uiDp(2), uiDp(3), uiDp(2), uiDp(10));
+        contentScreenContent.addView(compatibility);
+
+        EditText queryInput = new EditText(this);
+        queryInput.setSingleLine(true);
+        queryInput.setTextDirection(View.TEXT_DIRECTION_RTL);
+        queryInput.setHint("اكتب اسم المود أو الحزمة...");
+        queryInput.setText(initialQuery == null ? "" : initialQuery);
+        queryInput.setTextColor(0xFFF1F8F2);
+        queryInput.setHintTextColor(0xFF819889);
+        queryInput.setTextSize(14);
+        queryInput.setPadding(uiDp(14), uiDp(10), uiDp(14), uiDp(10));
+        queryInput.setBackgroundResource(R.drawable.bg_input_minecraft);
+        contentScreenContent.addView(queryInput);
+
+        Button searchButton = createScreenButton("بحث في Modrinth", true, null);
+        LinearLayout.LayoutParams searchParams = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, uiDp(46));
+        searchParams.topMargin = uiDp(8);
+        contentScreenContent.addView(searchButton, searchParams);
+
+        TextView status = new TextView(this);
+        status.setTextColor(0xFF9FB8A5);
+        status.setTextSize(12);
+        status.setPadding(0, uiDp(10), 0, uiDp(8));
+        contentScreenContent.addView(status);
+        LinearLayout results = new LinearLayout(this);
+        results.setOrientation(LinearLayout.VERTICAL);
+        contentScreenContent.addView(results);
+
+        if (gameVersion.isEmpty()) {
+            status.setText("اختار إصدار Minecraft من الرئيسية الأول علشان نعرض الملفات المتوافقة.");
+            searchButton.setEnabled(false);
+            return;
+        }
+        if ("mods".equals(contentType) && !isSupportedModrinthLoader(loader)) {
+            status.setText("المودات محتاجة لودر مثبت ومسجل في البروفايل. ثبّت Fabric من الرئيسية الأول.");
+            Button installFabric = createScreenButton("تثبيت Fabric للإصدار المختار", true, v -> {
+                showLauncherPage(PAGE_HOME);
+                installFabricForSelectedVersion();
+            });
+            contentScreenContent.addView(installFabric);
+            searchButton.setEnabled(false);
+            return;
+        }
+
+        searchButton.setOnClickListener(v -> searchModrinthProjects(contentType,
+                queryInput.getText().toString().trim(), gameVersion, loader, status, results));
+        searchModrinthProjects(contentType, initialQuery, gameVersion, loader, status, results);
+    }
+
+    private void searchModrinthProjects(String contentType, String query, String gameVersion,
+                                        String loader, TextView status, LinearLayout results) {
+        final int request = ++modrinthRequestSequence;
+        results.removeAllViews();
+        status.setText("جاري البحث في Modrinth...");
+        versionExecutor.execute(() -> {
+            try {
+                JSONArray projects = ModrinthClient.searchProjects(query,
+                        modrinthProjectType(contentType), gameVersion, loader);
+                runOnUiThread(() -> {
+                    if (request != modrinthRequestSequence || currentPage != PAGE_CONTENT) return;
+                    results.removeAllViews();
+                    if (projects.length() == 0) {
+                        status.setText("ملقيناش نتائج متوافقة. جرّب اسم تاني.");
+                        return;
+                    }
+                    status.setText("نتائج متوافقة: " + projects.length() + " مشروع");
+                    for (int i = 0; i < projects.length(); i++) {
+                        JSONObject project = projects.optJSONObject(i);
+                        if (project == null) continue;
+                        String projectId = project.optString("project_id", "");
+                        String title = project.optString("title", "مشروع بدون اسم");
+                        String author = project.optString("author", "مؤلف غير معروف");
+                        String description = project.optString("description", "");
+                        long downloads = project.optLong("downloads", 0L);
+                        String details = author + "  •  " + String.format(Locale.US, "%,d", downloads)
+                                + " تنزيل  •  Minecraft " + gameVersion;
+                        LinearLayout card = createLauncherPickerCard("⬇", title,
+                                details + (description.isEmpty() ? "" : "\n" + description));
+                        card.setOnClickListener(v -> showModrinthVersions(
+                                contentType, projectId, title, query, gameVersion, loader));
+                        LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(
+                                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+                        params.bottomMargin = uiDp(9);
+                        results.addView(card, params);
+                    }
+                });
+            } catch (Exception error) {
+                runOnUiThread(() -> {
+                    if (request != modrinthRequestSequence || currentPage != PAGE_CONTENT) return;
+                    status.setText("تعذر البحث: " + error.getMessage());
+                    appendLog("ERROR", "Modrinth search failed: " + error.getMessage());
+                });
+            }
+        });
+    }
+
+    private void showModrinthVersions(String contentType, String projectId, String title,
+                                      String query, String gameVersion, String loader) {
+        contentScreenContent.removeAllViews();
+        addScreenIntro(contentScreenContent, title, "اختار إصدار متوافق مع Minecraft " + gameVersion
+                + ("mods".equals(contentType) ? " • " + loader : ""));
+        Button back = createScreenButton("← نتائج البحث", false,
+                v -> showModrinthBrowser(contentType, query));
+        contentScreenContent.addView(back);
+        TextView status = new TextView(this);
+        status.setText("جاري جلب الإصدارات المتوافقة...");
+        status.setTextColor(0xFF9FB8A5);
+        status.setTextSize(12);
+        status.setPadding(0, uiDp(12), 0, uiDp(8));
+        contentScreenContent.addView(status);
+        LinearLayout versionList = new LinearLayout(this);
+        versionList.setOrientation(LinearLayout.VERTICAL);
+        contentScreenContent.addView(versionList);
+
+        final int request = ++modrinthRequestSequence;
+        versionExecutor.execute(() -> {
+            try {
+                JSONArray versions = ModrinthClient.getCompatibleVersions(projectId,
+                        gameVersion, loader, modrinthProjectType(contentType));
+                runOnUiThread(() -> {
+                    if (request != modrinthRequestSequence || currentPage != PAGE_CONTENT) return;
+                    versionList.removeAllViews();
+                    if (versions.length() == 0) {
+                        status.setText("المشروع ده مفيهوش إصدار متوافق مع إعدادات البروفايل الحالي.");
+                        return;
+                    }
+                    status.setText("الإصدارات المتاحة: " + versions.length());
+                    for (int i = 0; i < versions.length(); i++) {
+                        JSONObject version = versions.optJSONObject(i);
+                        if (version == null) continue;
+                        String versionNumber = version.optString("version_number", "نسخة");
+                        String channel = version.optString("version_type", "release");
+                        JSONArray dependencies = version.optJSONArray("dependencies");
+                        int required = countRequiredDependencies(dependencies);
+                        String detail = "Minecraft " + gameVersion + "  •  " + channel
+                                + (required > 0 ? "  •  " + required + " اعتماد مطلوب" : "");
+                        LinearLayout card = createLauncherPickerCard("⇩",
+                                versionNumber, detail);
+                        card.setOnClickListener(v -> confirmModrinthInstall(
+                                contentType, title, gameVersion, loader, version));
+                        LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(
+                                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+                        params.bottomMargin = uiDp(9);
+                        versionList.addView(card, params);
+                    }
+                });
+            } catch (Exception error) {
+                runOnUiThread(() -> {
+                    if (request != modrinthRequestSequence || currentPage != PAGE_CONTENT) return;
+                    status.setText("تعذر جلب الإصدارات: " + error.getMessage());
+                    appendLog("ERROR", "Modrinth versions failed: " + error.getMessage());
+                });
+            }
+        });
+    }
+
+    private int countRequiredDependencies(JSONArray dependencies) {
+        if (dependencies == null) return 0;
+        int count = 0;
+        for (int i = 0; i < dependencies.length(); i++) {
+            JSONObject dependency = dependencies.optJSONObject(i);
+            if (dependency != null && "required".equals(dependency.optString("dependency_type"))) count++;
+        }
+        return count;
+    }
+
+    private void confirmModrinthInstall(String contentType, String title, String gameVersion,
+                                        String loader, JSONObject version) {
+        String versionNumber = version.optString("version_number", "نسخة");
+        int dependencies = countRequiredDependencies(version.optJSONArray("dependencies"));
+        String message = "هيتم تنزيل " + title + " (" + versionNumber + ") داخل البروفايل الحالي."
+                + (dependencies > 0 ? "\nهيتم تنزيل " + dependencies + " اعتماد مطلوب كمان." : "")
+                + "\nكل الملفات هتتراجع ببصمتها قبل التثبيت.";
+        new AlertDialog.Builder(this)
+                .setTitle("تأكيد التنزيل")
+                .setMessage(message)
+                .setNegativeButton("إلغاء", null)
+                .setPositiveButton("تنزيل وتثبيت", (dialog, which) ->
+                        downloadModrinthVersion(contentType, title, gameVersion, loader, version))
+                .show();
+    }
+
+    private void downloadModrinthVersion(String contentType, String title, String gameVersion,
+                                        String loader, JSONObject version) {
+        if (contentDownloadBusy) return;
+        contentDownloadBusy = true;
+        TextView status = new TextView(this);
+        status.setText("جاري تنزيل " + title + " والتحقق من الملفات...");
+        status.setTextColor(0xFF8AE9AD);
+        status.setTextSize(12);
+        status.setPadding(0, uiDp(12), 0, uiDp(12));
+        contentScreenContent.addView(status);
+        appendLog("INFO", "Starting Modrinth download: " + title);
+        executor.execute(() -> {
+            try {
+                File directory = getProfileContentDirectory(contentType);
+                List<String> installed = ModrinthClient.installVersion(
+                        version, directory, contentType, loader, gameVersion);
+                runOnUiThread(() -> {
+                    contentDownloadBusy = false;
+                    appendLog("INFO", "Installed Modrinth content " + title + ": " + installed);
+                    Toast.makeText(this, "تم تثبيت " + installed.size() + " ملف بنجاح.",
+                            Toast.LENGTH_LONG).show();
+                    showContentCategory(contentType);
+                });
+            } catch (Exception error) {
+                runOnUiThread(() -> {
+                    contentDownloadBusy = false;
+                    status.setText("فشل التنزيل: " + error.getMessage());
+                    appendLog("ERROR", "Modrinth install failed: " + error.getMessage());
+                    Toast.makeText(this, "فشل تنزيل المحتوى: " + error.getMessage(),
+                            Toast.LENGTH_LONG).show();
+                });
+            }
+        });
+    }
+
     private String readableFileSize(long bytes) {
         if (bytes < 1024L) return bytes + " B";
         if (bytes < 1024L * 1024L) return String.format(Locale.US, "%.1f KB", bytes / 1024.0);
@@ -1000,7 +1297,7 @@ public class MainActivity extends Activity {
     }
 
     private String contentTypeLabel(String type) {
-        if ("mods".equals(type)) return "مودات Fabric";
+        if ("mods".equals(type)) return "المودات";
         if ("resourcepacks".equals(type)) return "حزم الموارد";
         if ("shaderpacks".equals(type)) return "الشيدرز";
         return "العوالم والخرائط";
