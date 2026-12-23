@@ -2375,6 +2375,12 @@ public class MainActivity extends Activity {
                 try {
                     File marker = entry.getAbsoluteFile();
                     if (!marker.equals(marker.getCanonicalFile()) || marker.length() > 128L) continue;
+                    String prefix = ".world-reservation-";
+                    String targetName = marker.getName().substring(prefix.length(),
+                            marker.getName().length() - 4);
+                    if (!targetName.matches("[A-Za-z0-9][A-Za-z0-9._-]{0,99}")
+                            || !marker.equals(worldReservationFile(directory, targetName))
+                            || !directory.equals(marker.getCanonicalFile().getParentFile())) continue;
                     byte[] data = new byte[(int) marker.length()];
                     try (InputStream input = new FileInputStream(marker)) {
                         int offset = 0;
@@ -2384,18 +2390,12 @@ public class MainActivity extends Activity {
                             offset += count;
                         }
                     }
-                    String targetName = new String(data, "UTF-8");
-                    if (!targetName.matches("[A-Za-z0-9][A-Za-z0-9._-]{0,99}")
-                            || !marker.equals(worldReservationFile(directory, targetName))
-                            || !marker.equals(marker.getCanonicalFile())) continue;
+                    if (data.length != 0 && !targetName.equals(new String(data, "UTF-8"))) continue;
                     File target = new File(directory, targetName).getAbsoluteFile();
                     if (!target.equals(target.getCanonicalFile())
                             || !directory.equals(target.getParentFile())) continue;
-                    if (target.isDirectory() && isDirectoryEmpty(target)) {
-                        if (!target.delete()) continue;
-                    }
-                    if (!target.exists() && marker.delete()) cleaned++;
-                    else if (target.isDirectory() && !isDirectoryEmpty(target) && marker.delete()) cleaned++;
+                    if (target.isDirectory() && isDirectoryEmpty(target) && !target.delete()) continue;
+                    if (marker.delete()) cleaned++;
                 } catch (IOException ignored) { }
                 continue;
             }
@@ -2576,7 +2576,27 @@ public class MainActivity extends Activity {
     private void deleteWorldReservation(File reservation) {
         if (reservation == null || !reservation.isFile()) return;
         try {
-            if (reservation.equals(reservation.getCanonicalFile())) reservation.delete();
+            File canonical = reservation.getCanonicalFile();
+            if (!reservation.equals(canonical) || canonical.getParentFile() == null) return;
+            String name = canonical.getName();
+            String prefix = ".world-reservation-";
+            if (!name.startsWith(prefix) || !name.endsWith(".tmp")) return;
+            String targetName = name.substring(prefix.length(), name.length() - 4);
+            if (!targetName.matches("[A-Za-z0-9][A-Za-z0-9._-]{0,99}")
+                    || canonical.length() > 128L) return;
+            byte[] data = new byte[(int) canonical.length()];
+            try (InputStream input = new FileInputStream(canonical)) {
+                int offset = 0;
+                while (offset < data.length) {
+                    int count = input.read(data, offset, data.length - offset);
+                    if (count < 0) return;
+                    offset += count;
+                }
+            }
+            if (data.length == 0
+                    || targetName.equals(new String(data, "UTF-8"))) {
+                canonical.delete();
+            }
         } catch (IOException ignored) { }
     }
 
