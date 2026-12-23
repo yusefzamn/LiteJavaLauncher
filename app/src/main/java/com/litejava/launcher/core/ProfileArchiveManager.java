@@ -125,8 +125,14 @@ public final class ProfileArchiveManager {
             }
 
             JSONObject metadata = readMetadata(metadataFile);
-            validateImportedMetadata(metadata, newId);
-            metadata.put("importedAt", System.currentTimeMillis());
+            try {
+                validateImportedMetadata(metadata, newId);
+                metadata.put("importedAt", System.currentTimeMillis());
+            } catch (IOException error) {
+                throw error;
+            } catch (Exception error) {
+                throw new IOException("Profile archive metadata could not be normalized", error);
+            }
             writeMetadata(metadataFile, metadata);
 
             // Ensure the common profile directories exist after restoring older archives.
@@ -154,7 +160,7 @@ public final class ProfileArchiveManager {
 
 
     private static void validateImportedMetadata(JSONObject metadata, String newId)
-            throws IOException {
+            throws Exception {
         String name = readOptionalString(metadata, "name", newId);
         name = name.trim();
         if (name.isEmpty() || name.length() > 80 || containsControlCharacters(name)) {
