@@ -1007,7 +1007,7 @@ public class GameActivity extends Activity implements SurfaceHolder.Callback {
     private void performHudHaptic(View target) {
         if (target == null || prefs == null
                 || !prefs.getBoolean("hud_vibration_enabled", true)) return;
-        target.performHapticFeedback(android.view.HapticFeedbackConstants.KEYBOARD_TAP);
+        target.performHapticFeedback(android.view.HapticFeedbackConstants.VIRTUAL_KEY);
     }
 
     private void loadLayout() {
