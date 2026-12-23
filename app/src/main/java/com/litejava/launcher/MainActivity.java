@@ -186,7 +186,7 @@ public class MainActivity extends Activity {
         applySelectedProfileSettingsToUi();
 
         // Restore the last selected version immediately; the online manifest may still be loading.
-        String savedVersion = profileString("minecraftVersion", prefs.getString(PREF_MINECRAFT_VERSION, ""));
+        String savedVersion = profileString("minecraftVersion", "");
         if (!savedVersion.isEmpty()) versionPicker.setText(savedVersion, false);
         refreshDashboardSummary();
         versionPicker.addTextChangedListener(new TextWatcher() {
@@ -342,8 +342,7 @@ public class MainActivity extends Activity {
 
     /** Continuous Pojav-style factor applied to the measured full-screen SurfaceView. */
     private void setupScaleFactor() {
-        int saved = profileInt("resolutionScalePercent", prefs.getInt(PREF_SCALE_FACTOR,
-                prefs.getInt("render_scale_percent", SCALE_DEFAULT_PERCENT)));
+        int saved = profileInt("resolutionScalePercent", SCALE_DEFAULT_PERCENT);
         saved = Math.max(SCALE_MIN_PERCENT, Math.min(SCALE_MAX_PERCENT, saved));
         // One-time migration from the former discrete resolution selector.
         prefs.edit().putInt(PREF_SCALE_FACTOR, saved).remove("render_scale_percent").apply();
@@ -376,7 +375,7 @@ public class MainActivity extends Activity {
 
     private void setupFpsLimit() {
         seekFps.setMax(FPS_LIMITS.length - 1);
-        int savedFps = profileInt("fpsLimit", prefs.getInt(PREF_FPS_LIMIT, 45));
+        int savedFps = profileInt("fpsLimit", 45);
         int selected = 1;
         for (int i = 0; i < FPS_LIMITS.length; i++) {
             if (FPS_LIMITS[i] == savedFps) {
@@ -385,7 +384,7 @@ public class MainActivity extends Activity {
             }
         }
         seekFps.setProgress(selected);
-        checkVsync.setChecked(profileBoolean("fpsVsync", prefs.getBoolean(PREF_FPS_VSYNC, false)));
+        checkVsync.setChecked(profileBoolean("fpsVsync", false));
         updateFpsSummary();
 
         seekFps.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
@@ -430,7 +429,7 @@ public class MainActivity extends Activity {
         adapter.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item);
         graphicsApiPicker.setAdapter(adapter);
 
-        String saved = profileString("graphicsApi", prefs.getString(PREF_GRAPHICS_API, "auto"));
+        String saved = profileString("graphicsApi", "auto");
         int selected = 0;
         for (int i = 0; i < GRAPHICS_API_VALUES.length; i++) {
             if (GRAPHICS_API_VALUES[i].equals(saved)) {
@@ -2056,7 +2055,7 @@ public class MainActivity extends Activity {
         adapter.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item);
         javaVersionPicker.setAdapter(adapter);
 
-        String saved = profileString("javaRuntime", prefs.getString(PREF_JAVA_SELECTION, "auto"));
+        String saved = profileString("javaRuntime", "auto");
         int position = 0;
         if (!"auto".equals(saved)) {
             try {
@@ -2093,7 +2092,7 @@ public class MainActivity extends Activity {
     private int resolveJavaRuntimeVersion(MinecraftInstaller installer,
                                           MinecraftInstaller.VersionInfo choice) throws Exception {
         return resolveJavaRuntimeVersion(installer, choice,
-                profileString("javaRuntime", prefs.getString(PREF_JAVA_SELECTION, "auto")));
+                profileString("javaRuntime", "auto"));
     }
 
     private int resolveJavaRuntimeVersion(MinecraftInstaller installer,
@@ -2132,7 +2131,7 @@ public class MainActivity extends Activity {
         }
         tvJavaVersions.setText(status.toString());
 
-        String selected = profileString("javaRuntime", prefs.getString(PREF_JAVA_SELECTION, "auto"));
+        String selected = profileString("javaRuntime", "auto");
         tvJavaStatus.setText("وضع الاختيار: " +
                 ("auto".equals(selected) ? "تلقائي حسب إصدار Minecraft" : "Java " + selected));
     }
@@ -2141,7 +2140,7 @@ public class MainActivity extends Activity {
         if (busy) return;
 
         final MinecraftInstaller.VersionInfo choice = selectedVersion();
-        final String selection = profileString("javaRuntime", prefs.getString(PREF_JAVA_SELECTION, "auto"));
+        final String selection = profileString("javaRuntime", "auto");
         if ("auto".equals(selection) && choice == null) {
             Toast.makeText(this,
                     "اختار إصدار Minecraft أولاً لتحديد Java المناسبة تلقائياً.",
@@ -2252,7 +2251,7 @@ public class MainActivity extends Activity {
     }
 
     private void runDiagnostics() {
-        String selected = profileString("javaRuntime", prefs.getString(PREF_JAVA_SELECTION, "auto"));
+        String selected = profileString("javaRuntime", "auto");
         MinecraftInstaller.VersionInfo choice = selectedVersion();
 
         if ("auto".equals(selected) && choice == null) {
@@ -2369,7 +2368,7 @@ public class MainActivity extends Activity {
                     }
                     versionPicker.setAdapter(new ArrayAdapter<>(this,
                             android.R.layout.simple_dropdown_item_1line, labels));
-                    String savedVersion = profileString("minecraftVersion", prefs.getString(PREF_MINECRAFT_VERSION, ""));
+                    String savedVersion = profileString("minecraftVersion", "");
                     String selectedLabel = null;
                     if (!savedVersion.isEmpty()) {
                         for (MinecraftInstaller.VersionInfo v : found) {
@@ -2416,7 +2415,7 @@ public class MainActivity extends Activity {
 
         // The saved version can be launched from local metadata before the remote list loads.
         String candidate = text.isEmpty()
-                ? profileString("minecraftVersion", prefs.getString(PREF_MINECRAFT_VERSION, "")) : text;
+                ? profileString("minecraftVersion", "") : text;
         if (candidate.isEmpty()
                 || !candidate.matches("[A-Za-z0-9._-]+")) return null;
 
@@ -2540,9 +2539,10 @@ public class MainActivity extends Activity {
         try {
             String id = prefs.getString(PREF_INSTANCE_ID, "default");
             org.json.JSONObject metadata = instanceManager.getMetadata(id);
-            if ("minecraftVersion".equals(key)) {
-                String version = metadata.optString("minecraftVersion", "");
-                if (!version.isEmpty()) return version;
+            if ("minecraftVersion".equals(key) && metadata.has("minecraftVersion")) {
+                // An explicitly empty version belongs to this profile; never borrow another
+                // profile's legacy SharedPreferences value as a fallback.
+                return metadata.optString("minecraftVersion", "");
             }
             org.json.JSONObject settings = metadata.optJSONObject("settings");
             return settings != null && settings.has(key) ? settings.get(key) : fallback;
@@ -2635,7 +2635,7 @@ public class MainActivity extends Activity {
     }
 
     private int selectedProfileRamMb() {
-        int fallback = prefs.getInt(PREF_RAM, recommendedRamMb());
+        int fallback = recommendedRamMb();
         if (instanceManager == null) return fallback;
         try {
             String id = prefs.getString(PREF_INSTANCE_ID, "default");
@@ -2959,8 +2959,8 @@ public class MainActivity extends Activity {
                                     prefs.getString(PREF_INSTANCE_ID, "default"), id, name);
                         } else {
                             instanceManager.createInstance(id, name,
-                                    profileString("minecraftVersion", prefs.getString(PREF_MINECRAFT_VERSION, "")),
-                                    "vanilla", prefs.getInt(PREF_RAM, recommendedRamMb()));
+                                    profileString("minecraftVersion", ""),
+                                    "vanilla", selectedProfileRamMb());
                         }
                         prefs.edit().putString(PREF_INSTANCE_ID, id).apply();
                         appendLog("INFO", (clone ? "تم نسخ" : "تم إنشاء")
@@ -3076,8 +3076,9 @@ public class MainActivity extends Activity {
     private void shareCrashReport() {
         File log = new File(android.os.Environment.getExternalStorageDirectory(),
                 "LiteJavaLauncher/jvm.log");
-        String version = prefs.getString(PREF_MINECRAFT_VERSION, "غير محدد");
-        String javaSelection = profileString("javaRuntime", prefs.getString(PREF_JAVA_SELECTION, "auto"));
+        String version = profileString("minecraftVersion", "");
+        if (version.isEmpty()) version = "غير محدد";
+        String javaSelection = profileString("javaRuntime", "auto");
         String javaVersion = "auto".equals(javaSelection) ? "تلقائي" : javaSelection;
         StringBuilder report = new StringBuilder();
         String profileId = prefs.getString(PREF_INSTANCE_ID, "default");
