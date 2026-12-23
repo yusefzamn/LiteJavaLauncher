@@ -938,7 +938,7 @@ public class MainActivity extends Activity {
 
     /** Offers stable Fabric builds for the currently selected vanilla release. */
     private void installFabricForSelectedVersion() {
-        if (!ensureStoragePermissions() || busy) return;
+        if (!ensureStoragePermissions() || busy || versionsLoading) return;
         MinecraftInstaller.VersionInfo selected = selectedVersion();
         if (selected == null || !"release".equals(selected.type)) {
             Toast.makeText(this, "اختار إصدار Minecraft أصلي من القائمة الأول.", Toast.LENGTH_LONG).show();
@@ -1042,7 +1042,7 @@ public class MainActivity extends Activity {
 
     /** Offers compatible Quilt builds for the currently selected vanilla release. */
     private void installQuiltForSelectedVersion() {
-        if (!ensureStoragePermissions() || busy) return;
+        if (!ensureStoragePermissions() || busy || versionsLoading) return;
         MinecraftInstaller.VersionInfo selected = selectedVersion();
         if (selected == null || !"release".equals(selected.type)) {
             Toast.makeText(this, "اختار إصدار Minecraft أصلي من القائمة الأول.", Toast.LENGTH_LONG).show();
@@ -2795,7 +2795,7 @@ public class MainActivity extends Activity {
         if (btnInstallFabric == null || btnInstallQuilt == null) return;
         MinecraftInstaller.VersionInfo selected = selectedVersion();
         boolean stableVanilla = selected != null && "release".equals(selected.type);
-        boolean enabled = stableVanilla && !busy;
+        boolean enabled = stableVanilla && !busy && !versionsLoading;
         setControlEnabled(btnInstallFabric, enabled);
         setControlEnabled(btnInstallQuilt, enabled);
         float alpha = enabled ? 1.0f : 0.55f;
@@ -3130,6 +3130,7 @@ public class MainActivity extends Activity {
     private void loadVersions() {
         if (!ensureStoragePermissions() || versionsLoading) return;
         versionsLoading = true;
+        refreshLoaderInstallButtons();
         btnRefresh.setEnabled(false);
         versionPicker.setEnabled(false);
         appendLog("INFO", "جارٍ تحديث قائمة إصدارات Minecraft...");
@@ -3189,6 +3190,7 @@ public class MainActivity extends Activity {
             } catch (Exception e) {
                 postToUi(() -> {
                     versionsLoading = false;
+                    refreshLoaderInstallButtons();
                     btnRefresh.setEnabled(!busy);
                     versionPicker.setEnabled(!busy);
                     appendLog("ERROR", "تعذر جلب الإصدارات: " + e.getMessage());

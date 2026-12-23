@@ -340,6 +340,7 @@
 
                 <Button
                     android:id="@+id/btnInstallFabric"
+                    android:contentDescription="تثبيت Fabric على إصدار Minecraft مستقر متوافق."
                     android:layout_width="0dp"
                     android:layout_height="46dp"
                     android:layout_weight="1"
@@ -355,6 +356,7 @@
 
                 <Button
                     android:id="@+id/btnInstallQuilt"
+                    android:contentDescription="تثبيت Quilt على إصدار Minecraft مستقر متوافق."
                     android:layout_width="0dp"
                     android:layout_height="46dp"
                     android:layout_weight="1"
@@ -395,7 +397,7 @@
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:layout_marginTop="5dp"
-                android:text="تثبيت المودات متاح حاليًا لبروفايلات Fabric وQuilt."
+                android:text="تثبيت Fabric وQuilt متاح لإصدارات Minecraft المستقرة فقط. المودات تتطلب بروفايل Fabric أو Quilt."
                 android:textColor="#91AA99"
                 android:textSize="11sp" />
 

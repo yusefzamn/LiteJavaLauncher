@@ -25,7 +25,7 @@ This branch evolves the existing launcher without replacing the known-good runti
 - Archive import uses a staging directory, validates metadata and path containment, rejects traversal and duplicate paths, and enforces entry and expanded-size limits. The restore dialog applies the entered name as the imported profile's display name while generating a separate validated folder ID. Each extracted file is flushed and synced before the staging profile is atomically published. Extraction rechecks canonical paths after directory creation and before opening each file, and imported `instance.json` is itself synced and atomically replaced without deleting the previous staging metadata first. Local world ZIP extraction and manually imported content archives likewise sync each staged file before committing its final path.
 - Archives contain only the selected profile; shared libraries, assets, and Java runtimes are deliberately excluded.
 
-- The official Minecraft catalog includes stable releases, snapshots, old beta, and old alpha channels. Each entry retains its Mojang type for display and compatibility checks; Fabric/Quilt installer actions remain restricted to stable releases.
+- The official Minecraft catalog includes stable releases, snapshots, old beta, and old alpha channels. Each entry retains its Mojang type for display and compatibility checks; Fabric/Quilt installer actions remain restricted to stable releases. The Home buttons also remain disabled while the version manifest is loading, and their labels explain the stable-release requirement before a user taps them.
 
 ## Current integration boundary
 
