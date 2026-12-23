@@ -3060,9 +3060,11 @@ public class MainActivity extends Activity {
     private File selectedProfileCrashReportsDirectory(String profileId) throws IOException {
         if (instanceManager == null) throw new IOException("Profile manager is unavailable");
         File gameDir = instanceManager.getGameDirectory(profileId);
-        File reports = new File(gameDir, "crash-reports").getCanonicalFile();
+        File requestedReports = new File(gameDir, "crash-reports").getAbsoluteFile();
+        File reports = requestedReports.getCanonicalFile();
         String root = gameDir.getCanonicalPath() + File.separator;
-        if (!reports.getCanonicalPath().startsWith(root)) {
+        if (!requestedReports.equals(reports)
+                || !reports.getCanonicalPath().startsWith(root)) {
             throw new IOException("Crash report path escaped the selected profile");
         }
         if (!reports.isDirectory() && !reports.mkdirs()) {
