@@ -2808,6 +2808,11 @@ public class MainActivity extends Activity {
                             int ramMb = Integer.parseInt(ram.getText().toString().trim());
                             instanceManager.updateMetadata(profileId, name.getText().toString(),
                                     version.getText().toString(), loader.getText().toString(), ramMb);
+                            if (profileId.equals(prefs.getString(PREF_INSTANCE_ID, "default"))) {
+                                prefs.edit().putString(PREF_MINECRAFT_VERSION,
+                                        version.getText().toString().trim()).putInt(PREF_RAM, ramMb).apply();
+                                applySelectedProfileSettingsToUi();
+                            }
                             appendLog("INFO", "تم تحديث بيانات البروفايل: " + profileId);
                             Toast.makeText(this, "تم حفظ بيانات البروفايل.", Toast.LENGTH_LONG).show();
                             showProfileActions(profileId);
