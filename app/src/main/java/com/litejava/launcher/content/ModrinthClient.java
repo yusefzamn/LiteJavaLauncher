@@ -385,6 +385,7 @@ public final class ModrinthClient {
             boolean forge = false;
             boolean neoforge = false;
             boolean resourcePack = false;
+            boolean shaderProgram = false;
             while (entries.hasMoreElements()) {
                 ZipEntry entry = entries.nextElement();
                 if (++count > 30000) throw new IOException("الأرشيف فيه عناصر أكتر من الحد المسموح.");
@@ -396,6 +397,14 @@ public final class ModrinthClient {
                 if ("META-INF/mods.toml".equalsIgnoreCase(name)) forge = true;
                 if ("META-INF/neoforge.mods.toml".equalsIgnoreCase(name)) neoforge = true;
                 if ("pack.mcmeta".equals(name)) resourcePack = true;
+                String lowerName = name.toLowerCase(Locale.ROOT);
+                if (lowerName.startsWith("shaders/")
+                        && (lowerName.endsWith(".vsh") || lowerName.endsWith(".fsh")
+                        || lowerName.endsWith(".gsh") || lowerName.endsWith(".csh")
+                        || lowerName.endsWith(".tcs") || lowerName.endsWith(".tes")
+                        || lowerName.endsWith(".glsl"))) {
+                    shaderProgram = true;
+                }
             }
             if (count == 0) throw new IOException("الملف المضغوط فارغ.");
             if ("mods".equals(contentType)) {
@@ -409,6 +418,8 @@ public final class ModrinthClient {
                 }
             } else if ("resourcepacks".equals(contentType) && !resourcePack) {
                 throw new IOException("حزمة الموارد مفيهاش pack.mcmeta في جذر الملف.");
+            } else if ("shaderpacks".equals(contentType) && !shaderProgram) {
+                throw new IOException("حزمة الشيدر مفيهاش ملفات تظليل معروفة داخل مجلد shaders.");
             }
         } catch (java.util.zip.ZipException error) {
             throw new IOException("الملف تالف أو مش ZIP/JAR صالح.", error);
