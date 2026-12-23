@@ -842,7 +842,10 @@ public class MainActivity extends Activity {
         button.setBackgroundResource(primary ? R.drawable.bg_btn_play : R.drawable.bg_btn_secondary);
         button.setMinHeight(uiDp(48));
         button.setPadding(uiDp(10), uiDp(6), uiDp(10), uiDp(6));
-        button.setOnClickListener(listener);
+        button.setOnClickListener(v -> {
+            if (busy) return;
+            listener.onClick(v);
+        });
         return button;
     }
 
@@ -1155,7 +1158,10 @@ public class MainActivity extends Activity {
         card.setContentDescription(accessibleLabel);
         card.setClickable(true);
         card.setFocusable(true);
-        card.setOnClickListener(listener);
+        card.setOnClickListener(v -> {
+            if (busy) return;
+            listener.onClick(v);
+        });
     }
 
     private void addPickerCardGap(LinearLayout parent) {
@@ -2244,14 +2250,32 @@ public class MainActivity extends Activity {
 
     private void setBusy(boolean value) {
         busy = value;
-        btnPlay.setEnabled(!value);
-        btnRefresh.setEnabled(!value);
-        btnInstallJava.setEnabled(!value);
-        btnCheckJava.setEnabled(!value);
-        btnInstallFabric.setEnabled(!value);
-        btnManageMods.setEnabled(!value);
-        btnContentHub.setEnabled(!value);
-        javaVersionPicker.setEnabled(!value);
+        setControlEnabled(btnPlay, !value);
+        setControlEnabled(btnRefresh, !value);
+        setControlEnabled(btnInstallJava, !value);
+        setControlEnabled(btnCheckJava, !value);
+        setControlEnabled(btnInstallFabric, !value);
+        setControlEnabled(btnInstallQuilt, !value);
+        setControlEnabled(btnManageMods, !value);
+        setControlEnabled(btnContentHub, !value);
+        setControlEnabled(btnDiagnostics, !value);
+        setControlEnabled(btnExportLogs, !value);
+        setControlEnabled(btnClearLogs, !value);
+        setControlEnabled(btnShareCrashReport, !value);
+        setControlEnabled(versionPicker, !value);
+        setControlEnabled(javaVersionPicker, !value);
+        setControlEnabled(seekRam, !value);
+        setControlEnabled(seekScale, !value);
+        setControlEnabled(seekFps, !value);
+        setControlEnabled(checkVsync, !value);
+        setControlEnabled(graphicsApiPicker, !value);
+        setControlEnabled(accountModePicker, !value);
+        setControlEnabled(offlineAccountsPicker, !value);
+        setControlEnabled(offlinePlayerName, !value);
+    }
+
+    private void setControlEnabled(View control, boolean enabled) {
+        if (control != null) control.setEnabled(enabled);
     }
 
     // ---------- Java runtime ----------
