@@ -2622,8 +2622,13 @@ public class MainActivity extends Activity {
                 File directory = instanceManager.getContentDirectory(targetProfileId, contentType);
                 List<String> installed = ModrinthClient.installVersion(
                         version, directory, contentType, loader, gameVersion);
-                saveContentPresentationMetadata(targetProfileId, contentType, installed,
-                        title, projectId, iconUrl);
+                try {
+                    saveContentPresentationMetadata(targetProfileId, contentType, installed,
+                            title, projectId, iconUrl);
+                } catch (IOException metadataError) {
+                    appendLogToProfile("WARN", "Installed content but could not save thumbnail metadata: "
+                            + metadataError.getMessage(), targetProfileId);
+                }
                 postToUi(() -> {
                     contentDownloadBusy = false;
                     setBusy(false);
@@ -4586,7 +4591,14 @@ public class MainActivity extends Activity {
         if (busy) return;
         final MinecraftInstaller.VersionInfo choice = selectedVersion();
         if (choice == null) {
-            String selectedId = profileString("minecraftVersion", "");
+            String selectedId = versionPicker == null ? "" : versionPicker.getText().toString().trim();
+            for (MinecraftInstaller.VersionInfo listed : versions) {
+                if (listed.toString().equals(selectedId) || listed.id.equals(selectedId)) {
+                    selectedId = listed.id;
+                    break;
+                }
+            }
+            if (selectedId.isEmpty()) selectedId = profileString("minecraftVersion", "");
             try {
                 String detected = detectInstalledLoader(readSharedVersionMetadata(selectedId));
                 if ("forge".equals(detected) || "neoforge".equals(detected)) {
