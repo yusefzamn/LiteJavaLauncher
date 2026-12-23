@@ -64,7 +64,7 @@ import java.util.Set;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
-/** Single scrolling page: Java, Minecraft version, performance, account and logs. */
+/** LiteJava V2 dashboard and launcher controls. */
 public class MainActivity extends Activity {
     private static final int REQ_EXPORT_LOG = 104;
     private static final int REQ_STORAGE_PERMISSION = 705;
@@ -1871,17 +1871,49 @@ public class MainActivity extends Activity {
     }
 
     private void showProfileActions(String profileId) {
-        final String[] actions = {"تعديل بيانات البروفايل", "نسخ البروفايل", "تصدير نسخة ZIP", "حذف البروفايل"};
-        new AlertDialog.Builder(this)
-                .setTitle("إدارة البروفايل: " + profileId)
-                .setItems(actions, (dialog, which) -> {
-                    if (which == 0) editProfileMetadata(profileId);
-                    else if (which == 1) promptInstanceName(true);
-                    else if (which == 2) chooseProfileExport(profileId);
-                    else if (which == 3) confirmDeleteProfile(profileId);
-                })
-                .setNegativeButton("رجوع", (dialog, which) -> showInstanceManager())
-                .show();
+        final String[] titles = {
+                "تعديل بيانات البروفايل",
+                "نسخ البروفايل",
+                "تصدير نسخة ZIP",
+                "حذف البروفايل"
+        };
+        final String[] subtitles = {
+                "غيّر الاسم والإصدار والـ loader والرام",
+                "اعمل نسخة مستقلة من إعداداتك وعالمك",
+                "احفظ البروفايل في ملف تقدر تنقله",
+                "إزالة البروفايل وملفاته من الجهاز"
+        };
+        final String[] glyphs = {"✎", "▣", "⇧", "×"};
+        LinearLayout panel = new LinearLayout(this);
+        panel.setOrientation(LinearLayout.VERTICAL);
+        panel.setPadding(uiDp(16), uiDp(6), uiDp(16), uiDp(4));
+
+        AlertDialog dialog = new AlertDialog.Builder(this)
+                .setTitle("إدارة البروفايل")
+                .setNegativeButton("رجوع", (d, which) -> showInstanceManager())
+                .create();
+
+        for (int i = 0; i < titles.length; i++) {
+            final int action = i;
+            LinearLayout card = createLauncherPickerCard(glyphs[i], titles[i], subtitles[i]);
+            if (i == 3) card.setBackgroundResource(R.drawable.bg_dashboard_tile_accent);
+            card.setOnClickListener(v -> {
+                dialog.dismiss();
+                if (action == 0) editProfileMetadata(profileId);
+                else if (action == 1) promptInstanceName(true);
+                else if (action == 2) chooseProfileExport(profileId);
+                else confirmDeleteProfile(profileId);
+            });
+            panel.addView(card, new LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT));
+            if (i < titles.length - 1) addPickerCardGap(panel);
+        }
+
+        ScrollView scroll = new ScrollView(this);
+        scroll.setFillViewport(false);
+        scroll.addView(panel);
+        dialog.setView(scroll, uiDp(18), uiDp(6), uiDp(18), uiDp(8));
+        dialog.show();
     }
 
     private void editProfileMetadata(String profileId) {
