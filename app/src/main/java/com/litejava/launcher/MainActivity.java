@@ -1989,7 +1989,6 @@ public class MainActivity extends Activity {
                 deleteContentTree(staging);
             }
             done = true;
-            appendLogToProfile("INFO", "Imported world: " + target.getName(), profileId);
         } finally {
             if (!done && staging.exists()) {
                 try { deleteContentTree(staging); } catch (Exception ignored) { }
