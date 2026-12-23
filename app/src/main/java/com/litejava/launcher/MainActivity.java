@@ -3462,11 +3462,11 @@ public class MainActivity extends Activity {
     }
 
     private String sanitizeDiagnosticLine(String line) {
-        if (line.matches("(?i).*(access[_-]?token|refresh[_-]?token|client[_-]?secret|api[_-]?key|authorization|password|passwd|bearer|cookie|set-cookie)\\s*[:=].*")) {
+        if (line.matches("(?i).*(access[_-]?token|refresh[_-]?token|token|code|secret|client[_-]?secret|api[_-]?key|authorization|password|passwd|bearer|cookie|set-cookie)\\s*[:=].*")) {
             return "[REDACTED: sensitive value]";
         }
-        return line.replaceAll("(?i)((?:access|refresh)[_-]?token|client[_-]?secret|api[_-]?key|password|passwd|authorization|cookie)=([^&\\s]+)", "$1=[REDACTED]")
-                .replaceAll("(?i)(--(?:access|refresh)[_-]?token\\s+)\\S+", "$1[REDACTED]")
+        return line.replaceAll("(?i)((?:access|refresh)[_-]?token|token|code|secret|client[_-]?secret|api[_-]?key|password|passwd|authorization|cookie)=([^&\\s]+)", "$1=[REDACTED]")
+                .replaceAll("(?i)(--(?:access|refresh)?[_-]?(?:token|code|secret|password)\\s+)\\S+", "$1[REDACTED]")
                 .replaceAll("(?i)Bearer\\s+[A-Za-z0-9._~+/=-]+", "Bearer [REDACTED]")
                 .replaceAll("[A-Z0-9._%+-]+@[A-Z0-9.-]+\\.[A-Z]{2,}", "[EMAIL REDACTED]");
     }
