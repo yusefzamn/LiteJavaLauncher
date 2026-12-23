@@ -467,6 +467,39 @@
         </LinearLayout>
 
         <LinearLayout
+            android:id="@+id/pageLibrary"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:orientation="vertical"
+            android:layoutDirection="rtl"
+            android:paddingBottom="28dp"
+            android:visibility="gone">
+            <TextView
+                android:id="@+id/tvLibraryPageTitle"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="10dp"
+                android:text="مكتبة المظاهر"
+                android:textColor="#F0F8F1"
+                android:textSize="22sp"
+                android:textStyle="bold" />
+            <TextView
+                android:id="@+id/tvLibraryPageSubtitle"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="6dp"
+                android:layout_marginBottom="16dp"
+                android:text="سكناتك وكاباتك في مكان واحد."
+                android:textColor="#9FB8A5"
+                android:textSize="12sp" />
+            <LinearLayout
+                android:id="@+id/libraryScreenContent"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:orientation="vertical" />
+        </LinearLayout>
+
+        <LinearLayout
             android:id="@+id/pageSettings"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
@@ -961,7 +994,7 @@
             android:drawablePadding="3dp"
             android:text="البروفايلات"
             android:textColor="#9EB5A5"
-            android:textSize="10sp"
+            android:textSize="9sp"
             android:gravity="center"
             android:clickable="true"
             android:focusable="true"
@@ -984,6 +1017,24 @@
             android:includeFontPadding="false"
             android:contentDescription="المحتوى" />
         <TextView
+            android:id="@+id/navLibrary"
+            android:layout_width="0dp"
+            android:layout_height="64dp"
+            android:layout_weight="1"
+            android:layout_marginLeft="4dp"
+            android:layout_marginRight="4dp"
+            android:background="@drawable/bg_nav_idle"
+            android:drawableTop="@drawable/ic_nav_library"
+            android:drawablePadding="3dp"
+            android:text="المكتبة"
+            android:textColor="#9EB5A5"
+            android:textSize="9sp"
+            android:gravity="center"
+            android:clickable="true"
+            android:focusable="true"
+            android:includeFontPadding="false"
+            android:contentDescription="مكتبة السكنات والكابات" />
+        <TextView
             android:id="@+id/navSettings"
             android:layout_width="0dp"
             android:layout_height="64dp"
@@ -995,7 +1046,7 @@
             android:drawablePadding="3dp"
             android:text="الإعدادات"
             android:textColor="#9EB5A5"
-            android:textSize="10sp"
+            android:textSize="9sp"
             android:gravity="center"
             android:clickable="true"
             android:focusable="true"
