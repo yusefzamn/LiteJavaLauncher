@@ -28,7 +28,11 @@ public final class InstanceManager {
 
     public InstanceManager(File launcherDataRoot) throws IOException {
         if (launcherDataRoot == null) throw new IllegalArgumentException("launcherDataRoot is null");
+        File requestedDataRoot = launcherDataRoot.getAbsoluteFile();
         File dataRoot = launcherDataRoot.getCanonicalFile();
+        if (!requestedDataRoot.equals(dataRoot) || !dataRoot.isDirectory()) {
+            throw new IOException("Symbolic links are not allowed for launcher data root");
+        }
         File requestedRoot = new File(dataRoot, "instances").getAbsoluteFile();
         File root = requestedRoot.getCanonicalFile();
         if (!requestedRoot.equals(root) || !root.getParentFile().equals(dataRoot)) {
@@ -40,8 +44,13 @@ public final class InstanceManager {
         instancesRoot = root;
     }
 
-    public File getInstancesRoot() {
-        return instancesRoot;
+    public File getInstancesRoot() throws IOException {
+        File absolute = instancesRoot.getAbsoluteFile();
+        File canonical = instancesRoot.getCanonicalFile();
+        if (!absolute.equals(canonical) || !canonical.isDirectory()) {
+            throw new IOException("Instances root changed or is no longer safe");
+        }
+        return canonical;
     }
 
     public synchronized File createInstance(String id, String name,
