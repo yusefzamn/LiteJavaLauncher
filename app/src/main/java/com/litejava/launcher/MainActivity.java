@@ -1610,6 +1610,10 @@ public class MainActivity extends Activity {
         labels.setOrientation(LinearLayout.VERTICAL);
         TextView name = new TextView(this);
         String filename = item.getName();
+        card.setContentDescription(
+                (CosmeticLibraryManager.SKINS.equals(type) ? "سكن " : "كاب ")
+                        + filename + "، " + readableFileSize(item.length())
+                        + "، اضغط لعرض المعاينة أو الحذف");
         int suffix = filename.lastIndexOf('-');
         name.setText(suffix > 0 ? filename.substring(0, suffix) : filename);
         name.setTextColor(0xFFF1F8F2);
@@ -3386,7 +3390,7 @@ public class MainActivity extends Activity {
                 boolean active = id.equals(selected);
                 String details = (version.isEmpty() ? "اختار إصدار" : "Minecraft " + version)
                         + "  •  " + loader + "  •  " + ram + " MB RAM"
-                        + (active ? "  •  شغال حاليًا" : "");
+                        + (active ? "  •  محدد دلوقتي" : "");
                 LinearLayout card = createLauncherPickerCard(
                         active ? "✓" : "▣", name, details);
                 if (active) card.setBackgroundResource(R.drawable.bg_dashboard_tile_accent);
