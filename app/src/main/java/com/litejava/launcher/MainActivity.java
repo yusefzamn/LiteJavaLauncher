@@ -1960,8 +1960,12 @@ public class MainActivity extends Activity {
                                     String profileId) throws Exception {
         String base = archiveName.substring(0, archiveName.length() - 4);
         File target = uniqueContentTarget(savesDirectory, base);
-        File staging = new File(savesDirectory, ".import-" + System.currentTimeMillis());
-        if (!staging.mkdirs()) throw new IOException("تعذر تجهيز مجلد استيراد العالم");
+        File staging = new File(savesDirectory, ".import-" + java.util.UUID.randomUUID())
+                .getAbsoluteFile();
+        if (!staging.getParentFile().equals(savesDirectory.getCanonicalFile())
+                || !staging.equals(staging.getCanonicalFile()) || !staging.mkdirs()) {
+            throw new IOException("تعذر تجهيز مجلد استيراد العالم بشكل آمن");
+        }
         boolean done = false;
         try {
             Set<String> seen = new HashSet<>();
