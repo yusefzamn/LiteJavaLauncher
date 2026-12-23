@@ -1761,7 +1761,7 @@ public class MainActivity extends Activity {
                     contentDownloadBusy = false;
                     appendLogToProfile("INFO", "Installed Modrinth content " + title + ": " + installed,
                             targetProfileId);
-                    Toast.makeText(this, "تم تثبيت " + installed.size() + " ملف في البروفايل "
+                    Toast.makeText(this, "تم تجهيز " + installed.size() + " ملف جديد أو موجود في البروفايل "
                             + targetProfileId + " بنجاح.", Toast.LENGTH_LONG).show();
                     if (targetProfileId.equals(prefs.getString(PREF_INSTANCE_ID, "default"))
                             && currentPage == PAGE_CONTENT) {
