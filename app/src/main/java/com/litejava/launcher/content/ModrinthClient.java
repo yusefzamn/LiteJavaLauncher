@@ -1,0 +1,550 @@
+package com.litejava.launcher.content;
+
+import org.json.JSONArray;
+import org.json.JSONException;
+import org.json.JSONObject;
+
+import java.io.ByteArrayOutputStream;
+import java.io.File;
+import java.io.FileInputStream;
+import java.io.FileOutputStream;
+import java.io.IOException;
+import java.io.InputStream;
+import java.io.OutputStream;
+import java.net.HttpURLConnection;
+import java.net.URL;
+import java.net.URLEncoder;
+import java.security.MessageDigest;
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.Enumeration;
+import java.util.HashSet;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Locale;
+import java.util.Set;
+import java.util.UUID;
+import java.util.zip.ZipEntry;
+import java.util.zip.ZipFile;
+
+/**
+ * Public Modrinth catalogue access for compatible mods, resource packs and shaders.
+ * All downloads are hash-verified and staged before being moved into a profile.
+ */
+public final class ModrinthClient {
+    private static final String API = "https://api.modrinth.com/v2";
+    private static final String USER_AGENT =
+            "yusefzamn/LiteJavaLauncher/2.0.0 (https://github.com/yusefzamn/LiteJavaLauncher)";
+    private static final int CONNECT_TIMEOUT_MS = 12000;
+    private static final int READ_TIMEOUT_MS = 25000;
+    private static final int MAX_JSON_BYTES = 8 * 1024 * 1024;
+    private static final long MAX_FILE_BYTES = 300L * 1024L * 1024L;
+    private static final long MAX_TOTAL_BYTES = 512L * 1024L * 1024L;
+    private static final int MAX_REQUIRED_DEPENDENCIES = 24;
+    private static final int MAX_DEPENDENCY_DEPTH = 8;
+
+    private ModrinthClient() { }
+
+    public static JSONArray searchProjects(String query, String projectType,
+                                           String gameVersion, String loader)
+            throws IOException {
+        if (!isSupportedProjectType(projectType)) {
+            throw new IOException("نوع محتوى Modrinth غير مدعوم.");
+        }
+        JSONArray facets = new JSONArray();
+        facets.put(new JSONArray().put("project_type:" + projectType));
+        if (gameVersion != null && !gameVersion.trim().isEmpty()) {
+            facets.put(new JSONArray().put("versions:" + safeFacetValue(gameVersion)));
+        }
+        if ("mod".equals(projectType) && isSupportedLoader(loader)) {
+            facets.put(new JSONArray().put("categories:" + loader.toLowerCase(Locale.ROOT)));
+        }
+
+        StringBuilder address = new StringBuilder(API).append("/search?limit=24&index=downloads");
+        if (query != null && !query.trim().isEmpty()) {
+            address.append("&query=").append(urlEncode(query.trim()));
+        }
+        address.append("&facets=").append(urlEncode(facets.toString()));
+        try {
+            JSONObject response = new JSONObject(readText(address.toString(), MAX_JSON_BYTES));
+            JSONArray hits = response.optJSONArray("hits");
+            return hits == null ? new JSONArray() : hits;
+        } catch (JSONException error) {
+            throw new IOException("استجابة Modrinth غير مفهومة.", error);
+        }
+    }
+
+    public static JSONArray getCompatibleVersions(String projectId, String gameVersion,
+                                                   String loader, String projectType)
+            throws IOException {
+        if (projectId == null || !projectId.matches("[A-Za-z0-9]{8}")) {
+            throw new IOException("معرّف المشروع غير صالح.");
+        }
+        if (gameVersion == null || !gameVersion.matches("[A-Za-z0-9._-]{1,64}")) {
+            throw new IOException("اختار إصدار Minecraft صحيح الأول.");
+        }
+        StringBuilder address = new StringBuilder(API).append("/project/")
+                .append(projectId).append("/version?game_versions=")
+                .append(urlEncode(new JSONArray().put(gameVersion).toString()))
+                .append("&include_changelog=false");
+        if ("mod".equals(projectType) && isSupportedLoader(loader)) {
+            address.append("&loaders=")
+                    .append(urlEncode(new JSONArray().put(loader.toLowerCase(Locale.ROOT)).toString()));
+        }
+        try {
+            return new JSONArray(readText(address.toString(), MAX_JSON_BYTES));
+        } catch (JSONException error) {
+            throw new IOException("تعذر قراءة إصدارات المشروع.", error);
+        }
+    }
+
+    private static JSONObject getVersionById(String versionId) throws IOException {
+        if (versionId == null || !versionId.matches("[A-Za-z0-9]{8}")) {
+            throw new IOException("إصدار اعتماد مطلوب لكنه غير معروف.");
+        }
+        try {
+            return new JSONObject(readText(API + "/version/" + versionId, MAX_JSON_BYTES));
+        } catch (JSONException error) {
+            throw new IOException("تعذر قراءة إصدار اعتماد مطلوب.", error);
+        }
+    }
+
+    /**
+     * Installs one compatible version and its required Modrinth dependencies.
+     * Files are verified in a staging directory; no partial install is left behind.
+     */
+    public static List<String> installVersion(JSONObject version, File targetDirectory,
+                                               String contentType, String loader,
+                                               String gameVersion) throws IOException {
+        if (version == null) throw new IOException("مفيش إصدار محدد للتثبيت.");
+        String expectedExtension = extensionFor(contentType);
+        File target = targetDirectory.getCanonicalFile();
+        if (!target.isDirectory() && !target.mkdirs()) {
+            throw new IOException("تعذر تجهيز مجلد المحتوى.");
+        }
+        if (!target.isDirectory()) throw new IOException("مجلد المحتوى غير صالح.");
+
+        LinkedHashMap<String, JSONObject> files = new LinkedHashMap<>();
+        Set<String> visitedVersions = new HashSet<>();
+        collectVersionFiles(version, contentType, loader, gameVersion,
+                files, visitedVersions, 0);
+        if (files.isEmpty()) throw new IOException("الإصدار مفيهوش ملف مناسب للتنزيل.");
+
+        File staging = new File(target, ".modrinth-" + UUID.randomUUID().toString());
+        if (!staging.mkdir()) throw new IOException("تعذر تجهيز مجلد التنزيل المؤقت.");
+        File canonicalStage = staging.getCanonicalFile();
+        if (!target.equals(canonicalStage.getParentFile())) {
+            deleteTree(staging);
+            throw new IOException("مسار التنزيل المؤقت خارج مجلد البروفايل.");
+        }
+
+        List<File> installed = new ArrayList<>();
+        List<String> installedNames = new ArrayList<>();
+        long totalBytes = 0L;
+        try {
+            int index = 0;
+            for (JSONObject metadata : files.values()) {
+                String fileName = safeFileName(metadata.optString("filename", ""));
+                if (!fileName.toLowerCase(Locale.ROOT).endsWith(expectedExtension)) {
+                    throw new IOException("امتداد ملف Modrinth مش مناسب: " + fileName);
+                }
+                long expectedSize = metadata.optLong("size", -1L);
+                if (expectedSize > MAX_FILE_BYTES || expectedSize < -1L) {
+                    throw new IOException("حجم الملف أكبر من الحد المسموح.");
+                }
+                if (expectedSize > 0L) {
+                    totalBytes += expectedSize;
+                    if (totalBytes > MAX_TOTAL_BYTES) {
+                        throw new IOException("إجمالي ملفات الإصدار واعتماداته أكبر من الحد المسموح.");
+                    }
+                }
+
+                File stagedFile = new File(staging, String.format(Locale.US, "%02d-%s", index++, fileName));
+                downloadAndVerify(metadata, stagedFile);
+                long actualSize = stagedFile.length();
+                if (expectedSize >= 0L && actualSize != expectedSize) {
+                    throw new IOException("حجم الملف بعد التنزيل مش مطابق لبيانات Modrinth.");
+                }
+                if (expectedSize < 0L) totalBytes += actualSize;
+                if (totalBytes > MAX_TOTAL_BYTES) {
+                    throw new IOException("إجمالي التنزيلات أكبر من 512 MB.");
+                }
+                validateArchive(stagedFile, contentType, loader);
+            }
+
+            index = 0;
+            File[] stagedFiles = staging.listFiles();
+            if (stagedFiles == null || stagedFiles.length != files.size()) {
+                throw new IOException("ملفات التنزيل المؤقتة ناقصة.");
+            }
+            java.util.Arrays.sort(stagedFiles, (a, b) -> a.getName().compareTo(b.getName()));
+            for (File stagedFile : stagedFiles) {
+                if (!stagedFile.isFile()) throw new IOException("عنصر غير متوقع في مجلد التنزيل.");
+                String originalName = stagedFile.getName().replaceFirst("^\\d{2}-", "");
+                File destination = uniqueTarget(target, originalName);
+                if (!stagedFile.renameTo(destination)) {
+                    throw new IOException("تعذر نقل الملف إلى مجلد البروفايل: " + originalName);
+                }
+                installed.add(destination);
+                installedNames.add(destination.getName());
+            }
+            return installedNames;
+        } catch (Exception error) {
+            for (File file : installed) {
+                if (file.exists()) file.delete();
+            }
+            if (error instanceof IOException) throw (IOException) error;
+            throw new IOException("فشل تثبيت محتوى Modrinth.", error);
+        } finally {
+            deleteTree(staging);
+        }
+    }
+
+    private static void collectVersionFiles(JSONObject version, String contentType,
+                                            String loader, String gameVersion,
+                                            LinkedHashMap<String, JSONObject> collected,
+                                            Set<String> visited, int depth) throws IOException {
+        if (depth > MAX_DEPENDENCY_DEPTH) {
+            throw new IOException("سلسلة اعتماد المودات أعمق من الحد الآمن.");
+        }
+        String versionId = version.optString("id", "");
+        if (versionId.isEmpty()) throw new IOException("بيانات إصدار Modrinth ناقصة.");
+        if (!visited.add(versionId)) return;
+        if (visited.size() > MAX_REQUIRED_DEPENDENCIES + 1) {
+            throw new IOException("الإصدار يطلب عدد اعتمادات أكبر من الحد الآمن.");
+        }
+        ensureVersionCompatible(version, contentType, loader, gameVersion);
+
+        JSONObject primary = chooseFile(version.optJSONArray("files"), extensionFor(contentType));
+        if (primary == null) throw new IOException("الإصدار مفيهوش ملف " + extensionFor(contentType) + ".");
+        String key = primary.optJSONObject("hashes") == null
+                ? versionId : primary.optJSONObject("hashes").optString("sha512",
+                        primary.optJSONObject("hashes").optString("sha1", versionId));
+        collected.put(key, primary);
+
+        if (!"mods".equals(contentType)) return;
+        JSONArray dependencies = version.optJSONArray("dependencies");
+        if (dependencies == null) return;
+        for (int i = 0; i < dependencies.length(); i++) {
+            JSONObject dependency = dependencies.optJSONObject(i);
+            if (dependency == null || !"required".equals(dependency.optString("dependency_type"))) {
+                continue;
+            }
+            String exactVersionId = dependency.optString("version_id", "");
+            String projectId = dependency.optString("project_id", "");
+            JSONObject compatible;
+            if (!exactVersionId.isEmpty()) {
+                compatible = getVersionById(exactVersionId);
+            } else if (!projectId.isEmpty()) {
+                JSONArray versions = getCompatibleVersions(projectId, gameVersion, loader, "mod");
+                compatible = chooseReleaseVersion(versions);
+                if (compatible == null) {
+                    throw new IOException("مش لاقي إصدار متوافق لأحد الاعتمادات المطلوبة: "
+                            + dependency.optString("file_name", projectId));
+                }
+            } else {
+                throw new IOException("في اعتماد مطلوب خارجي مش متاح للتثبيت التلقائي: "
+                        + dependency.optString("file_name", "unknown"));
+            }
+            collectVersionFiles(compatible, contentType, loader, gameVersion,
+                    collected, visited, depth + 1);
+        }
+    }
+
+    private static JSONObject chooseReleaseVersion(JSONArray versions) {
+        if (versions == null) return null;
+        JSONObject firstNonRelease = null;
+        for (int i = 0; i < versions.length(); i++) {
+            JSONObject version = versions.optJSONObject(i);
+            if (version == null) continue;
+            if ("release".equals(version.optString("version_type", "release"))) return version;
+            if (firstNonRelease == null) firstNonRelease = version;
+        }
+        return firstNonRelease;
+    }
+
+    private static JSONObject chooseFile(JSONArray files, String extension) {
+        if (files == null) return null;
+        JSONObject fallback = null;
+        for (int i = 0; i < files.length(); i++) {
+            JSONObject file = files.optJSONObject(i);
+            if (file == null) continue;
+            String name = file.optString("filename", "").toLowerCase(Locale.ROOT);
+            if (!name.endsWith(extension)) continue;
+            if (file.optBoolean("primary", false)) return file;
+            if (fallback == null) fallback = file;
+        }
+        return fallback;
+    }
+
+    private static void ensureVersionCompatible(JSONObject version, String contentType,
+                                                String loader, String gameVersion) throws IOException {
+        JSONArray gameVersions = version.optJSONArray("game_versions");
+        if (gameVersions != null && gameVersions.length() > 0
+                && !contains(gameVersions, gameVersion)) {
+            throw new IOException("إصدار الملف مش متوافق مع Minecraft " + gameVersion + ".");
+        }
+        if ("mods".equals(contentType)) {
+            JSONArray loaders = version.optJSONArray("loaders");
+            if (loaders == null || !contains(loaders, loader)) {
+                throw new IOException("إصدار المود مش متوافق مع اللودر " + loader + ".");
+            }
+        }
+    }
+
+    private static boolean contains(JSONArray values, String expected) {
+        if (values == null || expected == null) return false;
+        for (int i = 0; i < values.length(); i++) {
+            if (expected.equalsIgnoreCase(values.optString(i))) return true;
+        }
+        return false;
+    }
+
+    private static void downloadAndVerify(JSONObject metadata, File destination) throws IOException {
+        String address = metadata.optString("url", "");
+        URL parsed;
+        try {
+            parsed = new URL(address);
+        } catch (Exception error) {
+            throw new IOException("رابط التنزيل غير صالح.", error);
+        }
+        if (!"https".equalsIgnoreCase(parsed.getProtocol())
+                || !"cdn.modrinth.com".equalsIgnoreCase(parsed.getHost())) {
+            throw new IOException("رابط الملف مش من CDN الآمن لـ Modrinth.");
+        }
+
+        JSONObject hashes = metadata.optJSONObject("hashes");
+        if (hashes == null) throw new IOException("بيانات التحقق من الملف ناقصة.");
+        String expectedSha512 = hashes.optString("sha512", "");
+        String expectedSha1 = hashes.optString("sha1", "");
+        if (expectedSha512.isEmpty() && expectedSha1.isEmpty()) {
+            throw new IOException("Modrinth لم يوفر بصمة للتحقق من الملف.");
+        }
+
+        HttpURLConnection connection = null;
+        try {
+            connection = (HttpURLConnection) parsed.openConnection();
+            connection.setConnectTimeout(CONNECT_TIMEOUT_MS);
+            connection.setReadTimeout(READ_TIMEOUT_MS);
+            connection.setInstanceFollowRedirects(true);
+            connection.setRequestProperty("User-Agent", USER_AGENT);
+            connection.setRequestProperty("Accept", "application/octet-stream");
+            int status = connection.getResponseCode();
+            if (status < 200 || status >= 300) {
+                throw new IOException("خادم Modrinth رجّع HTTP " + status + ".");
+            }
+            if (!"https".equalsIgnoreCase(connection.getURL().getProtocol())) {
+                throw new IOException("رابط التنزيل النهائي غير مشفر.");
+            }
+            long responseLength = connection.getContentLengthLong();
+            if (responseLength > MAX_FILE_BYTES) {
+                throw new IOException("حجم الملف أكبر من 300 MB.");
+            }
+            MessageDigest sha512 = digest("SHA-512");
+            MessageDigest sha1 = digest("SHA-1");
+            long total = 0L;
+            try (InputStream input = connection.getInputStream();
+                 OutputStream output = new FileOutputStream(destination)) {
+                byte[] buffer = new byte[32768];
+                int count;
+                while ((count = input.read(buffer)) != -1) {
+                    total += count;
+                    if (total > MAX_FILE_BYTES) throw new IOException("حجم الملف تجاوز 300 MB.");
+                    sha512.update(buffer, 0, count);
+                    sha1.update(buffer, 0, count);
+                    output.write(buffer, 0, count);
+                }
+                output.flush();
+            }
+            if (responseLength >= 0L && total != responseLength) {
+                throw new IOException("التنزيل لم يكتمل.");
+            }
+            String actual512 = toHex(sha512.digest());
+            String actual1 = toHex(sha1.digest());
+            if (!expectedSha512.isEmpty() && !expectedSha512.equalsIgnoreCase(actual512)) {
+                throw new IOException("فشل التحقق SHA-512؛ تم رفض الملف.");
+            }
+            if (expectedSha512.isEmpty() && !expectedSha1.equalsIgnoreCase(actual1)) {
+                throw new IOException("فشل التحقق SHA-1؛ تم رفض الملف.");
+            }
+        } finally {
+            if (connection != null) connection.disconnect();
+        }
+    }
+
+    private static void validateArchive(File file, String contentType, String loader)
+            throws IOException {
+        try (ZipFile archive = new ZipFile(file)) {
+            Enumeration<? extends ZipEntry> entries = archive.entries();
+            Set<String> names = new HashSet<>();
+            int count = 0;
+            boolean fabric = false;
+            boolean quilt = false;
+            boolean forge = false;
+            boolean neoforge = false;
+            boolean resourcePack = false;
+            while (entries.hasMoreElements()) {
+                ZipEntry entry = entries.nextElement();
+                if (++count > 30000) throw new IOException("الأرشيف فيه عناصر أكتر من الحد المسموح.");
+                String name = entry.getName();
+                validateArchivePath(name);
+                if (!names.add(name)) throw new IOException("الأرشيف فيه مسارات مكررة.");
+                if ("fabric.mod.json".equals(name)) fabric = true;
+                if ("quilt.mod.json".equals(name)) quilt = true;
+                if ("META-INF/mods.toml".equalsIgnoreCase(name)) forge = true;
+                if ("META-INF/neoforge.mods.toml".equalsIgnoreCase(name)) neoforge = true;
+                if ("pack.mcmeta".equals(name)) resourcePack = true;
+            }
+            if (count == 0) throw new IOException("الملف المضغوط فارغ.");
+            if ("mods".equals(contentType)) {
+                boolean valid = "fabric".equals(loader) ? fabric
+                        : "quilt".equals(loader) ? (quilt || fabric)
+                        : "forge".equals(loader) ? forge
+                        : "neoforge".equals(loader) ? neoforge
+                        : false;
+                if (!valid) {
+                    throw new IOException("ملف JAR مفيهوش بيانات مود معروفة للودر " + loader + ".");
+                }
+            } else if ("resourcepacks".equals(contentType) && !resourcePack) {
+                throw new IOException("حزمة الموارد مفيهاش pack.mcmeta في جذر الملف.");
+            }
+        } catch (java.util.zip.ZipException error) {
+            throw new IOException("الملف تالف أو مش ZIP/JAR صالح.", error);
+        }
+    }
+
+    private static void validateArchivePath(String name) throws IOException {
+        if (name == null || name.isEmpty() || name.startsWith("/")
+                || name.indexOf('\\') >= 0 || name.indexOf(':') >= 0) {
+            throw new IOException("الأرشيف يحتوي على مسار غير آمن.");
+        }
+        String[] segments = name.split("/", -1);
+        for (String segment : segments) {
+            if (segment.isEmpty() && !name.endsWith("/")) {
+                throw new IOException("الأرشيف يحتوي على مسار فارغ.");
+            }
+            if (".".equals(segment) || "..".equals(segment)) {
+                throw new IOException("الأرشيف يحتوي على مسار خارج المجلد.");
+            }
+        }
+    }
+
+    private static File uniqueTarget(File directory, String name) {
+        File target = new File(directory, name);
+        int dot = name.lastIndexOf('.');
+        String stem = dot > 0 ? name.substring(0, dot) : name;
+        String extension = dot > 0 ? name.substring(dot) : "";
+        int suffix = 1;
+        while (target.exists()) target = new File(directory, stem + "-" + suffix++ + extension);
+        return target;
+    }
+
+    private static String extensionFor(String contentType) throws IOException {
+        if ("mods".equals(contentType)) return ".jar";
+        if ("resourcepacks".equals(contentType) || "shaderpacks".equals(contentType)) return ".zip";
+        throw new IOException("تنزيل النوع ده من Modrinth مش مدعوم.");
+    }
+
+    private static boolean isSupportedProjectType(String type) {
+        return "mod".equals(type) || "resourcepack".equals(type) || "shader".equals(type);
+    }
+
+    private static boolean isSupportedLoader(String loader) {
+        return "fabric".equals(loader) || "quilt".equals(loader)
+                || "forge".equals(loader) || "neoforge".equals(loader);
+    }
+
+    private static String safeFacetValue(String value) throws IOException {
+        if (value == null || !value.matches("[A-Za-z0-9._-]{1,64}")) {
+            throw new IOException("قيمة فلتر التوافق غير صالحة.");
+        }
+        return value;
+    }
+
+    private static String safeFileName(String value) throws IOException {
+        if (value == null || value.trim().isEmpty()) throw new IOException("اسم الملف غير موجود.");
+        String name = value.replaceAll("[^A-Za-z0-9._-]", "_");
+        if (name.startsWith(".") || name.contains("..") || name.length() > 180) {
+            throw new IOException("اسم الملف غير آمن.");
+        }
+        return name;
+    }
+
+    private static String urlEncode(String value) throws IOException {
+        try {
+            return URLEncoder.encode(value, "UTF-8");
+        } catch (Exception error) {
+            throw new IOException("تعذر ترميز رابط Modrinth.", error);
+        }
+    }
+
+    private static String readText(String address, int maxBytes) throws IOException {
+        URL url;
+        try {
+            url = new URL(address);
+        } catch (Exception error) {
+            throw new IOException("عنوان Modrinth غير صالح.", error);
+        }
+        if (!"https".equalsIgnoreCase(url.getProtocol())
+                || !"api.modrinth.com".equalsIgnoreCase(url.getHost())) {
+            throw new IOException("تم رفض عنوان API غير موثوق.");
+        }
+        HttpURLConnection connection = null;
+        try {
+            connection = (HttpURLConnection) url.openConnection();
+            connection.setConnectTimeout(CONNECT_TIMEOUT_MS);
+            connection.setReadTimeout(READ_TIMEOUT_MS);
+            connection.setRequestProperty("User-Agent", USER_AGENT);
+            connection.setRequestProperty("Accept", "application/json");
+            int status = connection.getResponseCode();
+            InputStream stream = status >= 200 && status < 300
+                    ? connection.getInputStream() : connection.getErrorStream();
+            String body = readLimited(stream, maxBytes);
+            if (status < 200 || status >= 300) {
+                String detail = body.length() > 300 ? body.substring(0, 300) : body;
+                throw new IOException("Modrinth HTTP " + status + ": " + detail);
+            }
+            return body;
+        } finally {
+            if (connection != null) connection.disconnect();
+        }
+    }
+
+    private static String readLimited(InputStream input, int maxBytes) throws IOException {
+        if (input == null) return "";
+        try (InputStream stream = input; ByteArrayOutputStream output = new ByteArrayOutputStream()) {
+            byte[] buffer = new byte[16384];
+            int count;
+            int total = 0;
+            while ((count = stream.read(buffer)) != -1) {
+                total += count;
+                if (total > maxBytes) throw new IOException("استجابة Modrinth أكبر من الحد المسموح.");
+                output.write(buffer, 0, count);
+            }
+            return output.toString("UTF-8");
+        }
+    }
+
+    private static MessageDigest digest(String algorithm) throws IOException {
+        try {
+            return MessageDigest.getInstance(algorithm);
+        } catch (Exception error) {
+            throw new IOException("خوارزمية التحقق مش متاحة: " + algorithm, error);
+        }
+    }
+
+    private static String toHex(byte[] bytes) {
+        StringBuilder value = new StringBuilder(bytes.length * 2);
+        for (byte item : bytes) value.append(String.format(Locale.ROOT, "%02x", item & 0xff));
+        return value.toString();
+    }
+
+    private static void deleteTree(File directory) {
+        if (directory == null || !directory.exists()) return;
+        File[] children = directory.listFiles();
+        if (children != null) {
+            for (File child : children) deleteTree(child);
+        }
+        directory.delete();
+    }
+}
