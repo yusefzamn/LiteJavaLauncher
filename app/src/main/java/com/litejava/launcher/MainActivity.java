@@ -844,7 +844,7 @@ public class MainActivity extends Activity {
         button.setMinHeight(uiDp(48));
         button.setPadding(uiDp(10), uiDp(6), uiDp(10), uiDp(6));
         button.setOnClickListener(v -> {
-            if (busy) return;
+            if (busy || listener == null) return;
             listener.onClick(v);
         });
         return button;
@@ -1597,7 +1597,10 @@ public class MainActivity extends Activity {
         more.setGravity(Gravity.CENTER);
         card.addView(more, new LinearLayout.LayoutParams(uiDp(34), uiDp(48)));
 
-        card.setOnClickListener(v -> showCosmeticItemActions(type, item));
+        card.setOnClickListener(v -> {
+            if (busy) return;
+            showCosmeticItemActions(type, item);
+        });
         LinearLayout.LayoutParams cardParams = new LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
         cardParams.bottomMargin = uiDp(8);
@@ -1750,13 +1753,17 @@ public class MainActivity extends Activity {
             return;
         }
 
-        searchButton.setOnClickListener(v -> searchModrinthProjects(contentType,
-                queryInput.getText().toString().trim(), gameVersion, loader, status, results));
+        searchButton.setOnClickListener(v -> {
+            if (busy) return;
+            searchModrinthProjects(contentType,
+                    queryInput.getText().toString().trim(), gameVersion, loader, status, results);
+        });
         searchModrinthProjects(contentType, initialQuery, gameVersion, loader, status, results);
     }
 
     private void searchModrinthProjects(String contentType, String query, String gameVersion,
                                         String loader, TextView status, LinearLayout results) {
+        if (busy) return;
         final int request = ++modrinthRequestSequence;
         results.removeAllViews();
         status.setText("جاري البحث في Modrinth...");
