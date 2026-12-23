@@ -571,9 +571,12 @@ public final class InstanceManager {
             if (children == null) throw new IOException("Cannot read profile directory");
             for (File child : children) {
                 String childName = child.getName();
-                if ("instance.json.tmp".equals(childName) || childName.endsWith(".part")
+                if ("instance.json.tmp".equals(childName)
+                        || "options.txt.litejava-part".equals(childName)
+                        || childName.endsWith(".part")
                         || childName.startsWith(".import-")
-                        || childName.startsWith(".modrinth-")) continue;
+                        || childName.startsWith(".modrinth-")
+                        || childName.startsWith(".world-reservation-")) continue;
                 copyRecursively(sourceRoot, child, new File(destination, childName));
             }
         } else {
