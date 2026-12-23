@@ -220,18 +220,21 @@ public final class InstanceManager {
                 deleteRecursively(metadataTemp);
                 if (!metadataTemp.exists()) cleaned++;
             }
-            File game = getGameDirectory(id);
             String[] contentTypes = {"mods", "resourcepacks", "shaderpacks", "saves"};
             for (String type : contentTypes) {
-                File content = getContentDirectory(id, type);
-                File[] entries = content.listFiles();
-                if (entries == null) continue;
-                for (File entry : entries) {
-                    String name = entry.getName();
-                    if (name.matches("\\.(import|modrinth)-[A-Fa-f0-9-]{36}(\\.part)?")) {
-                        deleteRecursively(entry);
-                        if (!entry.exists()) cleaned++;
+                try {
+                    File content = getContentDirectory(id, type);
+                    File[] entries = content.listFiles();
+                    if (entries == null) continue;
+                    for (File entry : entries) {
+                        String name = entry.getName();
+                        if (name.matches("\\.(import|modrinth)-[A-Fa-f0-9-]{36}(\\.part)?")) {
+                            deleteRecursively(entry);
+                            if (!entry.exists()) cleaned++;
+                        }
                     }
+                } catch (IOException unsafeContentPath) {
+                    // Skip a profile folder that fails path validation; never clean through it.
                 }
             }
         }
