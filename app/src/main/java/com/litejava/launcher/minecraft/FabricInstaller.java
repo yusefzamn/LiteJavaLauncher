@@ -279,14 +279,28 @@ public final class FabricInstaller {
             output.write(content.getBytes("UTF-8"));
             output.flush();
             output.getFD().sync();
+        } catch (IOException writeError) {
+            if (temp.exists() && !temp.delete()) {
+                writeError.addSuppressed(new IOException("تعذر حذف ملف إعداد Fabric المؤقت."));
+            }
+            throw writeError;
         }
-        // POSIX rename replaces the old file atomically; preserve the last good
-        // loader profile if the temporary write or final rename fails.
+        // Revalidate entries immediately before the atomic same-filesystem replace.
         try {
+            if (!parent.equals(parent.getCanonicalFile())
+                    || !safeTarget.equals(safeTarget.getCanonicalFile())
+                    || !temp.equals(temp.getCanonicalFile())) {
+                throw new IOException("تغير مسار ملف إعداد Fabric أثناء الحفظ.");
+            }
             android.system.Os.rename(temp.getAbsolutePath(), safeTarget.getAbsolutePath());
-        } catch (android.system.ErrnoException error) {
-            temp.delete();
-            throw new IOException("تعذر حفظ ملف إعداد Fabric بصورة ذرّية.", error);
+        } catch (android.system.ErrnoException renameError) {
+            if (temp.exists() && !temp.delete()) {
+                renameError.addSuppressed(new IOException("تعذر حذف ملف إعداد Fabric المؤقت."));
+            }
+            throw new IOException("تعذر حفظ ملف إعداد Fabric بصورة ذرّية.", renameError);
+        } catch (IOException validationError) {
+            if (temp.exists()) temp.delete();
+            throw validationError;
         }
     }
 }
