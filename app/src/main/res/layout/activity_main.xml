@@ -347,7 +347,22 @@
                     android:textSize="13sp" />
 
                 <View
-                    android:layout_width="8dp"
+                    android:layout_width="6dp"
+                    android:layout_height="1dp" />
+
+                <Button
+                    android:id="@+id/btnInstallQuilt"
+                    android:layout_width="0dp"
+                    android:layout_height="46dp"
+                    android:layout_weight="1"
+                    android:background="@drawable/bg_btn_secondary"
+                    android:text="تثبيت Quilt"
+                    android:textAllCaps="false"
+                    android:textColor="#C4E4D0"
+                    android:textSize="12sp" />
+
+                <View
+                    android:layout_width="6dp"
                     android:layout_height="1dp" />
 
                 <Button
