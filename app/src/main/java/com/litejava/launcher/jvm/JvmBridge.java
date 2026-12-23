@@ -616,26 +616,26 @@ private static void installLibGl(Context context, File destDir) throws Exception
                 return launchFailure(log, "مجلد إصدارات Minecraft غير موجود أو غير آمن.");
             }
             File versionDir;
-            File metadataFile;
+            File versionMetadataFile;
             try {
                 versionDir = safeVersionDirectory(versionsDir, versionId);
-                metadataFile = safeVersionFile(versionDir, versionId + ".json");
+                versionMetadataFile = safeVersionFile(versionDir, versionId + ".json");
             } catch (IOException unsafeVersionPath) {
                 return launchFailure(log, unsafeVersionPath.getMessage());
             }
 
             stage = "check-version-metadata";
             appendLaunchLog(log, "BEGIN: " + stage);
-            if (!metadataFile.isFile()) {
+            if (!versionMetadataFile.isFile()) {
                 return launchFailure(log, "الإصدار " + versionId
-                        + " غير منزّل: " + metadataFile);
+                        + " غير منزّل: " + versionMetadataFile);
             }
             appendLaunchLog(log, "END: " + stage);
 
             stage = "read-metadata";
             appendLaunchLog(log, "BEGIN: " + stage);
             String id = versionDir.getName();
-            JSONObject rawMeta = new JSONObject(readAll(metadataFile));
+            JSONObject rawMeta = new JSONObject(readAll(versionMetadataFile));
             ResolvedVersion resolvedVersion = resolveVersionMetadata(
                     versionsDir, id, rawMeta, 0,
                     new java.util.HashSet<String>());
