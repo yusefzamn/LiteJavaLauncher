@@ -2229,10 +2229,17 @@ public class MainActivity extends Activity {
     }
 
     private void installJavaBlocking(int javaVersion) throws Exception {
+        installJavaBlocking(javaVersion, prefs.getString(PREF_INSTANCE_ID, "default"));
+    }
+
+    private void installJavaBlocking(int javaVersion, String logProfileId) throws Exception {
         AutoRuntimeInstaller installer = new AutoRuntimeInstaller(getApplicationContext(),
                 new AutoRuntimeInstaller.Listener() {
                     @Override public void onStatus(String message) {
-                        runOnUiThread(() -> { tvJavaStatus.setText(message); appendLog("INFO", message); });
+                        runOnUiThread(() -> {
+                            tvJavaStatus.setText(message);
+                            appendLogToProfile("INFO", message, logProfileId);
+                        });
                     }
                     @Override public void onProgress(int percent) {
                         runOnUiThread(() -> {
@@ -2471,7 +2478,7 @@ public class MainActivity extends Activity {
                 MinecraftInstaller installer = new MinecraftInstaller(getApplicationContext(),
                         new MinecraftInstaller.Listener() {
                             @Override public void onProgress(String message) {
-                                runOnUiThread(() -> { tvPlayStatus.setText(message); appendLog("INFO", message); });
+                                runOnUiThread(() -> { tvPlayStatus.setText(message); appendLogToProfile("INFO", message, launchInstanceId); });
                             }
                             @Override public void onFileProgress(String fileName, int percent) {
                                 runOnUiThread(() -> {
@@ -2487,7 +2494,7 @@ public class MainActivity extends Activity {
                 if (!javaInstalled(javaVersion[0])) {
                     final int requiredRuntime = javaVersion[0];
                     runOnUiThread(() -> tvPlayStatus.setText("تنزيل Java " + requiredRuntime + " أولاً..."));
-                    installJavaBlocking(requiredRuntime);
+                    installJavaBlocking(requiredRuntime, launchInstanceId);
                 }
 
                 String version;
@@ -2501,7 +2508,7 @@ public class MainActivity extends Activity {
                     playProgress.setIndeterminate(false);
                     playProgress.setProgress(100);
                     tvPlayStatus.setText("جاهز للتشغيل: " + version);
-                    appendLog("INFO", "الإصدار " + version + " جاهز، يتم فتح اللعبة.");
+                    appendLogToProfile("INFO", "الإصدار " + version + " جاهز، يتم فتح اللعبة.", launchInstanceId);
                     setBusy(false);
                     Intent game = new Intent(this, GameActivity.class);
                     game.putExtra("version_id", version);
@@ -2519,7 +2526,7 @@ public class MainActivity extends Activity {
                     playProgress.setIndeterminate(false);
                     playProgress.setVisibility(View.GONE);
                     tvPlayStatus.setText("توقف التجهيز: " + e.getMessage());
-                    appendLog("ERROR", "فشل تجهيز اللعب: " + e.getMessage());
+                    appendLogToProfile("ERROR", "فشل تجهيز اللعب: " + e.getMessage(), launchInstanceId);
                     setBusy(false);
                 });
             }
@@ -2993,26 +3000,63 @@ public class MainActivity extends Activity {
     }
 
     private void appendLog(String level, String message) {
+        appendLogToProfile(level, message, prefs.getString(PREF_INSTANCE_ID, "default"));
+    }
+
+    private void appendLogToProfile(String level, String message, String profileId) {
         String stamp = new SimpleDateFormat("HH:mm:ss", Locale.US).format(new Date());
         String line = stamp + " [" + level + "] " + message;
-        tvLogs.append("\n" + line);
-        try (FileWriter w = new FileWriter(pathManager.getLogFile(), true)) {
-            w.write(line + "\n");
+        if (tvLogs != null) tvLogs.append("\n" + line);
+        File sharedLog = pathManager.getLogFile();
+        rotateLogFile(sharedLog, 1024L * 1024L, 2);
+        try (FileWriter writer = new FileWriter(sharedLog, true)) {
+            writer.write(line + "\n");
         } catch (IOException ignored) { }
-        try (FileWriter w = new FileWriter(
-                new File(selectedProfileLogsDirectory(), "launcher.log"), true)) {
-            w.write(line + "\n");
+        try {
+            File profileLog = new File(instanceManager.getContentDirectory(profileId, "logs"),
+                    "launcher.log");
+            rotateLogFile(profileLog, 1024L * 1024L, 2);
+            try (FileWriter writer = new FileWriter(profileLog, true)) {
+                writer.write(line + "\n");
+            }
         } catch (Exception ignored) { }
+    }
+
+    private static void rotateLogFile(File log, long maxBytes, int backups) {
+        if (log == null || !log.isFile() || log.length() < maxBytes) return;
+        File parent = log.getParentFile();
+        if (parent == null) return;
+        for (int index = backups; index >= 1; index--) {
+            File source = index == 1 ? log : new File(parent, log.getName() + "." + (index - 1));
+            File target = new File(parent, log.getName() + "." + index);
+            if (target.exists() && !target.delete()) continue;
+            if (source.exists()) source.renameTo(target);
+        }
+    }
+
+    private static void clearLogFileAndBackups(File log, int backups) throws IOException {
+        if (log == null) return;
+        try (FileWriter writer = new FileWriter(log, false)) {
+            writer.write("");
+        }
+        File parent = log.getParentFile();
+        if (parent == null) return;
+        for (int index = 1; index <= backups; index++) {
+            File backup = new File(parent, log.getName() + "." + index);
+            if (backup.exists() && !backup.delete()) {
+                throw new IOException("تعذر حذف نسخة السجل القديمة: " + backup.getName());
+            }
+        }
     }
 
     private void clearLogs() {
         tvLogs.setText("");
-        try (FileWriter w = new FileWriter(pathManager.getLogFile(), false)) {
-            w.write("");
+        try {
+            clearLogFileAndBackups(pathManager.getLogFile(), 2);
         } catch (IOException ignored) { }
-        try (FileWriter w = new FileWriter(
-                new File(selectedProfileLogsDirectory(), "launcher.log"), false)) {
-            w.write("");
+        try {
+            clearLogFileAndBackups(
+                    new File(selectedProfileLogsDirectory(), "launcher.log"), 2);
         } catch (Exception error) {
             Toast.makeText(this, "تعذر مسح سجل البروفايل: " + error.getMessage(),
                     Toast.LENGTH_LONG).show();
