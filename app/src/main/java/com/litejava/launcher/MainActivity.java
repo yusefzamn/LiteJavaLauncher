@@ -73,7 +73,6 @@ import java.util.concurrent.Executors;
 public class MainActivity extends Activity {
     private static final int REQ_EXPORT_LOG = 104;
     private static final int REQ_STORAGE_PERMISSION = 705;
-    private static final int REQ_ADD_FABRIC_MOD = 706;
     private static final int REQ_EXPORT_PROFILE = 707;
     private static final int REQ_IMPORT_PROFILE = 708;
     private static final int REQ_ADD_CONTENT = 709;
@@ -1069,68 +1068,8 @@ public class MainActivity extends Activity {
         });
     }
 
-    private File getFabricModsDirectory() {
-        try {
-            String id = prefs.getString(PREF_INSTANCE_ID, "default");
-            return instanceManager.getContentDirectory(id, "mods");
-        } catch (Exception error) {
-            throw new IllegalStateException("تعذر الوصول لمجلد مودات البروفايل: "
-                    + error.getMessage(), error);
-        }
-    }
-
-    /** Lists installed Fabric mods and provides import/removal controls. */
     private void showModsManager() {
-        File directory = getFabricModsDirectory();
-        if (!directory.isDirectory() && !directory.mkdirs()) {
-            Toast.makeText(this, "تعذر إنشاء مجلد المودات.", Toast.LENGTH_LONG).show();
-            return;
-        }
-        File[] mods = directory.listFiles((dir, name) ->
-                name != null && name.toLowerCase(Locale.ROOT).endsWith(".jar"));
-        if (mods == null) mods = new File[0];
-        java.util.Arrays.sort(mods, (a, b) -> a.getName().compareToIgnoreCase(b.getName()));
-        String message = "مجلد المودات:\n" + directory.getAbsolutePath()
-                + "\n\nعدد ملفات JAR: " + mods.length
-                + "\nالمجلد ده خاص بمودات Fabric؛ لازم تختار إصدار Fabric عند اللعب.";
-        AlertDialog.Builder builder = new AlertDialog.Builder(this)
-                .setTitle("إدارة مودات Fabric")
-                .setMessage(message)
-                .setPositiveButton("إضافة مود", (dialog, which) -> openFabricModPicker())
-                .setNegativeButton("إغلاق", null);
-        if (mods.length > 0) {
-            final File[] listed = mods;
-            builder.setNeutralButton("حذف مود", (dialog, which) -> {
-                String[] names = new String[listed.length];
-                for (int i = 0; i < listed.length; i++) names[i] = listed[i].getName();
-                new AlertDialog.Builder(this)
-                        .setTitle("اختار المود المراد حذفه")
-                        .setItems(names, (removeDialog, index) -> {
-                            if (index >= 0 && index < listed.length) {
-                                if (listed[index].delete()) {
-                                    appendLog("INFO", "Removed Fabric mod: " + listed[index].getName());
-                                    Toast.makeText(this, "تم حذف المود.", Toast.LENGTH_SHORT).show();
-                                    showModsManager();
-                                } else {
-                                    Toast.makeText(this, "تعذر حذف ملف المود.", Toast.LENGTH_LONG).show();
-                                }
-                            }
-                        })
-                        .setNegativeButton("إلغاء", null)
-                        .show();
-            });
-        }
-        builder.show();
-    }
-
-    private void openFabricModPicker() {
-        Intent intent = new Intent(Intent.ACTION_OPEN_DOCUMENT);
-        intent.addCategory(Intent.CATEGORY_OPENABLE);
-        intent.setType("*/*");
-        intent.putExtra(Intent.EXTRA_MIME_TYPES, new String[] {
-                "application/java-archive", "application/zip", "application/octet-stream"
-        });
-        startActivityForResult(intent, REQ_ADD_FABRIC_MOD);
+        showContentCategory("mods");
     }
 
     private String queryDisplayName(Uri uri) {
@@ -1143,59 +1082,6 @@ public class MainActivity extends Activity {
         } catch (Exception ignored) { }
         return "fabric-mod.jar";
     }
-
-    private void importFabricMod(Uri uri) throws Exception {
-        String originalName = queryDisplayName(uri);
-        String safeName = originalName == null ? "fabric-mod.jar"
-                : originalName.replaceAll("[^A-Za-z0-9._-]", "_");
-        if (!safeName.toLowerCase(Locale.ROOT).endsWith(".jar")) {
-            throw new IOException("اختار ملف مود بصيغة .jar.");
-        }
-        File directory = getFabricModsDirectory();
-        if (!directory.isDirectory() && !directory.mkdirs()) {
-            throw new IOException("تعذر إنشاء مجلد المودات.");
-        }
-
-        String stem = safeName.substring(0, safeName.length() - 4);
-        File target = new File(directory, safeName);
-        int suffix = 1;
-        while (target.exists()) target = new File(directory, stem + "-" + suffix++ + ".jar");
-        File temporary = new File(directory, target.getName() + ".part");
-        long total = 0L;
-        try (java.io.InputStream input = getContentResolver().openInputStream(uri);
-             java.io.OutputStream output = new FileOutputStream(temporary)) {
-            if (input == null) throw new IOException("تعذر قراءة ملف المود.");
-            byte[] buffer = new byte[32768];
-            int count;
-            while ((count = input.read(buffer)) != -1) {
-                total += count;
-                if (total > 128L * 1024L * 1024L) {
-                    throw new IOException("حجم ملف المود أكبر من الحد المسموح (128 MB).");
-                }
-                output.write(buffer, 0, count);
-            }
-            output.flush();
-        } catch (Exception error) {
-            temporary.delete();
-            throw error;
-        }
-
-        boolean valid;
-        try (ZipFile archive = new ZipFile(temporary)) {
-            valid = archive.getEntry("fabric.mod.json") != null;
-        } catch (Exception invalidArchive) {
-            valid = false;
-        }
-        if (!valid) {
-            temporary.delete();
-            throw new IOException("الملف مش مود Fabric صالح: لم يتم العثور على fabric.mod.json.");
-        }
-        if (!temporary.renameTo(target)) {
-            temporary.delete();
-            throw new IOException("تعذر حفظ ملف المود في مجلد mods.");
-        }
-    }
-
 
     private int uiDp(int value) {
         return (int) (value * getResources().getDisplayMetrics().density + 0.5f);
@@ -3331,23 +3217,6 @@ public class MainActivity extends Activity {
                     }
                 });
             }
-            return;
-        }
-        if (requestCode == REQ_ADD_FABRIC_MOD && resultCode == RESULT_OK
-                && data != null && data.getData() != null) {
-            Uri uri = data.getData();
-            executor.execute(() -> {
-                try {
-                    importFabricMod(uri);
-                    runOnUiThread(() -> {
-                        appendLog("INFO", "Imported Fabric mod: " + queryDisplayName(uri));
-                        Toast.makeText(this, "تمت إضافة المود إلى مجلد Fabric.", Toast.LENGTH_LONG).show();
-                    });
-                } catch (Exception error) {
-                    runOnUiThread(() -> Toast.makeText(this,
-                            "فشل إضافة المود: " + error.getMessage(), Toast.LENGTH_LONG).show());
-                }
-            });
             return;
         }
         if (requestCode == REQ_ADD_CONTENT) {
