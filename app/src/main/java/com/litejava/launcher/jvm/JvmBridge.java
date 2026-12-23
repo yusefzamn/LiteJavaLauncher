@@ -402,7 +402,7 @@ private static void installLibGl(Context context, File destDir) throws Exception
     public static synchronized String startFromRuntime(Context context, int javaVersion,
                                                              String versionId, int ramMb,
                                                              int displayWidth, int displayHeight,
-                                                             String instanceId) {
+                                                             String instanceId, String offlinePlayerName) {
         if (attempted) return "JVM: سبق تشغيله في هذه الجلسة.";
         attempted = true;
 
@@ -596,7 +596,7 @@ private static void installLibGl(Context context, File destDir) throws Exception
 
             stage = "build-game-arguments";
             appendLaunchLog(log, "BEGIN: " + stage);
-            String args = buildArgs(gameDir, profileGameDir, id, meta, lwjgl3, displayWidth, displayHeight);
+            String args = buildArgs(gameDir, profileGameDir, id, meta, lwjgl3, displayWidth, displayHeight, offlinePlayerName);
             appendLaunchLog(log, "END: " + stage + " chars=" + args.length());
             appendLaunchLog(log, "DISPLAY_ARGUMENTS: lwjgl3=" + lwjgl3
                     + " surface=" + displayWidth + "x" + displayHeight
@@ -1497,12 +1497,15 @@ private static void installLibGl(Context context, File destDir) throws Exception
     }
 
     private static String buildArgs(File sharedGameDir, File profileGameDir, String versionId, JSONObject meta,
-                                    boolean lwjgl3, int surfaceWidth, int surfaceHeight) throws Exception {
+                                    boolean lwjgl3, int surfaceWidth, int surfaceHeight,
+                                    String offlinePlayerName) throws Exception {
         JSONObject assetIndex = meta.optJSONObject("assetIndex");
         String assetsId = assetIndex == null ? "legacy" : assetIndex.optString("id", "legacy");
 
         java.util.Map<String, String> values = new java.util.HashMap<>();
-        values.put("auth_player_name", "LiteJava");
+        String playerName = offlinePlayerName != null && offlinePlayerName.matches("[A-Za-z0-9_]{3,16}")
+                ? offlinePlayerName : "Player";
+        values.put("auth_player_name", playerName);
         values.put("version_name", versionId);
         values.put("game_directory", profileGameDir.getAbsolutePath());
         values.put("assets_root", new File(sharedGameDir, "assets").getAbsolutePath());
