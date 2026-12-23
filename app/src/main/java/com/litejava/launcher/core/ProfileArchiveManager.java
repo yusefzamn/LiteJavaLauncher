@@ -63,8 +63,10 @@ public final class ProfileArchiveManager {
             File[] children = canonical.listFiles();
             if (children == null) throw new IOException("Cannot read profile directory");
             for (File child : children) {
-                if ("instance.json.tmp".equals(child.getName())
-                        || child.getName().endsWith(".part")) continue;
+                String childName = child.getName();
+                if ("instance.json.tmp".equals(childName) || childName.endsWith(".part")
+                        || childName.startsWith(".import-")
+                        || childName.startsWith(".modrinth-")) continue;
                 addRecursively(root, child, zip);
             }
             return;
