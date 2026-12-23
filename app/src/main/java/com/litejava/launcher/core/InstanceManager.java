@@ -102,6 +102,7 @@ public final class InstanceManager {
         validateId(newId);
         File source = instanceRoot(sourceId);
         if (!source.isDirectory()) throw new IOException("Source profile does not exist");
+        getMetadata(sourceId);
         File destination = instanceRoot(newId);
         if (destination.exists()) throw new IOException("Target profile already exists");
         copyRecursively(source, source, destination);
@@ -243,7 +244,7 @@ public final class InstanceManager {
         if (ramMb < 512 || ramMb > 8192) {
             throw new IllegalArgumentException("RAM must be between 512 and 8192 MB");
         }
-        JSONObject metadata = readMetadata(root);
+        JSONObject metadata = getMetadata(id);
         metadata.put("name", cleanName);
         metadata.put("minecraftVersion", cleanVersion);
         metadata.put("loader", cleanLoader);
@@ -259,7 +260,7 @@ public final class InstanceManager {
 
     /** Returns the settings object stored with one profile. */
     public synchronized JSONObject getProfileSettings(String id) throws Exception {
-        JSONObject metadata = readMetadata(instanceRoot(id));
+        JSONObject metadata = getMetadata(id);
         JSONObject settings = metadata.optJSONObject("settings");
         return settings == null ? new JSONObject() : new JSONObject(settings.toString());
     }
@@ -290,7 +291,7 @@ public final class InstanceManager {
         }
         if (!valid) throw new IllegalArgumentException("Invalid value for profile setting: " + key);
         File root = instanceRoot(id);
-        JSONObject metadata = readMetadata(root);
+        JSONObject metadata = getMetadata(id);
         JSONObject settings = metadata.optJSONObject("settings");
         if (settings == null) settings = new JSONObject();
         settings.put(key, value);
