@@ -184,15 +184,34 @@ public final class ModrinthClient {
                 validateArchive(stagedFile, contentType, loader);
             }
 
+            List<JSONObject> orderedMetadata = new ArrayList<>(files.values());
             index = 0;
             File[] stagedFiles = staging.listFiles();
             if (stagedFiles == null || stagedFiles.length != files.size()) {
                 throw new IOException("ملفات التنزيل المؤقتة ناقصة.");
             }
             java.util.Arrays.sort(stagedFiles, (a, b) -> a.getName().compareTo(b.getName()));
+            int metadataIndex = 0;
             for (File stagedFile : stagedFiles) {
                 if (!stagedFile.isFile()) throw new IOException("عنصر غير متوقع في مجلد التنزيل.");
+                if (metadataIndex >= orderedMetadata.size()) {
+                    throw new IOException("عدد ملفات التنزيل المؤقتة غير مطابق للبيانات.");
+                }
+                JSONObject metadata = orderedMetadata.get(metadataIndex++);
                 String originalName = stagedFile.getName().replaceFirst("^\\d{2}-", "");
+                File existing = new File(target, originalName).getAbsoluteFile();
+                if (!existing.equals(existing.getCanonicalFile())) {
+                    throw new IOException("الملف الموجود في البروفايل يشير إلى رابط رمزي: "
+                            + originalName);
+                }
+                if (existing.isFile() && matchesExpectedFile(existing, metadata)) {
+                    if (!stagedFile.delete()) {
+                        throw new IOException("تعذر حذف نسخة التنزيل المكررة: " + originalName);
+                    }
+                    installedNames.add(existing.getName());
+                    continue;
+                }
+
                 File destination = uniqueTarget(target, originalName).getAbsoluteFile();
                 if (!target.equals(destination.getParentFile())
                         || !destination.equals(destination.getCanonicalFile())) {
@@ -322,6 +341,34 @@ public final class ModrinthClient {
             if (expected.equalsIgnoreCase(values.optString(i))) return true;
         }
         return false;
+    }
+
+    private static boolean matchesExpectedFile(File file, JSONObject metadata)
+            throws IOException {
+        long expectedSize = metadata.optLong("size", -1L);
+        if (expectedSize >= 0L && file.length() != expectedSize) return false;
+        JSONObject hashes = metadata.optJSONObject("hashes");
+        if (hashes == null) return false;
+        String expectedSha512 = hashes.optString("sha512", "");
+        String algorithm;
+        String expected;
+        if (!expectedSha512.isEmpty()) {
+            algorithm = "SHA-512";
+            expected = expectedSha512;
+        } else {
+            algorithm = "SHA-1";
+            expected = hashes.optString("sha1", "");
+        }
+        if (expected.isEmpty()) return false;
+        MessageDigest digest = digest(algorithm);
+        try (InputStream input = new FileInputStream(file)) {
+            byte[] buffer = new byte[32768];
+            int count;
+            while ((count = input.read(buffer)) != -1) {
+                digest.update(buffer, 0, count);
+            }
+        }
+        return expected.equalsIgnoreCase(toHex(digest.digest()));
     }
 
     private static void downloadAndVerify(JSONObject metadata, File destination) throws IOException {
