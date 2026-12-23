@@ -25,7 +25,13 @@
         android:paddingRight="18dp"
         android:paddingBottom="30dp">
 
-        <FrameLayout
+                <LinearLayout
+            android:id="@+id/pageHome"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:orientation="vertical"
+            android:layoutDirection="rtl">
+<FrameLayout
             android:layout_width="match_parent"
             android:layout_height="232dp"
             android:background="@drawable/bg_launcher_hero">
@@ -393,8 +399,77 @@
                 android:textColor="#91AA99"
                 android:textSize="12sp" />
         </LinearLayout>
+        </LinearLayout>
+        <LinearLayout
+            android:id="@+id/pageProfiles"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:orientation="vertical"
+            android:layoutDirection="rtl"
+            android:paddingBottom="28dp"
+            android:visibility="gone">
+            <TextView
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="10dp"
+                android:text="بروفايلاتك"
+                android:textColor="#F0F8F1"
+                android:textSize="22sp"
+                android:textStyle="bold" />
+            <TextView
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="6dp"
+                android:layout_marginBottom="16dp"
+                android:text="كل عالم مستقل بإعداداته وموداته وملفاته."
+                android:textColor="#9FB8A5"
+                android:textSize="12sp" />
+            <LinearLayout
+                android:id="@+id/profileScreenContent"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:orientation="vertical" />
+        </LinearLayout>
 
-        <TextView
+        <LinearLayout
+            android:id="@+id/pageContent"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:orientation="vertical"
+            android:layoutDirection="rtl"
+            android:paddingBottom="28dp"
+            android:visibility="gone">
+            <TextView
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="10dp"
+                android:text="مركز المحتوى"
+                android:textColor="#F0F8F1"
+                android:textSize="22sp"
+                android:textStyle="bold" />
+            <TextView
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="6dp"
+                android:layout_marginBottom="16dp"
+                android:text="إضافاتك، حزم الموارد، الشيدرز والعوالم في مكان واحد."
+                android:textColor="#9FB8A5"
+                android:textSize="12sp" />
+            <LinearLayout
+                android:id="@+id/contentScreenContent"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:orientation="vertical" />
+        </LinearLayout>
+
+        <LinearLayout
+            android:id="@+id/pageSettings"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:orientation="vertical"
+            android:layoutDirection="rtl"
+            android:visibility="gone">
+<TextView
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
             android:layout_marginTop="22dp"
@@ -834,6 +909,8 @@
             android:text="صُنع لعشاق Minecraft"
             android:textColor="#708D79"
             android:textSize="11sp" />
+
+        </LinearLayout>
 
     </LinearLayout>
     </ScrollView>

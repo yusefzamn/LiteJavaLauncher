@@ -93,6 +93,13 @@ public class MainActivity extends Activity {
 
     private TextView tvDeviceInfo, tvJavaStatus, tvPlayStatus, tvRamValue, tvConfigSummary, tvLogs;
     private TextView tvDashboardProfile, tvDashboardVersion, tvDashboardRam, tvDashboardJava;
+    private LinearLayout pageHome, pageProfiles, pageContent, pageSettings;
+    private LinearLayout profileScreenContent, contentScreenContent;
+    private static final int PAGE_HOME = 0;
+    private static final int PAGE_PROFILES = 1;
+    private static final int PAGE_CONTENT = 2;
+    private static final int PAGE_SETTINGS = 3;
+    private int currentPage = PAGE_HOME;
     private ProgressBar javaProgress, playProgress;
     private AutoCompleteTextView versionPicker;
     private Button btnPlay, btnRefresh, btnDiagnostics, btnExportLogs, btnClearLogs, btnShareCrashReport;
@@ -248,6 +255,12 @@ public class MainActivity extends Activity {
         tvDashboardVersion = findViewById(R.id.tvDashboardVersion);
         tvDashboardRam = findViewById(R.id.tvDashboardRam);
         tvDashboardJava = findViewById(R.id.tvDashboardJava);
+        pageHome = findViewById(R.id.pageHome);
+        pageProfiles = findViewById(R.id.pageProfiles);
+        pageContent = findViewById(R.id.pageContent);
+        pageSettings = findViewById(R.id.pageSettings);
+        profileScreenContent = findViewById(R.id.profileScreenContent);
+        contentScreenContent = findViewById(R.id.contentScreenContent);
     }
 
     // ---------- Performance ----------
@@ -522,21 +535,19 @@ public class MainActivity extends Activity {
         btnInstallFabric.setOnClickListener(v -> installFabricForSelectedVersion());
         btnManageMods.setOnClickListener(v -> showModsManager());
         btnContentHub.setOnClickListener(v -> showContentHub());
-        navHome.setOnClickListener(v -> {
-            selectNavigation(navHome);
-            mainScroll.smoothScrollTo(0, 0);
-        });
+        navHome.setOnClickListener(v -> showLauncherPage(PAGE_HOME));
         navProfiles.setOnClickListener(v -> {
-            selectNavigation(navProfiles);
+            showLauncherPage(PAGE_PROFILES);
             showInstanceManager();
         });
         navContent.setOnClickListener(v -> {
-            selectNavigation(navContent);
+            showLauncherPage(PAGE_CONTENT);
             showContentHub();
         });
-        navSettings.setOnClickListener(v -> {
-            selectNavigation(navSettings);
-            mainScroll.smoothScrollTo(0, findViewById(R.id.navSettingsAnchor).getTop());
+        navSettings.setOnClickListener(v -> showLauncherPage(PAGE_SETTINGS));
+        btnContentHub.setOnClickListener(v -> {
+            showLauncherPage(PAGE_CONTENT);
+            showContentHub();
         });
         selectNavigation(navHome);
         btnDiagnostics.setOnClickListener(v -> runDiagnostics());
@@ -547,9 +558,54 @@ public class MainActivity extends Activity {
         btnShareCrashReport.setOnClickListener(v -> confirmShareCrashReport());
     }
 
+    private void showLauncherPage(int page) {
+        currentPage = page;
+        pageHome.setVisibility(page == PAGE_HOME ? View.VISIBLE : View.GONE);
+        pageProfiles.setVisibility(page == PAGE_PROFILES ? View.VISIBLE : View.GONE);
+        pageContent.setVisibility(page == PAGE_CONTENT ? View.VISIBLE : View.GONE);
+        pageSettings.setVisibility(page == PAGE_SETTINGS ? View.VISIBLE : View.GONE);
+        TextView selected = page == PAGE_HOME ? navHome
+                : page == PAGE_PROFILES ? navProfiles
+                : page == PAGE_CONTENT ? navContent : navSettings;
+        selectNavigation(selected);
+        mainScroll.smoothScrollTo(0, 0);
+    }
+
+    private void addScreenIntro(LinearLayout parent, String title, String subtitle) {
+        TextView heading = new TextView(this);
+        heading.setText(title);
+        heading.setTextColor(0xFFF0F8F1);
+        heading.setTextSize(18);
+        heading.setTypeface(android.graphics.Typeface.DEFAULT, android.graphics.Typeface.BOLD);
+        parent.addView(heading);
+        TextView detail = new TextView(this);
+        detail.setText(subtitle);
+        detail.setTextColor(0xFF9FB8A5);
+        detail.setTextSize(12);
+        LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        params.topMargin = uiDp(5);
+        params.bottomMargin = uiDp(14);
+        parent.addView(detail, params);
+    }
+
+    private Button createScreenButton(String label, boolean primary, View.OnClickListener listener) {
+        Button button = new Button(this);
+        button.setText(label);
+        button.setAllCaps(false);
+        button.setTextSize(12);
+        button.setTypeface(android.graphics.Typeface.DEFAULT, android.graphics.Typeface.BOLD);
+        button.setTextColor(primary ? 0xFF07150D : 0xFFC6E8CF);
+        button.setBackgroundResource(primary ? R.drawable.bg_btn_play : R.drawable.bg_btn_secondary);
+        button.setMinHeight(uiDp(46));
+        button.setPadding(uiDp(10), uiDp(6), uiDp(10), uiDp(6));
+        button.setOnClickListener(listener);
+        return button;
+    }
+
     private void selectNavigation(TextView selected) {
         TextView[] tabs = {navHome, navProfiles, navContent, navSettings};
-        for (Button tab : tabs) {
+        for (TextView tab : tabs) {
             boolean active = tab == selected;
             tab.setBackgroundResource(active
                     ? R.drawable.bg_nav_selected : R.drawable.bg_nav_idle);
@@ -837,57 +893,34 @@ public class MainActivity extends Activity {
     // ---------- V2 Content Hub: profile-scoped mods, packs, shaders and worlds ----------
 
     private void showContentHub() {
+        if (contentScreenContent == null) return;
+        contentScreenContent.removeAllViews();
+        addScreenIntro(contentScreenContent, "اكتشف ورتّب محتواك",
+                "اختار نوع المحتوى اللي عايز تديره. كل الملفات بتتحفظ داخل البروفايل الحالي.");
         final String[] types = {"mods", "resourcepacks", "shaderpacks", "saves"};
         final String[] titles = {"المودات", "حزم الموارد", "الشيدرز", "العوالم والخرائط"};
         final String[] subtitles = {
                 "إضافات اللعب • ملفات Fabric بصيغة JAR",
-                "غيّر شكل الخامات والأصوات داخل اللعبة",
+                "خامات وأصوات وشكل جديد للعبة",
                 "إضاءة ومؤثرات بصرية للعوالم",
-                "عوالمك المحفوظة وخرائطك الخاصة"
+                "عوالمك المحفوظة والخرائط الخاصة"
         };
         final String[] glyphs = {"✦", "▧", "☼", "▦"};
-
-        LinearLayout panel = new LinearLayout(this);
-        panel.setOrientation(LinearLayout.VERTICAL);
-        panel.setPadding(uiDp(16), uiDp(6), uiDp(16), uiDp(4));
-
-        TextView intro = new TextView(this);
-        intro.setText("كل إضافاتك في مكان واحد، وكل عنصر بيتحفظ جوّه البروفايل الحالي.");
-        intro.setTextColor(0xFFABC2B0);
-        intro.setTextSize(12);
-        intro.setPadding(0, 0, 0, uiDp(14));
-        panel.addView(intro);
-
-        AlertDialog dialog = new AlertDialog.Builder(this)
-                .setTitle("مركز المحتوى")
-                .setNegativeButton("إغلاق", null)
-                .create();
-
         for (int i = 0; i < types.length; i++) {
             final String type = types[i];
             LinearLayout card = createLauncherPickerCard(glyphs[i], titles[i], subtitles[i]);
-            card.setOnClickListener(v -> {
-                dialog.dismiss();
-                showContentCategory(type);
-            });
-            panel.addView(card, new LinearLayout.LayoutParams(
-                    LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT));
-            if (i < types.length - 1) addPickerCardGap(panel);
+            card.setOnClickListener(v -> showContentCategory(type));
+            LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+            params.topMargin = uiDp(9);
+            contentScreenContent.addView(card, params);
         }
-
         TextView footer = new TextView(this);
         footer.setText("البروفايل الحالي: " + prefs.getString(PREF_INSTANCE_ID, "default"));
         footer.setTextColor(0xFF80D99A);
         footer.setTextSize(11);
-        footer.setPadding(0, uiDp(13), 0, uiDp(3));
-        panel.addView(footer);
-
-        ScrollView scroll = new ScrollView(this);
-        scroll.setFillViewport(false);
-        scroll.setClipToPadding(false);
-        scroll.addView(panel);
-        dialog.setView(scroll, uiDp(18), uiDp(6), uiDp(18), uiDp(8));
-        dialog.show();
+        footer.setPadding(0, uiDp(14), 0, 0);
+        contentScreenContent.addView(footer);
     }
 
     private File getProfileContentDirectory(String type) throws IOException {
@@ -914,38 +947,55 @@ public class MainActivity extends Activity {
 
     private void showContentCategory(String type) {
         try {
+            showLauncherPage(PAGE_CONTENT);
+            contentScreenContent.removeAllViews();
             File directory = getProfileContentDirectory(type);
             if (!directory.isDirectory() && !directory.mkdirs()) {
                 throw new IOException("تعذر إنشاء مجلد المحتوى");
             }
             File[] entries = listProfileContent(type, directory);
-            String title = contentTypeLabel(type);
-            StringBuilder message = new StringBuilder("المسار: ")
-                    .append(directory.getAbsolutePath()).append("\n")
-                    .append("العناصر الموجودة: ").append(entries.length);
-            if (entries.length > 0) {
-                message.append("\n\n");
-                for (int i = 0; i < Math.min(entries.length, 12); i++) {
-                    message.append("• ").append(entries[i].getName()).append("\n");
-                }
-                if (entries.length > 12) message.append("… وعناصر أخرى");
+            addScreenIntro(contentScreenContent, contentTypeLabel(type),
+                    "محتوى البروفايل الحالي • " + entries.length + " عنصر");
+
+            Button back = createScreenButton("← كل الأقسام", false, v -> showContentHub());
+            contentScreenContent.addView(back);
+            addPickerCardGap(contentScreenContent);
+
+            Button add = createScreenButton("＋ إضافة من الجهاز", true,
+                    v -> openContentPicker(type));
+            contentScreenContent.addView(add);
+            TextView location = new TextView(this);
+            location.setText(directory.getAbsolutePath());
+            location.setTextColor(0xFF789382);
+            location.setTextSize(10);
+            location.setPadding(0, uiDp(10), 0, uiDp(12));
+            contentScreenContent.addView(location);
+
+            if (entries.length == 0) {
+                contentScreenContent.addView(createLauncherPickerCard(
+                        "＋", "المكان لسه فاضي", "اضغط إضافة من الجهاز عشان تبدأ."));
             } else {
-                message.append("\n\nلسه مفيش محتوى هنا. اضغط إضافة علشان تختار ملفات من جهازك.");
+                for (File entry : entries) {
+                    String detail = entry.isDirectory() ? "عالم محفوظ" : readableFileSize(entry.length());
+                    LinearLayout card = createLauncherPickerCard("▣", entry.getName(), detail);
+                    card.setOnClickListener(v -> chooseContentRemoval(type, new File[] {entry}));
+                    LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(
+                            LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+                    params.bottomMargin = uiDp(8);
+                    contentScreenContent.addView(card, params);
+                }
             }
-            AlertDialog.Builder builder = new AlertDialog.Builder(this)
-                    .setTitle(title)
-                    .setMessage(message.toString())
-                    .setPositiveButton("إضافة", (dialog, which) -> openContentPicker(type))
-                    .setNegativeButton("رجوع", (dialog, which) -> showContentHub());
-            if (entries.length > 0) {
-                builder.setNeutralButton("حذف عنصر", (dialog, which) ->
-                        chooseContentRemoval(type, entries));
-            }
-            builder.show();
         } catch (Exception error) {
             Toast.makeText(this, "تعذر فتح المحتوى: " + error.getMessage(),
                     Toast.LENGTH_LONG).show();
+            showContentHub();
         }
+    }
+
+    private String readableFileSize(long bytes) {
+        if (bytes < 1024L) return bytes + " B";
+        if (bytes < 1024L * 1024L) return String.format(Locale.US, "%.1f KB", bytes / 1024.0);
+        return String.format(Locale.US, "%.1f MB", bytes / (1024.0 * 1024.0));
     }
 
     private String contentTypeLabel(String type) {
@@ -1802,121 +1852,111 @@ public class MainActivity extends Activity {
     }
 
     private void showInstanceManager() {
-        if (instanceManager == null) return;
+        if (instanceManager == null || profileScreenContent == null) return;
         try {
+            profileScreenContent.removeAllViews();
+            addScreenIntro(profileScreenContent, "مساحات لعبك",
+                    "اختار عالم محفوظ أو اعمل بروفايل جديد. كل واحد ليه إعداداته وموداته لوحده.");
+
+            LinearLayout actionRow = new LinearLayout(this);
+            actionRow.setOrientation(LinearLayout.HORIZONTAL);
+            Button create = createScreenButton("＋ بروفايل جديد", true,
+                    v -> promptInstanceName(false));
+            Button importButton = createScreenButton("استيراد ZIP", false,
+                    v -> chooseProfileImport());
+            actionRow.addView(create, new LinearLayout.LayoutParams(0, uiDp(48), 1f));
+            LinearLayout.LayoutParams importParams = new LinearLayout.LayoutParams(0, uiDp(48), 1f);
+            importParams.leftMargin = uiDp(8);
+            actionRow.addView(importButton, importParams);
+            profileScreenContent.addView(actionRow);
+
             List<String> ids = instanceManager.listInstanceIds();
             String selected = prefs.getString(PREF_INSTANCE_ID, "default");
-
-            LinearLayout panel = new LinearLayout(this);
-            panel.setOrientation(LinearLayout.VERTICAL);
-            panel.setPadding(uiDp(16), uiDp(6), uiDp(16), uiDp(4));
-
-            TextView intro = new TextView(this);
-            intro.setText("كل بروفايل ليه إصدار وإعدادات ومجلدات مستقلة. اختار واحد عشان تدير عالمك.");
-            intro.setTextColor(0xFFABC2B0);
-            intro.setTextSize(12);
-            intro.setPadding(0, 0, 0, uiDp(14));
-            panel.addView(intro);
-
-            AlertDialog dialog = new AlertDialog.Builder(this)
-                    .setTitle("مساحات لعبك")
-                    .setPositiveButton("＋ بروفايل جديد", (d, which) -> promptInstanceName(false))
-                    .setNeutralButton("استيراد ZIP", (d, which) -> chooseProfileImport())
-                    .setNegativeButton("إغلاق", null)
-                    .create();
+            if (ids.isEmpty()) {
+                addPickerCardGap(profileScreenContent);
+                profileScreenContent.addView(createLauncherPickerCard(
+                        "＋", "لسه مفيش بروفايلات", "ابدأ بإنشاء أول مساحة لعب."));
+                return;
+            }
 
             for (String id : ids) {
-                JSONObject meta = instanceManager.getMetadata(id);
-                String name = meta.optString("name", id);
-                String version = meta.optString("minecraftVersion", "");
-                String loader = meta.optString("loader", "vanilla");
-                int ram = meta.optInt("ramMb", 512);
+                JSONObject metadata = instanceManager.getMetadata(id);
+                String name = metadata.optString("name", id);
+                String version = metadata.optString("minecraftVersion", "");
+                String loader = metadata.optString("loader", "vanilla");
+                int ram = metadata.optInt("ramMb", 512);
                 boolean active = id.equals(selected);
                 String details = (version.isEmpty() ? "اختار إصدار" : "Minecraft " + version)
-                        + "  •  " + loader + "  •  " + ram + " MB RAM";
+                        + "  •  " + loader + "  •  " + ram + " MB RAM"
+                        + (active ? "  •  شغال حاليًا" : "");
                 LinearLayout card = createLauncherPickerCard(
-                        active ? "✓" : "▣",
-                        name,
-                        details + (active ? "  •  البروفايل النشط" : ""));
+                        active ? "✓" : "▣", name, details);
                 if (active) card.setBackgroundResource(R.drawable.bg_dashboard_tile_accent);
                 card.setOnClickListener(v -> {
-                    dialog.dismiss();
                     prefs.edit().putString(PREF_INSTANCE_ID, id).apply();
                     applySelectedProfileSettingsToUi();
                     appendLog("INFO", "تم اختيار البروفايل: " + id);
-                    Toast.makeText(this, "البروفايل الحالي: " + id, Toast.LENGTH_SHORT).show();
                     showProfileActions(id);
                 });
-                panel.addView(card, new LinearLayout.LayoutParams(
-                        LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT));
-                addPickerCardGap(panel);
+                LinearLayout.LayoutParams cardParams = new LinearLayout.LayoutParams(
+                        LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+                cardParams.topMargin = uiDp(10);
+                profileScreenContent.addView(card, cardParams);
             }
-
-            if (ids.isEmpty()) {
-                TextView empty = new TextView(this);
-                empty.setText("لسه مفيش بروفايلات. اعمل أول بروفايل وابدأ عالمك.");
-                empty.setTextColor(0xFFE6F3E9);
-                empty.setTextSize(13);
-                empty.setPadding(uiDp(12), uiDp(18), uiDp(12), uiDp(18));
-                panel.addView(empty);
-            }
-
-            ScrollView scroll = new ScrollView(this);
-            scroll.setFillViewport(false);
-            scroll.setClipToPadding(false);
-            scroll.addView(panel);
-            dialog.setView(scroll, uiDp(18), uiDp(6), uiDp(18), uiDp(8));
-            dialog.show();
         } catch (Exception error) {
-            Toast.makeText(this, "تعذر فتح البروفايلات: " + error.getMessage(),
+            Toast.makeText(this, "تعذر عرض البروفايلات: " + error.getMessage(),
                     Toast.LENGTH_LONG).show();
         }
     }
 
     private void showProfileActions(String profileId) {
-        final String[] titles = {
-                "تعديل بيانات البروفايل",
-                "نسخ البروفايل",
-                "تصدير نسخة ZIP",
-                "حذف البروفايل"
-        };
-        final String[] subtitles = {
-                "غيّر الاسم والإصدار والـ loader والرام",
-                "اعمل نسخة مستقلة من إعداداتك وعالمك",
-                "احفظ البروفايل في ملف تقدر تنقله",
-                "إزالة البروفايل وملفاته من الجهاز"
-        };
-        final String[] glyphs = {"✎", "▣", "⇧", "×"};
-        LinearLayout panel = new LinearLayout(this);
-        panel.setOrientation(LinearLayout.VERTICAL);
-        panel.setPadding(uiDp(16), uiDp(6), uiDp(16), uiDp(4));
+        try {
+            profileScreenContent.removeAllViews();
+            JSONObject metadata = instanceManager.getMetadata(profileId);
+            addScreenIntro(profileScreenContent,
+                    metadata.optString("name", profileId),
+                    "إدارة مستقلة للبروفايل • " + profileId);
 
-        AlertDialog dialog = new AlertDialog.Builder(this)
-                .setTitle("إدارة البروفايل")
-                .setNegativeButton("رجوع", (d, which) -> showInstanceManager())
-                .create();
+            Button back = createScreenButton("← كل البروفايلات", false,
+                    v -> showInstanceManager());
+            profileScreenContent.addView(back);
 
-        for (int i = 0; i < titles.length; i++) {
-            final int action = i;
-            LinearLayout card = createLauncherPickerCard(glyphs[i], titles[i], subtitles[i]);
-            if (i == 3) card.setBackgroundResource(R.drawable.bg_dashboard_tile_danger);
-            card.setOnClickListener(v -> {
-                dialog.dismiss();
-                if (action == 0) editProfileMetadata(profileId);
-                else if (action == 1) promptInstanceName(true);
-                else if (action == 2) chooseProfileExport(profileId);
-                else confirmDeleteProfile(profileId);
-            });
-            panel.addView(card, new LinearLayout.LayoutParams(
-                    LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT));
-            if (i < titles.length - 1) addPickerCardGap(panel);
+            addPickerCardGap(profileScreenContent);
+            String version = metadata.optString("minecraftVersion", "غير محدد");
+            String loader = metadata.optString("loader", "vanilla");
+            int ram = metadata.optInt("ramMb", recommendedRamMb());
+            profileScreenContent.addView(createLauncherPickerCard(
+                    "✓", "ملخص البروفايل",
+                    "Minecraft " + version + "  •  " + loader + "  •  " + ram + " MB RAM"));
+
+            final String[] titles = {"تعديل البيانات", "نسخ البروفايل", "تصدير ZIP", "حذف البروفايل"};
+            final String[] subtitles = {
+                    "الاسم والإصدار والـ loader والرام",
+                    "نسخة مستقلة من إعداداتك وعالمك",
+                    "احفظ البروفايل وانقله لجهاز تاني",
+                    "حذف البروفايل وكل ملفاته نهائيًا"
+            };
+            final String[] glyphs = {"✎", "▣", "⇧", "×"};
+            for (int i = 0; i < titles.length; i++) {
+                final int action = i;
+                LinearLayout card = createLauncherPickerCard(glyphs[i], titles[i], subtitles[i]);
+                if (i == 3) card.setBackgroundResource(R.drawable.bg_dashboard_tile_danger);
+                card.setOnClickListener(v -> {
+                    if (action == 0) editProfileMetadata(profileId);
+                    else if (action == 1) promptInstanceName(true);
+                    else if (action == 2) chooseProfileExport(profileId);
+                    else confirmDeleteProfile(profileId);
+                });
+                LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(
+                        LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+                params.topMargin = uiDp(9);
+                profileScreenContent.addView(card, params);
+            }
+        } catch (Exception error) {
+            Toast.makeText(this, "تعذر فتح البروفايل: " + error.getMessage(),
+                    Toast.LENGTH_LONG).show();
+            showInstanceManager();
         }
-
-        ScrollView scroll = new ScrollView(this);
-        scroll.setFillViewport(false);
-        scroll.addView(panel);
-        dialog.setView(scroll, uiDp(18), uiDp(6), uiDp(18), uiDp(8));
-        dialog.show();
     }
 
     private void editProfileMetadata(String profileId) {
@@ -1964,6 +2004,7 @@ public class MainActivity extends Activity {
                                     version.getText().toString(), loader.getText().toString(), ramMb);
                             appendLog("INFO", "تم تحديث بيانات البروفايل: " + profileId);
                             Toast.makeText(this, "تم حفظ بيانات البروفايل.", Toast.LENGTH_LONG).show();
+                            showProfileActions(profileId);
                         } catch (Exception error) {
                             Toast.makeText(this, "تعذر حفظ البيانات: " + error.getMessage(),
                                     Toast.LENGTH_LONG).show();
@@ -1991,6 +2032,7 @@ public class MainActivity extends Activity {
                         }
                         appendLog("INFO", "Deleted profile: " + profileId);
                         Toast.makeText(this, "تم حذف البروفايل.", Toast.LENGTH_LONG).show();
+                        showInstanceManager();
                     } catch (Exception error) {
                         Toast.makeText(this, "تعذر حذف البروفايل: " + error.getMessage(),
                                 Toast.LENGTH_LONG).show();
@@ -2048,6 +2090,8 @@ public class MainActivity extends Activity {
                                 setBusy(false);
                                 Toast.makeText(this, "تم استيراد البروفايل: " + id,
                                         Toast.LENGTH_LONG).show();
+                                applySelectedProfileSettingsToUi();
+                                showProfileActions(id);
                             });
                         } catch (Exception error) {
                             runOnUiThread(() -> {
@@ -2114,6 +2158,8 @@ public class MainActivity extends Activity {
                                 + " البروفايل " + id);
                         Toast.makeText(this, "تم تجهيز البروفايل: " + id,
                                 Toast.LENGTH_LONG).show();
+                        applySelectedProfileSettingsToUi();
+                        showProfileActions(id);
                     } catch (Exception error) {
                         Toast.makeText(this, "فشل تجهيز البروفايل: " + error.getMessage(),
                                 Toast.LENGTH_LONG).show();
