@@ -78,6 +78,9 @@ public class MainActivity extends Activity {
     private static final int REQ_IMPORT_PROFILE = 708;
     private static final int REQ_ADD_CONTENT = 709;
     private String pendingContentType;
+    private String pendingContentProfileId;
+    private String pendingContentLoader;
+    private String pendingLogExportProfileId;
     private String pendingCosmeticType;
     private CosmeticLibraryManager cosmeticLibraryManager;
     private String pendingProfileExportId;
@@ -1933,13 +1936,16 @@ public class MainActivity extends Activity {
     }
 
     private void openContentPicker(String type) {
-        if ("mods".equals(type) && !isSupportedModrinthLoader(currentProfileLoader())) {
+        String loader = currentProfileLoader();
+        if ("mods".equals(type) && !isSupportedModrinthLoader(loader)) {
             Toast.makeText(this,
                     "استيراد المودات متاح حاليًا لبروفايلات Fabric وQuilt المثبتة فقط.",
                     Toast.LENGTH_LONG).show();
             return;
         }
         pendingContentType = type;
+        pendingContentProfileId = prefs.getString(PREF_INSTANCE_ID, "default");
+        pendingContentLoader = loader;
         Intent intent = new Intent(Intent.ACTION_OPEN_DOCUMENT);
         intent.addCategory(Intent.CATEGORY_OPENABLE);
         intent.setType("*/*");
@@ -1950,7 +1956,8 @@ public class MainActivity extends Activity {
         startActivityForResult(intent, REQ_ADD_CONTENT);
     }
 
-    private void importProfileContent(Uri uri, String type) throws Exception {
+    private void importProfileContent(Uri uri, String type, String profileId,
+                                      String loader) throws Exception {
         String original = queryDisplayName(uri);
         String safe = original == null ? "content" : original.replaceAll("[^A-Za-z0-9._-]", "_");
         String lower = safe.toLowerCase(Locale.ROOT);
@@ -1960,10 +1967,13 @@ public class MainActivity extends Activity {
             throw new IOException("الملف لازم يكون بصيغة ZIP.");
         }
 
-        File directory = getProfileContentDirectory(type);
+        if (profileId == null || profileId.isEmpty()) {
+            throw new IOException("البروفايل المستهدف غير محدد");
+        }
+        File directory = instanceManager.getContentDirectory(profileId, type);
         if (!directory.isDirectory() && !directory.mkdirs()) throw new IOException("تعذر إنشاء المجلد");
         if ("saves".equals(type)) {
-            importWorldArchive(uri, safe, directory);
+            importWorldArchive(uri, safe, directory, profileId);
             return;
         }
 
@@ -1987,9 +1997,9 @@ public class MainActivity extends Activity {
 
         try (ZipFile zip = new ZipFile(temporary)) {
             validateContentZip(zip);
-            if ("mods".equals(type) && !hasCompatibleModDescriptor(zip, currentProfileLoader())) {
-                throw new IOException("ملف المود مش متوافق مع لودر البروفايل الحالي: "
-                        + currentProfileLoader() + ".");
+            if ("mods".equals(type) && !hasCompatibleModDescriptor(zip, loader)) {
+                throw new IOException("ملف المود مش متوافق مع لودر البروفايل المستهدف: "
+                        + loader + ".");
             }
             if ("resourcepacks".equals(type) && zip.getEntry("pack.mcmeta") == null) {
                 throw new IOException("ملف الموارد مش صالح: pack.mcmeta مش موجود.");
@@ -2039,7 +2049,8 @@ public class MainActivity extends Activity {
         return target;
     }
 
-    private void importWorldArchive(Uri uri, String archiveName, File savesDirectory) throws Exception {
+    private void importWorldArchive(Uri uri, String archiveName, File savesDirectory,
+                                    String profileId) throws Exception {
         String base = archiveName.substring(0, archiveName.length() - 4);
         File target = uniqueContentTarget(savesDirectory, base);
         File staging = new File(savesDirectory, ".import-" + System.currentTimeMillis());
@@ -2092,7 +2103,7 @@ public class MainActivity extends Activity {
                 deleteContentTree(staging);
             }
             done = true;
-            appendLog("INFO", "Imported world: " + target.getName());
+            appendLogToProfile("INFO", "Imported world: " + target.getName(), profileId);
         } finally {
             if (!done && staging.exists()) {
                 try { deleteContentTree(staging); } catch (Exception ignored) { }
@@ -3115,15 +3126,21 @@ public class MainActivity extends Activity {
     // ---------- Logs ----------
 
     private File selectedProfileLogsDirectory() throws IOException {
+        return selectedProfileLogsDirectory(prefs.getString(PREF_INSTANCE_ID, "default"));
+    }
+
+    private File selectedProfileLogsDirectory(String profileId) throws IOException {
         if (instanceManager == null) throw new IOException("Profile manager is unavailable");
-        String id = prefs.getString(PREF_INSTANCE_ID, "default");
-        return instanceManager.getContentDirectory(id, "logs");
+        return instanceManager.getContentDirectory(profileId, "logs");
     }
 
     private File selectedProfileCrashReportsDirectory() throws IOException {
+        return selectedProfileCrashReportsDirectory(prefs.getString(PREF_INSTANCE_ID, "default"));
+    }
+
+    private File selectedProfileCrashReportsDirectory(String profileId) throws IOException {
         if (instanceManager == null) throw new IOException("Profile manager is unavailable");
-        File gameDir = instanceManager.getGameDirectory(
-                prefs.getString(PREF_INSTANCE_ID, "default"));
+        File gameDir = instanceManager.getGameDirectory(profileId);
         File reports = new File(gameDir, "crash-reports").getCanonicalFile();
         String root = gameDir.getCanonicalPath() + File.separator;
         if (!reports.getCanonicalPath().startsWith(root)) {
@@ -3264,14 +3281,7 @@ public class MainActivity extends Activity {
                 new InputStreamReader(new FileInputStream(file), "UTF-8"))) {
             String line;
             while ((line = reader.readLine()) != null) {
-                String clean;
-                if (line.matches("(?i).*(access[_-]?token|refresh[_-]?token|client[_-]?secret|authorization|password|passwd|bearer)\\s*[:=].*")) {
-                    clean = "[REDACTED: sensitive value]";
-                } else {
-                    clean = line.replaceAll("(?i)(token|code|secret|password)=([^&\\s]+)", "$1=[REDACTED]")
-                            .replaceAll("[A-Z0-9._%+-]+@[A-Z0-9.-]+\\.[A-Z]{2,}", "[EMAIL REDACTED]");
-                }
-                lines.add(clean);
+                lines.add(sanitizeDiagnosticLine(line));
                 if (lines.size() > maxLines) lines.remove(0);
             }
         } catch (IOException error) {
@@ -3286,6 +3296,7 @@ public class MainActivity extends Activity {
     }
 
     private void chooseLogExport() {
+        pendingLogExportProfileId = prefs.getString(PREF_INSTANCE_ID, "default");
         Intent intent = new Intent(Intent.ACTION_CREATE_DOCUMENT);
         intent.addCategory(Intent.CATEGORY_OPENABLE);
         intent.setType("text/plain");
@@ -3339,35 +3350,49 @@ public class MainActivity extends Activity {
             });
             return;
         }
-        if (requestCode == REQ_ADD_CONTENT && resultCode == RESULT_OK
-                && data != null && data.getData() != null && pendingContentType != null) {
+        if (requestCode == REQ_ADD_CONTENT) {
             final String type = pendingContentType;
+            final String profileId = pendingContentProfileId;
+            final String loader = pendingContentLoader;
             pendingContentType = null;
-            final Uri uri = data.getData();
-            setBusy(true);
-            executor.execute(() -> {
-                try {
-                    importProfileContent(uri, type);
-                    runOnUiThread(() -> {
-                        setBusy(false);
-                        appendLog("INFO", "Imported content into " + type + ": " + queryDisplayName(uri));
-                        Toast.makeText(this, "تمت إضافة المحتوى للبروفايل الحالي.",
-                                Toast.LENGTH_LONG).show();
-                        showContentCategory(type);
-                    });
-                } catch (Exception error) {
-                    runOnUiThread(() -> {
-                        setBusy(false);
-                        appendLog("ERROR", "Content import failed: " + error);
-                        Toast.makeText(this, "فشلت إضافة المحتوى: " + error.getMessage(),
-                                Toast.LENGTH_LONG).show();
-                    });
-                }
-            });
+            pendingContentProfileId = null;
+            pendingContentLoader = null;
+            if (resultCode == RESULT_OK && data != null && data.getData() != null
+                    && type != null && profileId != null) {
+                final Uri uri = data.getData();
+                setBusy(true);
+                executor.execute(() -> {
+                    try {
+                        importProfileContent(uri, type, profileId, loader);
+                        runOnUiThread(() -> {
+                            setBusy(false);
+                            appendLogToProfile("INFO", "Imported content into " + type + ": "
+                                    + queryDisplayName(uri), profileId);
+                            Toast.makeText(this, "تمت إضافة المحتوى للبروفايل " + profileId + ".",
+                                    Toast.LENGTH_LONG).show();
+                            if (profileId.equals(prefs.getString(PREF_INSTANCE_ID, "default"))) {
+                                showContentCategory(type);
+                            }
+                        });
+                    } catch (Exception error) {
+                        runOnUiThread(() -> {
+                            setBusy(false);
+                            appendLogToProfile("ERROR", "Content import failed: " + error, profileId);
+                            Toast.makeText(this, "فشلت إضافة المحتوى: " + error.getMessage(),
+                                    Toast.LENGTH_LONG).show();
+                        });
+                    }
+                });
+            }
             return;
         }
-        if (requestCode == REQ_EXPORT_LOG && resultCode == RESULT_OK && data != null && data.getData() != null) {
-            exportLogTo(data.getData());
+        if (requestCode == REQ_EXPORT_LOG) {
+            String profileId = pendingLogExportProfileId;
+            pendingLogExportProfileId = null;
+            if (resultCode == RESULT_OK && data != null && data.getData() != null
+                    && profileId != null) {
+                exportLogTo(data.getData(), profileId);
+            }
             return;
         }
         if (requestCode == REQ_EXPORT_PROFILE && resultCode == RESULT_OK
@@ -3383,38 +3408,39 @@ public class MainActivity extends Activity {
         }
     }
 
-    private void exportLogTo(Uri uri) {
+    private void exportLogTo(Uri uri, String profileId) {
         try (OutputStream out = getContentResolver().openOutputStream(uri)) {
             if (out == null) throw new IOException("تعذر فتح ملف الحفظ");
+            out.write(("LiteJavaLauncher diagnostics\\nProfile: " + profileId + "\\n")
+                    .getBytes("UTF-8"));
 
             int exported = 0;
-            exported += copyDiagnosticFile(out, "Launcher activity log",
+            exported += copyDiagnosticFile(out, "Launcher activity log (sanitized)",
                     pathManager.getLogFile()) ? 1 : 0;
-            exported += copyDiagnosticFile(out, "Game process logcat and native/GLFW diagnostics",
+            exported += copyDiagnosticFile(out, "Game process logcat and native/GLFW diagnostics (sanitized)",
                     GameLog.latestFile(getApplicationContext())) ? 1 : 0;
 
             File sharedRoot = new File(android.os.Environment.getExternalStorageDirectory(),
                     "LiteJavaLauncher");
-            exported += copyDiagnosticFile(out, "JVM launch and native crash log",
+            exported += copyDiagnosticFile(out, "JVM launch and native crash log (sanitized)",
                     new File(sharedRoot, "jvm.log")) ? 1 : 0;
             exported += copySanitizedDiagnosticFile(out, "Selected profile launcher.log",
-                    new File(selectedProfileLogsDirectory(), "launcher.log"), 300, 24000) ? 1 : 0;
-            String profileId = prefs.getString(PREF_INSTANCE_ID, "default");
+                    new File(selectedProfileLogsDirectory(profileId), "launcher.log"), 500, 48000) ? 1 : 0;
             File profileGame = instanceManager.getGameDirectory(profileId);
             exported += copySanitizedDiagnosticFile(out, "Selected profile Minecraft latest.log",
-                    new File(profileGame, "logs/latest.log"), 400, 32000) ? 1 : 0;
-            File[] profileCrashes = selectedProfileCrashReportsDirectory().listFiles();
+                    new File(profileGame, "logs/latest.log"), 500, 48000) ? 1 : 0;
+            File[] profileCrashes = selectedProfileCrashReportsDirectory(profileId).listFiles();
             if (profileCrashes != null && profileCrashes.length > 0) {
                 java.util.Arrays.sort(profileCrashes,
                         (a, b) -> Long.compare(b.lastModified(), a.lastModified()));
                 exported += copySanitizedDiagnosticFile(out, "Latest selected profile crash report",
-                        profileCrashes[0], 300, 24000) ? 1 : 0;
+                        profileCrashes[0], 500, 48000) ? 1 : 0;
             }
 
             if (exported == 0) {
-                out.write(tvLogs.getText().toString().getBytes("UTF-8"));
+                out.write(sanitizeDiagnosticText(tvLogs.getText().toString()).getBytes("UTF-8"));
             }
-            Toast.makeText(this, "تم تصدير سجل التشخيص (" + exported + " ملفات)", Toast.LENGTH_LONG).show();
+            Toast.makeText(this, "تم تصدير سجل التشخيص المنقّى (" + exported + " ملفات)", Toast.LENGTH_LONG).show();
         } catch (Exception e) {
             Toast.makeText(this, "فشل التصدير: " + e.getMessage(), Toast.LENGTH_LONG).show();
         }
@@ -3422,13 +3448,27 @@ public class MainActivity extends Activity {
 
     private boolean copyDiagnosticFile(OutputStream out, String title, File file) throws IOException {
         if (file == null || !file.isFile()) return false;
-        out.write(("\n\n===== " + title + " =====\n").getBytes("UTF-8"));
-        try (FileInputStream in = new FileInputStream(file)) {
-            byte[] buffer = new byte[8192];
-            int count;
-            while ((count = in.read(buffer)) != -1) out.write(buffer, 0, count);
-        }
+        out.write(("\\n\\n===== " + title + " =====\\n").getBytes("UTF-8"));
+        out.write(readSanitizedTail(file, 500, 48000).getBytes("UTF-8"));
         return true;
+    }
+
+    private String sanitizeDiagnosticText(String source) {
+        if (source == null || source.isEmpty()) return "";
+        String[] lines = source.split("\\r?\\n", -1);
+        StringBuilder result = new StringBuilder();
+        for (String line : lines) result.append(sanitizeDiagnosticLine(line)).append('\\n');
+        return result.toString();
+    }
+
+    private String sanitizeDiagnosticLine(String line) {
+        if (line.matches("(?i).*(access[_-]?token|refresh[_-]?token|client[_-]?secret|api[_-]?key|authorization|password|passwd|bearer|cookie|set-cookie)\\\\s*[:=].*")) {
+            return "[REDACTED: sensitive value]";
+        }
+        return line.replaceAll("(?i)((?:access|refresh)[_-]?token|client[_-]?secret|api[_-]?key|password|passwd|authorization|cookie)=([^&\\\\s]+)", "$1=[REDACTED]")
+                .replaceAll("(?i)(--(?:access|refresh)[_-]?token\\\\s+)\\\\S+", "$1[REDACTED]")
+                .replaceAll("(?i)Bearer\\\\s+[A-Za-z0-9._~+/=-]+", "Bearer [REDACTED]")
+                .replaceAll("[A-Z0-9._%+-]+@[A-Z0-9.-]+\\\\.[A-Z]{2,}", "[EMAIL REDACTED]");
     }
 
     private boolean copySanitizedDiagnosticFile(OutputStream out, String title, File file,
