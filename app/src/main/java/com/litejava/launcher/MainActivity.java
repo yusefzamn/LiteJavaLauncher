@@ -3091,22 +3091,26 @@ public class MainActivity extends Activity {
 
     private File selectedProfileCrashReportsDirectory(String profileId) throws IOException {
         if (instanceManager == null) throw new IOException("Profile manager is unavailable");
-        File gameDir = instanceManager.getGameDirectory(profileId);
-        File requestedReports = new File(gameDir, "crash-reports").getAbsoluteFile();
-        File reports = requestedReports.getCanonicalFile();
-        String root = gameDir.getCanonicalPath() + File.separator;
-        if (!requestedReports.equals(reports)
-                || !reports.getCanonicalPath().startsWith(root)) {
-            throw new IOException("Crash report path escaped the selected profile");
-        }
-        if (!reports.isDirectory() && !reports.mkdirs()) {
-            throw new IOException("Cannot create profile crash-reports directory");
-        }
-        return reports;
+        return instanceManager.getContentDirectory(profileId, "crash-reports");
     }
 
     private void appendLog(String level, String message) {
         appendLogToProfile(level, message, prefs.getString(PREF_INSTANCE_ID, "default"));
+    }
+
+    private File safeProfileLogFile(String profileId) throws IOException {
+        File directory = selectedProfileLogsDirectory(profileId);
+        File requested = new File(directory, "launcher.log").getAbsoluteFile();
+        File canonical = requested.getCanonicalFile();
+        if (!requested.equals(canonical)) {
+            if (!requested.delete()) {
+                throw new IOException("تعذر إزالة رابط سجل البروفايل غير الآمن.");
+            }
+        }
+        if (!requested.equals(requested.getCanonicalFile())) {
+            throw new IOException("مسار سجل البروفايل ما زال غير آمن.");
+        }
+        return requested;
     }
 
     private void appendLogToProfile(String level, String message, String profileId) {
@@ -3121,8 +3125,7 @@ public class MainActivity extends Activity {
             writer.write(line + "\n");
         } catch (IOException ignored) { }
         try {
-            File profileLog = new File(instanceManager.getContentDirectory(profileId, "logs"),
-                    "launcher.log");
+            File profileLog = safeProfileLogFile(profileId);
             rotateLogFile(profileLog, 1024L * 1024L, 2);
             try (FileWriter writer = new FileWriter(profileLog, true)) {
                 writer.write(line + "\n");
@@ -3164,7 +3167,7 @@ public class MainActivity extends Activity {
         } catch (IOException ignored) { }
         try {
             clearLogFileAndBackups(
-                    new File(selectedProfileLogsDirectory(), "launcher.log"), 2);
+                    safeProfileLogFile(prefs.getString(PREF_INSTANCE_ID, "default")), 2);
         } catch (Exception error) {
             Toast.makeText(this, "تعذر مسح سجل البروفايل: " + error.getMessage(),
                     Toast.LENGTH_LONG).show();
@@ -3238,7 +3241,19 @@ public class MainActivity extends Activity {
     }
 
     private String readSanitizedTail(File file, int maxLines, int maxChars) {
-        if (!file.isFile()) return "[jvm.log not found]";
+        if (file == null || !file.isFile()) return "[jvm.log not found]";
+        try {
+            File requested = file.getAbsoluteFile();
+            File parent = requested.getParentFile();
+            if (parent == null) return "[Unsafe diagnostic path omitted]";
+            File canonicalParent = parent.getCanonicalFile();
+            File canonicalRequested = new File(canonicalParent, requested.getName()).getAbsoluteFile();
+            if (!canonicalRequested.equals(canonicalRequested.getCanonicalFile())) {
+                return "[Unsafe symbolic-link diagnostic file omitted]";
+            }
+        } catch (IOException error) {
+            return "[Unsafe diagnostic path omitted]";
+        }
         ArrayList<String> lines = new ArrayList<>();
         try (BufferedReader reader = new BufferedReader(
                 new InputStreamReader(new FileInputStream(file), "UTF-8"))) {
