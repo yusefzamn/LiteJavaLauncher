@@ -154,7 +154,6 @@ public final class ProfileArchiveManager {
 
             JSONObject metadata = readMetadata(metadataFile);
             try {
-                validateImportedMetadata(metadata, newId);
                 if (newDisplayName != null) {
                     String displayName = newDisplayName.trim();
                     if (displayName.isEmpty() || displayName.length() > 80
@@ -163,6 +162,7 @@ public final class ProfileArchiveManager {
                     }
                     metadata.put("name", displayName);
                 }
+                validateImportedMetadata(metadata, newId);
                 metadata.put("importedAt", System.currentTimeMillis());
             } catch (IOException error) {
                 throw error;
