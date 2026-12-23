@@ -3326,7 +3326,7 @@ public class MainActivity extends Activity {
         executor.execute(() -> {
             try (OutputStream out = getContentResolver().openOutputStream(uri)) {
                 if (out == null) throw new IOException("تعذر فتح ملف الحفظ");
-                out.write(("LiteJavaLauncher diagnostics\\nProfile: " + profileId + "\\n")
+                out.write(("LiteJavaLauncher diagnostics\nProfile: " + profileId + "\n")
                         .getBytes("UTF-8"));
 
                 int exported = 0;
