@@ -310,20 +310,33 @@ public final class ProfileArchiveManager {
                 validateArchivePath(name);
                 if (!seen.add(name)) throw new IOException("Archive contains duplicate paths");
 
-                File target = new File(staging, name).getCanonicalFile();
+                File requestedTarget = new File(staging, name).getAbsoluteFile();
+                File target = requestedTarget.getCanonicalFile();
                 requireInside(staging, target);
                 if (entry.isDirectory() || name.endsWith("/")) {
+                    if (!requestedTarget.equals(target)) {
+                        throw new IOException("Archive directory path contains a symbolic link");
+                    }
                     if (!target.isDirectory() && !target.mkdirs()) {
                         throw new IOException("Cannot create archive directory");
+                    }
+                    if (!requestedTarget.equals(requestedTarget.getCanonicalFile())) {
+                        throw new IOException("Archive directory changed during extraction");
                     }
                     zip.closeEntry();
                     continue;
                 }
 
                 File parent = target.getParentFile();
-                if (parent != null && !parent.isDirectory() && !parent.mkdirs()) {
+                if (parent == null) throw new IOException("Archive file has no parent directory");
+                if (!parent.isDirectory() && !parent.mkdirs()) {
                     throw new IOException("Cannot create archive parent directory");
                 }
+                if (!requestedTarget.equals(requestedTarget.getCanonicalFile())
+                        || !parent.equals(parent.getCanonicalFile())) {
+                    throw new IOException("Archive file path contains a symbolic link");
+                }
+                if (target.exists()) throw new IOException("Archive entry conflicts with an existing path");
                 long entryBytes = 0;
                 try (FileOutputStream rawOutput = new FileOutputStream(target);
                      BufferedOutputStream output = new BufferedOutputStream(rawOutput)) {
@@ -398,14 +411,50 @@ public final class ProfileArchiveManager {
     }
 
     private static void writeMetadata(File file, JSONObject metadata) throws IOException {
-        File temporary = new File(file.getParentFile(), "instance.json.tmp");
-        byte[] bytes = (metadata.toString(2) + "\n").getBytes(StandardCharsets.UTF_8);
-        try (FileOutputStream output = new FileOutputStream(temporary)) {
-            output.write(bytes);
-            output.getFD().sync();
+        if (file == null || file.getParentFile() == null) {
+            throw new IOException("Profile metadata destination is invalid");
         }
-        if (file.exists() && !file.delete()) throw new IOException("Cannot replace profile metadata");
-        if (!temporary.renameTo(file)) throw new IOException("Cannot finalize profile metadata");
+        File parent = file.getParentFile().getAbsoluteFile();
+        if (!parent.equals(parent.getCanonicalFile()) || !parent.isDirectory()) {
+            throw new IOException("Profile metadata directory is unsafe");
+        }
+        File target = new File(parent, "instance.json").getAbsoluteFile();
+        File temporary = new File(parent, "instance.json.tmp").getAbsoluteFile();
+        if (!target.equals(target.getCanonicalFile())
+                || !temporary.equals(temporary.getCanonicalFile())) {
+            throw new IOException("Profile metadata path contains a symbolic link");
+        }
+        byte[] bytes = (metadata.toString(2) + "\n").getBytes(StandardCharsets.UTF_8);
+        try (FileOutputStream output = new FileOutputStream(temporary, false)) {
+            output.write(bytes);
+            output.flush();
+            output.getFD().sync();
+        } catch (IOException writeError) {
+            if (temporary.exists() && temporary.equals(temporary.getCanonicalFile())
+                    && !temporary.delete()) {
+                writeError.addSuppressed(new IOException("Cannot remove incomplete metadata temporary file"));
+            }
+            throw writeError;
+        }
+        try {
+            if (!parent.equals(parent.getCanonicalFile())
+                    || !target.equals(target.getCanonicalFile())
+                    || !temporary.equals(temporary.getCanonicalFile())) {
+                throw new IOException("Profile metadata path changed before publication");
+            }
+            android.system.Os.rename(temporary.getAbsolutePath(), target.getAbsolutePath());
+        } catch (android.system.ErrnoException renameError) {
+            if (temporary.exists() && temporary.equals(temporary.getCanonicalFile())
+                    && !temporary.delete()) {
+                renameError.addSuppressed(new IOException("Cannot remove unpublished metadata"));
+            }
+            throw new IOException("Cannot atomically publish imported profile metadata", renameError);
+        } catch (IOException validationError) {
+            if (temporary.exists() && temporary.equals(temporary.getCanonicalFile())) {
+                temporary.delete();
+            }
+            throw validationError;
+        }
     }
 
     private static void deleteRecursively(File file) throws IOException {
