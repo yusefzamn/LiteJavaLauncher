@@ -2391,14 +2391,16 @@ public class MainActivity extends Activity {
                         String title = project.optString("title", "مشروع بدون اسم");
                         String author = project.optString("author", "مؤلف غير معروف");
                         String description = project.optString("description", "");
+                        String iconUrl = project.optString("icon_url", "");
                         long downloads = project.optLong("downloads", 0L);
                         String details = author + "  •  " + String.format(Locale.US, "%,d", downloads)
                                 + " تنزيل  •  Minecraft " + gameVersion;
-                        LinearLayout card = createLauncherPickerCard("⬇", title,
-                                details + (description.isEmpty() ? "" : "\n" + description));
+                        LinearLayout card = createPreviewPickerCard(title,
+                                details + (description.isEmpty() ? "" : "\n" + description),
+                                iconUrl, null, contentType);
                         makeCardActionable(card, title, details,
-                                v -> showModrinthVersions(contentType, projectId, title, query,
-                                        gameVersion, loader));
+                                v -> showModrinthVersions(contentType, projectId, title, iconUrl,
+                                        query, gameVersion, loader));
                         LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(
                                 LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
                         params.bottomMargin = uiDp(9);
@@ -2416,7 +2418,8 @@ public class MainActivity extends Activity {
     }
 
     private void showModrinthVersions(String contentType, String projectId, String title,
-                                      String query, String gameVersion, String loader) {
+                                      String iconUrl, String query,
+                                      String gameVersion, String loader) {
         modrinthVersionsOpen = true;
         modrinthActiveQuery = query == null ? "" : query;
         contentScreenContent.removeAllViews();
@@ -2457,11 +2460,11 @@ public class MainActivity extends Activity {
                         int required = countRequiredDependencies(dependencies);
                         String detail = "Minecraft " + gameVersion + "  •  " + channel
                                 + (required > 0 ? "  •  " + required + " اعتماد مطلوب" : "");
-                        LinearLayout card = createLauncherPickerCard("⇩",
-                                versionNumber, detail);
+                        LinearLayout card = createPreviewPickerCard(versionNumber, detail,
+                                iconUrl, null, contentType);
                         makeCardActionable(card, versionNumber, detail,
-                                v -> confirmModrinthInstall(contentType, title, gameVersion,
-                                        loader, version));
+                                v -> confirmModrinthInstall(contentType, title, projectId,
+                                        iconUrl, gameVersion, loader, version));
                         LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(
                                 LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
                         params.bottomMargin = uiDp(9);
@@ -2488,7 +2491,8 @@ public class MainActivity extends Activity {
         return count;
     }
 
-    private void confirmModrinthInstall(String contentType, String title, String gameVersion,
+    private void confirmModrinthInstall(String contentType, String title, String projectId,
+                                        String iconUrl, String gameVersion,
                                         String loader, JSONObject version) {
         String activeProfile = prefs.getString(PREF_INSTANCE_ID, "default");
         if (!activeProfile.equals(modrinthBrowserProfileId)
@@ -2509,11 +2513,13 @@ public class MainActivity extends Activity {
                 .setMessage(message)
                 .setNegativeButton("إلغاء", null)
                 .setPositiveButton("تنزيل وتثبيت", (dialog, which) ->
-                        downloadModrinthVersion(contentType, title, gameVersion, loader, version))
+                        downloadModrinthVersion(contentType, title, projectId, iconUrl,
+                                gameVersion, loader, version))
                 .show();
     }
 
-    private void downloadModrinthVersion(String contentType, String title, String gameVersion,
+    private void downloadModrinthVersion(String contentType, String title, String projectId,
+                                        String iconUrl, String gameVersion,
                                         String loader, JSONObject version) {
         if (busy || contentDownloadBusy) return;
         final String targetProfileId = modrinthBrowserProfileId;
@@ -2549,6 +2555,8 @@ public class MainActivity extends Activity {
                 File directory = instanceManager.getContentDirectory(targetProfileId, contentType);
                 List<String> installed = ModrinthClient.installVersion(
                         version, directory, contentType, loader, gameVersion);
+                saveContentPresentationMetadata(targetProfileId, contentType, installed,
+                        title, projectId, iconUrl);
                 postToUi(() -> {
                     contentDownloadBusy = false;
                     setBusy(false);
