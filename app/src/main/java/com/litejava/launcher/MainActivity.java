@@ -2083,7 +2083,13 @@ public class MainActivity extends Activity {
     /** Chooses the first bundled runtime that satisfies Mojang's declared Java minimum. */
     private int resolveJavaRuntimeVersion(MinecraftInstaller installer,
                                           MinecraftInstaller.VersionInfo choice) throws Exception {
-        String selection = profileString("javaRuntime", prefs.getString(PREF_JAVA_SELECTION, "auto"));
+        return resolveJavaRuntimeVersion(installer, choice,
+                profileString("javaRuntime", prefs.getString(PREF_JAVA_SELECTION, "auto")));
+    }
+
+    private int resolveJavaRuntimeVersion(MinecraftInstaller installer,
+                                          MinecraftInstaller.VersionInfo choice,
+                                          String selection) throws Exception {
         int requiredMajor = installer.getDeclaredJavaMajorVersion(choice);
         if (requiredMajor <= 0) requiredMajor = javaVersionFor(choice.id, choice.type);
         if (!"auto".equals(selection)) {
@@ -2436,6 +2442,14 @@ public class MainActivity extends Activity {
             Toast.makeText(this, "اختر إصداراً من القائمة أولاً", Toast.LENGTH_LONG).show();
             return;
         }
+        final String launchInstanceId = prefs.getString(PREF_INSTANCE_ID, "default");
+        final String launchJavaSelection = profileString("javaRuntime",
+                prefs.getString(PREF_JAVA_SELECTION, "auto"));
+        final int launchRamMb = selectedProfileRamMb();
+        final int launchScalePercent = profileInt("resolutionScalePercent",
+                prefs.getInt(PREF_SCALE_FACTOR, SCALE_DEFAULT_PERCENT));
+        final String launchPlayerName = prefs.getString(PREF_SELECTED_OFFLINE_ACCOUNT,
+                prefs.getString(PREF_PLAYER, "Player"));
         saveProfileSetting("minecraftVersion", choice.id);
 
         setBusy(true);
@@ -2460,7 +2474,7 @@ public class MainActivity extends Activity {
                         });
 
                 // Resolve the Java minimum from the official version JSON before installing Java.
-                javaVersion[0] = resolveJavaRuntimeVersion(installer, choice);
+                javaVersion[0] = resolveJavaRuntimeVersion(installer, choice, launchJavaSelection);
                 if (!javaInstalled(javaVersion[0])) {
                     final int requiredRuntime = javaVersion[0];
                     runOnUiThread(() -> tvPlayStatus.setText("تنزيل Java " + requiredRuntime + " أولاً..."));
@@ -2483,12 +2497,12 @@ public class MainActivity extends Activity {
                     Intent game = new Intent(this, GameActivity.class);
                     game.putExtra("version_id", version);
                     game.putExtra("java_version", javaVersion[0]);
-                    game.putExtra("ram_mb", selectedProfileRamMb());
-                    game.putExtra("scale_factor_percent", profileInt("resolutionScalePercent", prefs.getInt(PREF_SCALE_FACTOR, SCALE_DEFAULT_PERCENT)));
+                    game.putExtra("ram_mb", launchRamMb);
+                    game.putExtra("scale_factor_percent", launchScalePercent);
                     game.putExtra("uses_lwjgl3", usesLwjgl3Version(version));
                     game.putExtra("uses_sdl3", usesSdl3Version(version));
-                    game.putExtra("instance_id", prefs.getString(PREF_INSTANCE_ID, "default"));
-                    game.putExtra("offline_player_name", prefs.getString(PREF_SELECTED_OFFLINE_ACCOUNT, prefs.getString(PREF_PLAYER, "Player")));
+                    game.putExtra("instance_id", launchInstanceId);
+                    game.putExtra("offline_player_name", launchPlayerName);
                     startActivity(game);
                 });
             } catch (Exception e) {
