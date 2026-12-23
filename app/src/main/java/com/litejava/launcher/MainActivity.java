@@ -1239,7 +1239,7 @@ public class MainActivity extends Activity {
             contentScreenContent.addView(card, params);
         }
         TextView footer = new TextView(this);
-        footer.setText("البروفايل الحالي: " + prefs.getString(PREF_INSTANCE_ID, "default"));
+        footer.setText("البروفايل الحالي: " + currentProfileDisplayName());
         footer.setTextColor(0xFF80D99A);
         footer.setTextSize(11);
         footer.setPadding(0, uiDp(14), 0, 0);
@@ -1278,7 +1278,8 @@ public class MainActivity extends Activity {
             }
             File[] entries = listProfileContent(type, directory);
             addScreenIntro(contentScreenContent, contentTypeLabel(type),
-                    "محتوى البروفايل " + profileId + " • " + entries.length + " عنصر");
+                    "محتوى بروفايل " + currentProfileDisplayName()
+                            + " • " + entries.length + " عنصر");
 
             Button back = createScreenButton("← كل الأقسام", false, v -> showContentHub());
             contentScreenContent.addView(back);
@@ -3306,6 +3307,19 @@ public class MainActivity extends Activity {
         updateGraphicsApiHint(graphicsApiPicker.getSelectedItemPosition());
         refreshJavaOverview();
         refreshDashboardSummary();
+    }
+
+    private String currentProfileDisplayName() {
+        String profileId = prefs == null
+                ? "default" : prefs.getString(PREF_INSTANCE_ID, "default");
+        try {
+            JSONObject metadata = instanceManager == null ? null : instanceManager.getMetadata(profileId);
+            if (metadata != null) {
+                String name = metadata.optString("name", "").trim();
+                if (!name.isEmpty()) return name;
+            }
+        } catch (Exception ignored) { }
+        return profileId;
     }
 
     private void refreshDashboardSummary() {
