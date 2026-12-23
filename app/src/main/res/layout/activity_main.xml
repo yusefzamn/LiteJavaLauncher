@@ -72,7 +72,7 @@
                     android:paddingTop="6dp"
                     android:paddingRight="11dp"
                     android:paddingBottom="6dp"
-                    android:text="MINECRAFT JAVA  •  ANDROID"
+                    android:text="ماينكرافت جافا  •  أندرويد"
                     android:textColor="#D5F5DF"
                     android:textSize="10sp"
                     android:textStyle="bold"
@@ -295,6 +295,7 @@
 
             <AutoCompleteTextView
                 android:id="@+id/versionPicker"
+                android:contentDescription="اختيار إصدار Minecraft للتشغيل أو التثبيت"
                 android:layout_width="match_parent"
                 android:layout_height="50dp"
                 android:layout_marginTop="10dp"
@@ -308,6 +309,7 @@
 
             <Button
                 android:id="@+id/btnRefreshVersions"
+                android:contentDescription="تحديث قائمة إصدارات Minecraft من المصدر الرسمي"
                 android:layout_width="match_parent"
                 android:layout_height="46dp"
                 android:layout_marginTop="9dp"
@@ -319,6 +321,7 @@
 
             <Button
                 android:id="@+id/btnPlay"
+                android:contentDescription="تشغيل إصدار Minecraft المحدد بالبروفايل الحالي"
                 android:layout_width="match_parent"
                 android:layout_height="58dp"
                 android:layout_marginTop="14dp"
@@ -392,7 +395,7 @@
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:layout_marginTop="5dp"
-                android:text="المرحلة الأولى: Fabric ومودات Fabric بصيغة JAR."
+                android:text="تثبيت المودات متاح حاليًا لبروفايلات Fabric وQuilt."
                 android:textColor="#91AA99"
                 android:textSize="11sp" />
 
@@ -427,8 +430,7 @@
                 android:id="@+id/tvProfilesPageTitle"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:layout_marginTop="10dp"
-                android:text="بروفايلاتك"
+                android:layout_marginTop="10dp"                android:text="بروفايلاتك"
                 android:textColor="#F0F8F1"
                 android:textSize="22sp"
                 android:textStyle="bold" />
@@ -898,7 +900,6 @@
                 android:layout_height="wrap_content"
                 android:layout_marginTop="10dp"
                 android:orientation="horizontal">
-
                 <Button
                     android:id="@+id/btnDiagnostics"
                     android:layout_width="0dp"
