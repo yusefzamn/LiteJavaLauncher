@@ -820,12 +820,15 @@ public class MainActivity extends Activity {
         if (parent == profileScreenContent) {
             tvProfilesPageTitle.setText(title);
             tvProfilesPageSubtitle.setText(subtitle);
+            tvProfilesPageTitle.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
         } else if (parent == contentScreenContent) {
             tvContentPageTitle.setText(title);
             tvContentPageSubtitle.setText(subtitle);
+            tvContentPageTitle.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
         } else if (parent == libraryScreenContent) {
             tvLibraryPageTitle.setText(title);
             tvLibraryPageSubtitle.setText(subtitle);
+            tvLibraryPageTitle.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
         }
     }
 
@@ -837,7 +840,7 @@ public class MainActivity extends Activity {
         button.setTypeface(android.graphics.Typeface.DEFAULT, android.graphics.Typeface.BOLD);
         button.setTextColor(primary ? 0xFF07150D : 0xFFC6E8CF);
         button.setBackgroundResource(primary ? R.drawable.bg_btn_play : R.drawable.bg_btn_secondary);
-        button.setMinHeight(uiDp(46));
+        button.setMinHeight(uiDp(48));
         button.setPadding(uiDp(10), uiDp(6), uiDp(10), uiDp(6));
         button.setOnClickListener(listener);
         return button;
@@ -853,6 +856,7 @@ public class MainActivity extends Activity {
             Drawable[] icons = tab.getCompoundDrawables();
             if (icons[1] != null) icons[1].setTint(active ? 0xFFC9F5D5 : 0xFF789281);
             tab.setAlpha(active ? 1.0f : 0.88f);
+            tab.setSelected(active);
         }
     }
 
@@ -1102,8 +1106,8 @@ public class MainActivity extends Activity {
         card.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);
         card.setPadding(uiDp(13), uiDp(12), uiDp(13), uiDp(12));
         card.setBackgroundResource(R.drawable.bg_picker_card);
-        card.setClickable(true);
-        card.setFocusable(true);
+        card.setClickable(false);
+        card.setFocusable(false);
 
         TextView icon = new TextView(this);
         icon.setText(glyph);
@@ -1141,6 +1145,19 @@ public class MainActivity extends Activity {
         return card;
     }
 
+    private void makeCardActionable(LinearLayout card, String title, String description,
+                                    View.OnClickListener listener) {
+        if (card == null || listener == null) return;
+        String accessibleLabel = title == null ? "" : title.trim();
+        if (description != null && !description.trim().isEmpty()) {
+            accessibleLabel += ". " + description.trim();
+        }
+        card.setContentDescription(accessibleLabel);
+        card.setClickable(true);
+        card.setFocusable(true);
+        card.setOnClickListener(listener);
+    }
+
     private void addPickerCardGap(LinearLayout parent) {
         parent.addView(new View(this), new LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT, uiDp(9)));
@@ -1168,7 +1185,8 @@ public class MainActivity extends Activity {
         for (int i = 0; i < types.length; i++) {
             final String type = types[i];
             LinearLayout card = createLauncherPickerCard(glyphs[i], titles[i], subtitles[i]);
-            card.setOnClickListener(v -> showContentCategory(type));
+            makeCardActionable(card, titles[i], subtitles[i],
+                    v -> showContentCategory(type));
             LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(
                     LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
             params.topMargin = uiDp(9);
@@ -1243,8 +1261,8 @@ public class MainActivity extends Activity {
                 for (File entry : entries) {
                     String detail = entry.isDirectory() ? "عالم محفوظ" : readableFileSize(entry.length());
                     LinearLayout card = createLauncherPickerCard("▣", entry.getName(), detail);
-                    card.setOnClickListener(v -> chooseContentRemoval(
-                            type, new File[] {entry}, profileId));
+                    makeCardActionable(card, entry.getName(), detail,
+                            v -> chooseContentRemoval(type, new File[] {entry}, profileId));
                     LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(
                             LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
                     params.bottomMargin = uiDp(8);
@@ -1759,8 +1777,9 @@ public class MainActivity extends Activity {
                                 + " تنزيل  •  Minecraft " + gameVersion;
                         LinearLayout card = createLauncherPickerCard("⬇", title,
                                 details + (description.isEmpty() ? "" : "\n" + description));
-                        card.setOnClickListener(v -> showModrinthVersions(
-                                contentType, projectId, title, query, gameVersion, loader));
+                        makeCardActionable(card, title, details,
+                                v -> showModrinthVersions(contentType, projectId, title, query,
+                                        gameVersion, loader));
                         LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(
                                 LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
                         params.bottomMargin = uiDp(9);
@@ -1819,8 +1838,9 @@ public class MainActivity extends Activity {
                                 + (required > 0 ? "  •  " + required + " اعتماد مطلوب" : "");
                         LinearLayout card = createLauncherPickerCard("⇩",
                                 versionNumber, detail);
-                        card.setOnClickListener(v -> confirmModrinthInstall(
-                                contentType, title, gameVersion, loader, version));
+                        makeCardActionable(card, versionNumber, detail,
+                                v -> confirmModrinthInstall(contentType, title, gameVersion,
+                                        loader, version));
                         LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(
                                 LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
                         params.bottomMargin = uiDp(9);
@@ -2935,7 +2955,7 @@ public class MainActivity extends Activity {
                 LinearLayout card = createLauncherPickerCard(
                         active ? "✓" : "▣", name, details);
                 if (active) card.setBackgroundResource(R.drawable.bg_dashboard_tile_accent);
-                card.setOnClickListener(v -> {
+                makeCardActionable(card, name, details, v -> {
                     prefs.edit().putString(PREF_INSTANCE_ID, id).apply();
                     applySelectedProfileSettingsToUi();
                     appendLog("INFO", "تم اختيار البروفايل: " + id);
@@ -2985,7 +3005,7 @@ public class MainActivity extends Activity {
                 final int action = i;
                 LinearLayout card = createLauncherPickerCard(glyphs[i], titles[i], subtitles[i]);
                 if (i == 3) card.setBackgroundResource(R.drawable.bg_dashboard_tile_danger);
-                card.setOnClickListener(v -> {
+                makeCardActionable(card, titles[i], subtitles[i], v -> {
                     if (action == 0) editProfileMetadata(profileId);
                     else if (action == 1) promptInstanceName(true, profileId);
                     else if (action == 2) chooseProfileExport(profileId);
