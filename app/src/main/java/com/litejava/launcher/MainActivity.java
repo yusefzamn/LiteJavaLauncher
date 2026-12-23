@@ -2690,7 +2690,7 @@ public class MainActivity extends Activity {
             try {
                 String endpoint = "https://mosaicary.com/api/"
                         + (CosmeticLibraryManager.SKINS.equals(category) ? "skins" : "capes")
-                        + "?per=24&" + (CosmeticLibraryManager.SKINS.equals(category)
+                        + "?per=48&" + (CosmeticLibraryManager.SKINS.equals(category)
                                 ? "size=64&sort=popular" : "sort=quality&source=all");
                 if (query != null && !query.trim().isEmpty()) {
                     endpoint += "&q=" + URLEncoder.encode(query.trim(), "UTF-8");
@@ -2733,7 +2733,7 @@ public class MainActivity extends Activity {
                         String by = item.optString("by", "");
                         String picture = item.optString("picture", "");
                         String png = item.optString("png", "");
-                        if (!id.matches("[A-Za-z0-9]{8,16}")) continue;
+                        if (!id.matches("[A-Za-z0-9]{8,16}") && !id.matches("[a-z0-9]+(?:-[a-z0-9]+)*")) continue;
                         String detail = by.isEmpty() ? "Mosaicary" : "بواسطة " + by;
                         LinearLayout row = new LinearLayout(this);
                         row.setOrientation(LinearLayout.HORIZONTAL);
