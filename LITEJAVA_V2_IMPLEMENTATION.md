@@ -6,7 +6,7 @@ This branch evolves the existing launcher without replacing the known-good runti
 
 - `InstanceManager` creates independent profile roots under `LiteJavaLauncher/instances/<id>/`.
 - Each profile owns its mutable Minecraft data: mods, resource packs, shaders, configs, saves, logs, screenshots, and crash reports.
-- Profile metadata is stored in `instance.json`; IDs and canonical paths are validated. An explicitly empty Minecraft version remains empty instead of falling back to a different profile's legacy preference; new profiles inherit the currently selected profile's RAM and version only at creation.
+- Profile metadata is stored in `instance.json`; IDs and canonical paths are validated. An explicitly empty Minecraft version remains empty instead of falling back to a different profile's legacy preference; new profiles inherit the currently selected profile's RAM and version only at creation. Editing the active profile refreshes the selected version and runtime controls immediately, and the top-level and nested Minecraft-version metadata fields remain synchronized.
 - Profiles can be deep-cloned, including worlds, mods, and configuration.
 - The profile manager supports metadata editing (display name, Minecraft version, loader, and RAM target), ZIP export/import, cloning, and confirmed deletion; the final remaining profile is protected.
 - A V2 quick-navigation row opens Home, Profiles, Content Hub, Cosmetic Library, and Settings destinations.
