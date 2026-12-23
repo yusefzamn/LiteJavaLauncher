@@ -53,7 +53,20 @@ public final class MinecraftInstaller {
     }
 
     private File getVersionsDirectory(boolean create) throws IOException {
-        File canonicalGameRoot = gameDir.getCanonicalFile();
+        File requestedGameRoot = gameDir.getAbsoluteFile();
+        File canonicalGameRoot = requestedGameRoot.getCanonicalFile();
+        if (!requestedGameRoot.equals(canonicalGameRoot)) {
+            throw new IOException("مجلد Minecraft المشترك يشير إلى رابط رمزي غير آمن.");
+        }
+        if (!canonicalGameRoot.isDirectory() && create && !canonicalGameRoot.mkdirs()) {
+            throw new IOException("تعذر إنشاء مجلد Minecraft المشترك.");
+        }
+        if (canonicalGameRoot.exists() && !canonicalGameRoot.isDirectory()) {
+            throw new IOException("مسار Minecraft المشترك ليس مجلداً.");
+        }
+        if (!canonicalGameRoot.isDirectory()) {
+            return new File(canonicalGameRoot, "versions").getAbsoluteFile();
+        }
         File requested = new File(canonicalGameRoot, "versions").getAbsoluteFile();
         File versions = requested.getCanonicalFile();
         if (!requested.equals(versions) || versions.getParentFile() == null
@@ -469,8 +482,17 @@ public final class MinecraftInstaller {
         if (parent == null || (!parent.isDirectory() && !parent.mkdirs())) {
             throw new IOException("تعذر إنشاء مجلد التنزيل: " + parent);
         }
-        File canonicalGameRoot = gameDir.getCanonicalFile();
-        File canonicalParent = parent.getCanonicalFile();
+        File requestedGameRoot = gameDir.getAbsoluteFile();
+        File canonicalGameRoot = requestedGameRoot.getCanonicalFile();
+        if (!requestedGameRoot.equals(canonicalGameRoot)
+                || !canonicalGameRoot.isDirectory()) {
+            throw new IOException("مجلد Minecraft المشترك غير موجود أو غير آمن.");
+        }
+        File requestedParent = parent.getAbsoluteFile();
+        File canonicalParent = requestedParent.getCanonicalFile();
+        if (!requestedParent.equals(canonicalParent)) {
+            throw new IOException("مجلد تنزيل Minecraft يحتوي على رابط رمزي.");
+        }
         String gamePrefix = canonicalGameRoot.getPath() + File.separator;
         if (!canonicalParent.equals(canonicalGameRoot)
                 && !canonicalParent.getPath().startsWith(gamePrefix)) {
