@@ -131,7 +131,12 @@ public class MainActivity extends Activity {
     private TextView tvGraphicsApiHint;
     private SeekBar seekRam;
     private Spinner accountModePicker;
+    private Spinner offlineAccountsPicker;
     private EditText offlinePlayerName;
+    private final List<String> offlineAccounts = new ArrayList<>();
+    private boolean bindingOfflineAccount = false;
+    private static final String PREF_OFFLINE_ACCOUNTS = "offline_accounts_json";
+    private static final String PREF_SELECTED_OFFLINE_ACCOUNT = "offline_selected_account";
 
     private SharedPreferences prefs;
     private PathManager pathManager;
@@ -529,30 +534,209 @@ public class MainActivity extends Activity {
     // ---------- Account ----------
 
     private void setupAccount() {
-        ArrayAdapter<String> adapter = new ArrayAdapter<>(this,
+        ArrayAdapter<String> modeAdapter = new ArrayAdapter<>(this,
                 android.R.layout.simple_spinner_item,
                 new String[] {"لاعب محلي (Offline)", "تسجيل Microsoft"});
-        adapter.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item);
-        accountModePicker.setAdapter(adapter);
-        accountModePicker.setSelection(prefs.getInt(PREF_ACCOUNT, 0));
-        offlinePlayerName.setText(prefs.getString(PREF_PLAYER, ""));
+        modeAdapter.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item);
+        accountModePicker.setAdapter(modeAdapter);
+        accountModePicker.setSelection(Math.max(0, Math.min(1, prefs.getInt(PREF_ACCOUNT, 0))));
+        loadOfflineAccounts();
+
+        LinearLayout accountCard = (LinearLayout) offlinePlayerName.getParent();
+        TextView accountLabel = new TextView(this);
+        accountLabel.setText("الحسابات المحفوظة");
+        accountLabel.setTextColor(android.graphics.Color.rgb(138, 233, 173));
+        accountLabel.setTextSize(13);
+        accountLabel.setPadding(0, uiDp(14), 0, uiDp(5));
+        accountCard.addView(accountLabel);
+
+        offlineAccountsPicker = new Spinner(this);
+        offlineAccountsPicker.setBackgroundResource(R.drawable.bg_input_minecraft);
+        offlineAccountsPicker.setPadding(uiDp(10), 0, uiDp(10), 0);
+        accountCard.addView(offlineAccountsPicker, new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, uiDp(48)));
+
+        LinearLayout accountActions = new LinearLayout(this);
+        accountActions.setOrientation(LinearLayout.HORIZONTAL);
+        accountActions.setPadding(0, uiDp(8), 0, 0);
+        Button addAccount = createScreenButton("＋ إضافة حساب", true, v -> showAddOfflineAccountDialog());
+        Button deleteAccount = createScreenButton("حذف الحساب", false, v -> confirmDeleteOfflineAccount());
+        LinearLayout.LayoutParams actionParams = new LinearLayout.LayoutParams(0, uiDp(44), 1f);
+        actionParams.rightMargin = uiDp(5);
+        accountActions.addView(addAccount, actionParams);
+        LinearLayout.LayoutParams deleteParams = new LinearLayout.LayoutParams(0, uiDp(44), 1f);
+        deleteParams.leftMargin = uiDp(5);
+        accountActions.addView(deleteAccount, deleteParams);
+        accountCard.addView(accountActions);
+
+        refreshOfflineAccountPicker();
+        offlinePlayerName.setText(prefs.getString(PREF_SELECTED_OFFLINE_ACCOUNT,
+                offlineAccounts.get(0)));
         offlinePlayerName.setEnabled(accountModePicker.getSelectedItemPosition() == 0);
+        offlineAccountsPicker.setEnabled(accountModePicker.getSelectedItemPosition() == 0);
+        addAccount.setEnabled(accountModePicker.getSelectedItemPosition() == 0);
+        deleteAccount.setEnabled(accountModePicker.getSelectedItemPosition() == 0);
         accountModePicker.setOnItemSelectedListener(new AdapterView.OnItemSelectedListener() {
             @Override public void onItemSelected(AdapterView<?> parent, View view, int pos, long id) {
                 prefs.edit().putInt(PREF_ACCOUNT, pos).apply();
-                offlinePlayerName.setEnabled(pos == 0);
+                boolean offline = pos == 0;
+                offlinePlayerName.setEnabled(offline);
+                offlineAccountsPicker.setEnabled(offline);
+                addAccount.setEnabled(offline);
+                deleteAccount.setEnabled(offline);
+            }
+            @Override public void onNothingSelected(AdapterView<?> parent) { }
+        });
+        offlineAccountsPicker.setOnItemSelectedListener(new AdapterView.OnItemSelectedListener() {
+            @Override public void onItemSelected(AdapterView<?> parent, View view, int position, long id) {
+                if (bindingOfflineAccount || position < 0 || position >= offlineAccounts.size()) return;
+                saveOfflinePlayerName();
+                String selected = offlineAccounts.get(position);
+                prefs.edit().putString(PREF_SELECTED_OFFLINE_ACCOUNT, selected)
+                        .putString(PREF_PLAYER, selected).apply();
+                bindingOfflineAccount = true;
+                offlinePlayerName.setText(selected);
+                bindingOfflineAccount = false;
             }
             @Override public void onNothingSelected(AdapterView<?> parent) { }
         });
         offlinePlayerName.setOnFocusChangeListener((v, hasFocus) -> {
-            if (!hasFocus) saveOfflinePlayerName();
+            if (!hasFocus && !bindingOfflineAccount) saveOfflinePlayerName();
         });
     }
 
+    private void loadOfflineAccounts() {
+        offlineAccounts.clear();
+        String raw = prefs.getString(PREF_OFFLINE_ACCOUNTS, "");
+        if (!raw.isEmpty()) {
+            try {
+                JSONArray saved = new JSONArray(raw);
+                for (int i = 0; i < saved.length(); i++) {
+                    String name = saved.optString(i, "").trim();
+                    if (isValidOfflineName(name) && !offlineAccounts.contains(name)) offlineAccounts.add(name);
+                }
+            } catch (Exception ignored) { }
+        }
+        String legacy = prefs.getString(PREF_PLAYER, "").trim();
+        if (offlineAccounts.isEmpty() && isValidOfflineName(legacy)) offlineAccounts.add(legacy);
+        if (offlineAccounts.isEmpty()) offlineAccounts.add("Player");
+        String selected = prefs.getString(PREF_SELECTED_OFFLINE_ACCOUNT, legacy);
+        if (!offlineAccounts.contains(selected)) selected = offlineAccounts.get(0);
+        prefs.edit().putString(PREF_SELECTED_OFFLINE_ACCOUNT, selected)
+                .putString(PREF_PLAYER, selected).apply();
+        persistOfflineAccounts();
+    }
+
+    private boolean isValidOfflineName(String name) {
+        return name != null && name.matches("[A-Za-z0-9_]{3,16}");
+    }
+
+    private void persistOfflineAccounts() {
+        JSONArray saved = new JSONArray();
+        for (String name : offlineAccounts) saved.put(name);
+        prefs.edit().putString(PREF_OFFLINE_ACCOUNTS, saved.toString()).apply();
+    }
+
+    private void refreshOfflineAccountPicker() {
+        if (offlineAccountsPicker == null) return;
+        ArrayAdapter<String> adapter = new ArrayAdapter<>(this,
+                android.R.layout.simple_spinner_item, new ArrayList<>(offlineAccounts));
+        adapter.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item);
+        bindingOfflineAccount = true;
+        offlineAccountsPicker.setAdapter(adapter);
+        String selected = prefs.getString(PREF_SELECTED_OFFLINE_ACCOUNT, offlineAccounts.get(0));
+        int index = offlineAccounts.indexOf(selected);
+        offlineAccountsPicker.setSelection(Math.max(0, index));
+        bindingOfflineAccount = false;
+    }
+
+    private void showAddOfflineAccountDialog() {
+        EditText nameInput = new EditText(this);
+        nameInput.setSingleLine(true);
+        nameInput.setMaxLines(1);
+        nameInput.setFilters(new android.text.InputFilter[] {
+                new android.text.InputFilter.LengthFilter(16)
+        });
+        nameInput.setHint("مثال: Steve_2026");
+        nameInput.setInputType(android.text.InputType.TYPE_CLASS_TEXT
+                | android.text.InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS);
+        nameInput.setTextColor(android.graphics.Color.WHITE);
+        nameInput.setHintTextColor(android.graphics.Color.GRAY);
+        int pad = uiDp(18);
+        nameInput.setPadding(pad, uiDp(12), pad, uiDp(12));
+        new AlertDialog.Builder(this)
+                .setTitle("إضافة حساب Offline")
+                .setMessage("اكتب اسم من 3 إلى 16 حرف إنجليزي أو رقم أو _")
+                .setView(nameInput)
+                .setNegativeButton("إلغاء", null)
+                .setPositiveButton("إضافة", (dialog, which) -> {
+                    String name = nameInput.getText().toString().trim();
+                    if (!isValidOfflineName(name)) {
+                        Toast.makeText(this, "الاسم لازم يكون من 3 إلى 16 حرف إنجليزي أو رقم أو _", Toast.LENGTH_LONG).show();
+                        return;
+                    }
+                    if (offlineAccounts.contains(name)) {
+                        Toast.makeText(this, "الحساب ده موجود بالفعل.", Toast.LENGTH_SHORT).show();
+                        return;
+                    }
+                    offlineAccounts.add(name);
+                    prefs.edit().putString(PREF_SELECTED_OFFLINE_ACCOUNT, name)
+                            .putString(PREF_PLAYER, name).apply();
+                    persistOfflineAccounts();
+                    refreshOfflineAccountPicker();
+                    offlinePlayerName.setText(name);
+                    appendLog("INFO", "تمت إضافة حساب Offline: " + name);
+                }).show();
+    }
+
+    private void confirmDeleteOfflineAccount() {
+        String selected = prefs.getString(PREF_SELECTED_OFFLINE_ACCOUNT, "");
+        if (offlineAccounts.size() <= 1) {
+            Toast.makeText(this, "لازم تسيب حساب Offline واحد على الأقل.", Toast.LENGTH_SHORT).show();
+            return;
+        }
+        new AlertDialog.Builder(this)
+                .setTitle("حذف حساب Offline")
+                .setMessage("متأكد إنك عايز تحذف الحساب " + selected + " من قائمة اللانشر؟")
+                .setNegativeButton("إلغاء", null)
+                .setPositiveButton("حذف", (dialog, which) -> {
+                    offlineAccounts.remove(selected);
+                    String next = offlineAccounts.get(0);
+                    prefs.edit().putString(PREF_SELECTED_OFFLINE_ACCOUNT, next)
+                            .putString(PREF_PLAYER, next).apply();
+                    persistOfflineAccounts();
+                    refreshOfflineAccountPicker();
+                    offlinePlayerName.setText(next);
+                    appendLog("INFO", "تم حذف حساب Offline من القائمة: " + selected);
+                }).show();
+    }
+
     private void saveOfflinePlayerName() {
+        if (bindingOfflineAccount || offlineAccounts.isEmpty()) return;
         String name = offlinePlayerName.getText().toString().trim();
-        if (name.length() > 16) name = name.substring(0, 16);
-        prefs.edit().putString(PREF_PLAYER, name).apply();
+        String selected = prefs.getString(PREF_SELECTED_OFFLINE_ACCOUNT, offlineAccounts.get(0));
+        if (!isValidOfflineName(name)) {
+            bindingOfflineAccount = true;
+            offlinePlayerName.setText(selected);
+            bindingOfflineAccount = false;
+            return;
+        }
+        int index = offlineAccounts.indexOf(selected);
+        if (index >= 0 && !selected.equals(name)) {
+            if (offlineAccounts.contains(name)) {
+                Toast.makeText(this, "الاسم ده مستخدم في حساب تاني.", Toast.LENGTH_SHORT).show();
+                offlinePlayerName.setText(selected);
+                return;
+            }
+            offlineAccounts.set(index, name);
+            prefs.edit().putString(PREF_SELECTED_OFFLINE_ACCOUNT, name)
+                    .putString(PREF_PLAYER, name).apply();
+            persistOfflineAccounts();
+            refreshOfflineAccountPicker();
+            appendLog("INFO", "تم تحديث اسم حساب Offline إلى " + name);
+        } else {
+            prefs.edit().putString(PREF_PLAYER, selected).apply();
+        }
     }
 
     // ---------- Actions ----------
@@ -2293,6 +2477,7 @@ public class MainActivity extends Activity {
                     game.putExtra("uses_lwjgl3", usesLwjgl3Version(version));
                     game.putExtra("uses_sdl3", usesSdl3Version(version));
                     game.putExtra("instance_id", prefs.getString(PREF_INSTANCE_ID, "default"));
+                    game.putExtra("offline_player_name", prefs.getString(PREF_SELECTED_OFFLINE_ACCOUNT, prefs.getString(PREF_PLAYER, "Player")));
                     startActivity(game);
                 });
             } catch (Exception e) {
