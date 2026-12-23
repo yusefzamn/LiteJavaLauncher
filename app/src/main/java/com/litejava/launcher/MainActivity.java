@@ -151,6 +151,7 @@ public class MainActivity extends Activity {
     private WeakDeviceConfig currentConfig;
     private int totalRamMb;
     private boolean busy;
+    private boolean versionsLoading;
     private final ExecutorService executor = Executors.newSingleThreadExecutor();
     private final ExecutorService versionExecutor = Executors.newSingleThreadExecutor();
     private final List<MinecraftInstaller.VersionInfo> versions = new ArrayList<>();
@@ -2251,7 +2252,7 @@ public class MainActivity extends Activity {
     private void setBusy(boolean value) {
         busy = value;
         setControlEnabled(btnPlay, !value);
-        setControlEnabled(btnRefresh, !value);
+        setControlEnabled(btnRefresh, !value && !versionsLoading);
         setControlEnabled(btnInstallJava, !value);
         setControlEnabled(btnCheckJava, !value);
         setControlEnabled(btnInstallFabric, !value);
@@ -2592,7 +2593,8 @@ public class MainActivity extends Activity {
     // ---------- Minecraft versions and play ----------
 
     private void loadVersions() {
-        if (!ensureStoragePermissions()) return;
+        if (!ensureStoragePermissions() || versionsLoading) return;
+        versionsLoading = true;
         btnRefresh.setEnabled(false);
         appendLog("INFO", "جارٍ تحديث قائمة إصدارات Minecraft...");
         versionExecutor.execute(() -> {
@@ -2641,12 +2643,14 @@ public class MainActivity extends Activity {
                             saveProfileSetting("minecraftVersion", versions.get(position).id);
                         }
                     });
-                    btnRefresh.setEnabled(true);
+                    versionsLoading = false;
+                    btnRefresh.setEnabled(!busy);
                     appendLog("INFO", "الإصدارات جاهزة: " + found.size() + ".");
                 });
             } catch (Exception e) {
                 postToUi(() -> {
-                    btnRefresh.setEnabled(true);
+                    versionsLoading = false;
+                    btnRefresh.setEnabled(!busy);
                     appendLog("ERROR", "تعذر جلب الإصدارات: " + e.getMessage());
                 });
             }
