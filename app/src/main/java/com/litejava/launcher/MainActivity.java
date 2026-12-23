@@ -2779,7 +2779,7 @@ public class MainActivity extends Activity {
                 if (i == 3) card.setBackgroundResource(R.drawable.bg_dashboard_tile_danger);
                 card.setOnClickListener(v -> {
                     if (action == 0) editProfileMetadata(profileId);
-                    else if (action == 1) promptInstanceName(true);
+                    else if (action == 1) promptInstanceName(true, profileId);
                     else if (action == 2) chooseProfileExport(profileId);
                     else confirmDeleteProfile(profileId);
                 });
@@ -2865,20 +2865,34 @@ public class MainActivity extends Activity {
                         + " وكل العوالم والمودات والإعدادات الموجودة جواه. مش هتقدر ترجع البيانات دي إلا لو عندك نسخة ZIP.")
                 .setNegativeButton("إلغاء", null)
                 .setPositiveButton("حذف نهائي", (dialog, which) -> {
-                    try {
-                        instanceManager.deleteInstance(profileId);
-                        List<String> remaining = instanceManager.listInstanceIds();
-                        if (profileId.equals(prefs.getString(PREF_INSTANCE_ID, "default"))) {
-                            prefs.edit().putString(PREF_INSTANCE_ID, remaining.get(0)).apply();
+                    final String selectedAtStart = prefs.getString(PREF_INSTANCE_ID, "default");
+                    setBusy(true);
+                    executor.execute(() -> {
+                        try {
+                            instanceManager.deleteInstance(profileId);
+                            List<String> remaining = instanceManager.listInstanceIds();
+                            runOnUiThread(() -> {
+                                boolean deletedSelection = profileId.equals(
+                                        prefs.getString(PREF_INSTANCE_ID, "default"));
+                                if (deletedSelection && !remaining.isEmpty()) {
+                                    prefs.edit().putString(PREF_INSTANCE_ID, remaining.get(0)).apply();
+                                    applySelectedProfileSettingsToUi();
+                                }
+                                appendLog("INFO", "Deleted profile: " + profileId);
+                                setBusy(false);
+                                Toast.makeText(this, "تم حذف البروفايل.", Toast.LENGTH_LONG).show();
+                                if (currentPage == PAGE_PROFILES) {
+                                    showInstanceManager();
+                                }
+                            });
+                        } catch (Exception error) {
+                            runOnUiThread(() -> {
+                                setBusy(false);
+                                Toast.makeText(this, "تعذر حذف البروفايل: " + error.getMessage(),
+                                        Toast.LENGTH_LONG).show();
+                            });
                         }
-                        appendLog("INFO", "Deleted profile: " + profileId);
-                        Toast.makeText(this, "تم حذف البروفايل.", Toast.LENGTH_LONG).show();
-                        applySelectedProfileSettingsToUi();
-                        showInstanceManager();
-                    } catch (Exception error) {
-                        Toast.makeText(this, "تعذر حذف البروفايل: " + error.getMessage(),
-                                Toast.LENGTH_LONG).show();
-                    }
+                    });
                 })
                 .show();
     }
@@ -2968,6 +2982,14 @@ public class MainActivity extends Activity {
     }
 
     private void promptInstanceName(boolean clone) {
+        promptInstanceName(clone, prefs.getString(PREF_INSTANCE_ID, "default"));
+    }
+
+    private void promptInstanceName(boolean clone, String cloneSourceId) {
+        final String startingSelection = prefs.getString(PREF_INSTANCE_ID, "default");
+        final String sourceId = clone ? cloneSourceId : startingSelection;
+        final String inheritedVersion = profileString("minecraftVersion", "");
+        final int inheritedRam = selectedProfileRamMb();
         final EditText input = new EditText(this);
         input.setSingleLine(true);
         input.setHint("اسم البروفايل (حروف إنجليزية أو أرقام)");
@@ -2984,26 +3006,40 @@ public class MainActivity extends Activity {
                                 Toast.LENGTH_LONG).show();
                         return;
                     }
-                    try {
-                        if (clone) {
-                            instanceManager.cloneInstance(
-                                    prefs.getString(PREF_INSTANCE_ID, "default"), id, name);
-                        } else {
-                            instanceManager.createInstance(id, name,
-                                    profileString("minecraftVersion", ""),
-                                    "vanilla", selectedProfileRamMb());
+                    setBusy(true);
+                    executor.execute(() -> {
+                        try {
+                            if (clone) {
+                                instanceManager.cloneInstance(sourceId, id, name);
+                            } else {
+                                instanceManager.createInstance(id, name,
+                                        inheritedVersion, "vanilla", inheritedRam);
+                            }
+                            appendLogToProfile("INFO", (clone ? "تم نسخ" : "تم إنشاء")
+                                    + " البروفايل " + id, id);
+                            runOnUiThread(() -> {
+                                boolean selectionUnchanged = startingSelection.equals(
+                                        prefs.getString(PREF_INSTANCE_ID, "default"));
+                                if (selectionUnchanged) {
+                                    prefs.edit().putString(PREF_INSTANCE_ID, id).apply();
+                                    applySelectedProfileSettingsToUi();
+                                }
+                                setBusy(false);
+                                Toast.makeText(this, "تم تجهيز البروفايل: " + id,
+                                        Toast.LENGTH_LONG).show();
+                                if (currentPage == PAGE_PROFILES) {
+                                    if (selectionUnchanged) showProfileActions(id);
+                                    else showInstanceManager();
+                                }
+                            });
+                        } catch (Exception error) {
+                            runOnUiThread(() -> {
+                                setBusy(false);
+                                Toast.makeText(this, "فشل تجهيز البروفايل: "
+                                        + error.getMessage(), Toast.LENGTH_LONG).show();
+                            });
                         }
-                        prefs.edit().putString(PREF_INSTANCE_ID, id).apply();
-                        appendLog("INFO", (clone ? "تم نسخ" : "تم إنشاء")
-                                + " البروفايل " + id);
-                        Toast.makeText(this, "تم تجهيز البروفايل: " + id,
-                                Toast.LENGTH_LONG).show();
-                        applySelectedProfileSettingsToUi();
-                        showProfileActions(id);
-                    } catch (Exception error) {
-                        Toast.makeText(this, "فشل تجهيز البروفايل: " + error.getMessage(),
-                                Toast.LENGTH_LONG).show();
-                    }
+                    });
                 }).show();
     }
 
