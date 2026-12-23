@@ -55,6 +55,52 @@ public final class JvmBridge {
     private static final String JNA_ANDROID_SHA1 =
             "1200e7ebeedbe0d10062093f32925a912020e747";
 
+    private static HttpURLConnection openHttpsConnection(URL initial, int connectTimeout,
+                                                              int readTimeout, String userAgent)
+            throws IOException {
+        URL current = initial;
+        for (int redirects = 0; redirects <= 5; redirects++) {
+            if (!"https".equalsIgnoreCase(current.getProtocol())
+                    || current.getUserInfo() != null) {
+                throw new IOException("تم رفض رابط أو تحويل تنزيل غير آمن.");
+            }
+            HttpURLConnection connection = (HttpURLConnection) current.openConnection();
+            connection.setConnectTimeout(connectTimeout);
+            connection.setReadTimeout(readTimeout);
+            connection.setInstanceFollowRedirects(false);
+            connection.setRequestProperty("User-Agent", userAgent);
+            int code;
+            try {
+                code = connection.getResponseCode();
+            } catch (Exception error) {
+                connection.disconnect();
+                throw new IOException("تعذر الاتصال بخادم التنزيل الآمن.", error);
+            }
+            if (code == HttpURLConnection.HTTP_MOVED_PERM
+                    || code == HttpURLConnection.HTTP_MOVED_TEMP
+                    || code == HttpURLConnection.HTTP_SEE_OTHER
+                    || code == 307 || code == 308) {
+                String location = connection.getHeaderField("Location");
+                connection.disconnect();
+                if (location == null || location.trim().isEmpty() || redirects == 5) {
+                    throw new IOException("تحويل التنزيل غير صالح أو تجاوز الحد المسموح.");
+                }
+                try {
+                    current = new URL(current, location.trim());
+                } catch (Exception error) {
+                    throw new IOException("عنوان تحويل التنزيل غير صالح.", error);
+                }
+                continue;
+            }
+            if (code < 200 || code >= 300) {
+                connection.disconnect();
+                throw new IOException("خادم التنزيل رجّع HTTP " + code + ".");
+            }
+            return connection;
+        }
+        throw new IOException("عدد تحويلات التنزيل أكبر من الحد المسموح.");
+    }
+
     /** Ensures the Android-compatible JNA artifact exists before building the game classpath. */
     private static String ensureJnaAndroid(File gameDir) throws Exception {
         File target = new File(new File(gameDir, "libraries"), JNA_ANDROID_PATH);
@@ -75,25 +121,10 @@ public final class JvmBridge {
         }
 
         String address = "https://repo1.maven.org/maven2/" + JNA_ANDROID_PATH;
-        URL requestedUrl = new URL(address);
-        if (!"https".equalsIgnoreCase(requestedUrl.getProtocol())) {
-            throw new IOException("تم رفض رابط تنزيل JNA غير المشفّر.");
-        }
-        HttpURLConnection connection =
-                (HttpURLConnection) requestedUrl.openConnection();
-        connection.setConnectTimeout(20000);
-        connection.setReadTimeout(45000);
-        connection.setInstanceFollowRedirects(true);
-        connection.setRequestProperty("User-Agent", "LiteJavaLauncher/1.0");
+        HttpURLConnection connection = openHttpsConnection(
+                new URL(address), 20000, 45000, "LiteJavaLauncher/1.0");
 
         try {
-            int code = connection.getResponseCode();
-            if (!"https".equalsIgnoreCase(connection.getURL().getProtocol())) {
-                throw new IOException("تم رفض تحويل تنزيل JNA إلى اتصال غير مشفّر.");
-            }
-            if (code < 200 || code >= 300) {
-                throw new IOException("HTTP " + code + " أثناء تنزيل JNA 5.13.0");
-            }
 
             try (InputStream in = connection.getInputStream();
                  OutputStream out = new FileOutputStream(temp)) {
@@ -176,23 +207,9 @@ public final class JvmBridge {
             throw new java.io.IOException("تعذر حذف ملف إصلاح Minecraft المؤقت: " + temp);
         }
 
-        URL requestedUrl = new URL(address);
-        if (!"https".equalsIgnoreCase(requestedUrl.getProtocol())) {
-            throw new IOException("تم رفض رابط إصلاح Minecraft غير المشفّر.");
-        }
-        HttpURLConnection connection = (HttpURLConnection) requestedUrl.openConnection();
-        connection.setConnectTimeout(20000);
-        connection.setReadTimeout(60000);
-        connection.setInstanceFollowRedirects(true);
-        connection.setRequestProperty("User-Agent", "LiteJavaLauncher/1.0");
+        HttpURLConnection connection = openHttpsConnection(
+                new URL(address), 20000, 60000, "LiteJavaLauncher/1.0");
         try {
-            int code = connection.getResponseCode();
-            if (!"https".equalsIgnoreCase(connection.getURL().getProtocol())) {
-                throw new IOException("تم رفض تحويل إصلاح Minecraft إلى اتصال غير مشفّر.");
-            }
-            if (code < 200 || code >= 300) {
-                throw new IOException("HTTP " + code + " أثناء إصلاح ملف Minecraft");
-            }
             try (InputStream in = connection.getInputStream();
                  OutputStream out = new FileOutputStream(temp)) {
                 byte[] buffer = new byte[32768];
