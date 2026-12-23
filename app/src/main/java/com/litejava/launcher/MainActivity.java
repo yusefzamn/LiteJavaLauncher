@@ -1068,10 +1068,6 @@ public class MainActivity extends Activity {
         });
     }
 
-    private void showModsManager() {
-        showContentCategory("mods");
-    }
-
     private String queryDisplayName(Uri uri) {
         try (Cursor cursor = getContentResolver().query(uri,
                 new String[] { OpenableColumns.DISPLAY_NAME }, null, null, null)) {
@@ -1170,15 +1166,6 @@ public class MainActivity extends Activity {
         footer.setTextSize(11);
         footer.setPadding(0, uiDp(14), 0, 0);
         contentScreenContent.addView(footer);
-    }
-
-    private File getProfileContentDirectory(String type) throws IOException {
-        String[] allowed = {"mods", "resourcepacks", "shaderpacks", "saves"};
-        boolean valid = false;
-        for (String value : allowed) if (value.equals(type)) valid = true;
-        if (!valid) throw new IOException("نوع محتوى غير معروف");
-        return instanceManager.getContentDirectory(
-                prefs.getString(PREF_INSTANCE_ID, "default"), type);
     }
 
     private File[] listProfileContent(String type, File directory) {
