@@ -325,7 +325,8 @@ public final class ProfileArchiveManager {
                     throw new IOException("Cannot create archive parent directory");
                 }
                 long entryBytes = 0;
-                try (OutputStream output = new BufferedOutputStream(new FileOutputStream(target))) {
+                try (FileOutputStream rawOutput = new FileOutputStream(target);
+                     BufferedOutputStream output = new BufferedOutputStream(rawOutput)) {
                     int count;
                     while ((count = zip.read(buffer)) != -1) {
                         entryBytes += count;
@@ -336,6 +337,8 @@ public final class ProfileArchiveManager {
                         }
                         output.write(buffer, 0, count);
                     }
+                    output.flush();
+                    rawOutput.getFD().sync();
                 }
                 zip.closeEntry();
             }
