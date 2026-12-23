@@ -3321,41 +3321,55 @@ public class MainActivity extends Activity {
     }
 
     private void exportLogTo(Uri uri, String profileId) {
-        try (OutputStream out = getContentResolver().openOutputStream(uri)) {
-            if (out == null) throw new IOException("تعذر فتح ملف الحفظ");
-            out.write(("LiteJavaLauncher diagnostics\nProfile: " + profileId + "\n")
-                    .getBytes("UTF-8"));
+        final String fallbackLogs = tvLogs == null ? "" : tvLogs.getText().toString();
+        setBusy(true);
+        executor.execute(() -> {
+            try (OutputStream out = getContentResolver().openOutputStream(uri)) {
+                if (out == null) throw new IOException("تعذر فتح ملف الحفظ");
+                out.write(("LiteJavaLauncher diagnostics\\nProfile: " + profileId + "\\n")
+                        .getBytes("UTF-8"));
 
-            int exported = 0;
-            exported += copyDiagnosticFile(out, "Launcher activity log (sanitized)",
-                    pathManager.getLogFile()) ? 1 : 0;
-            exported += copyDiagnosticFile(out, "Game process logcat and native/GLFW diagnostics (sanitized)",
-                    GameLog.latestFile(getApplicationContext())) ? 1 : 0;
+                int exported = 0;
+                exported += copyDiagnosticFile(out, "Launcher activity log (sanitized)",
+                        pathManager.getLogFile()) ? 1 : 0;
+                exported += copyDiagnosticFile(out, "Game process logcat and native/GLFW diagnostics (sanitized)",
+                        GameLog.latestFile(getApplicationContext())) ? 1 : 0;
 
-            File sharedRoot = new File(android.os.Environment.getExternalStorageDirectory(),
-                    "LiteJavaLauncher");
-            exported += copyDiagnosticFile(out, "JVM launch and native crash log (sanitized)",
-                    new File(sharedRoot, "jvm.log")) ? 1 : 0;
-            exported += copySanitizedDiagnosticFile(out, "Selected profile launcher.log",
-                    new File(selectedProfileLogsDirectory(profileId), "launcher.log"), 500, 48000) ? 1 : 0;
-            File profileGame = instanceManager.getGameDirectory(profileId);
-            exported += copySanitizedDiagnosticFile(out, "Selected profile Minecraft latest.log",
-                    new File(profileGame, "logs/latest.log"), 500, 48000) ? 1 : 0;
-            File[] profileCrashes = selectedProfileCrashReportsDirectory(profileId).listFiles();
-            if (profileCrashes != null && profileCrashes.length > 0) {
-                java.util.Arrays.sort(profileCrashes,
-                        (a, b) -> Long.compare(b.lastModified(), a.lastModified()));
-                exported += copySanitizedDiagnosticFile(out, "Latest selected profile crash report",
-                        profileCrashes[0], 500, 48000) ? 1 : 0;
+                File sharedRoot = new File(android.os.Environment.getExternalStorageDirectory(),
+                        "LiteJavaLauncher");
+                exported += copyDiagnosticFile(out, "JVM launch and native crash log (sanitized)",
+                        new File(sharedRoot, "jvm.log")) ? 1 : 0;
+                exported += copySanitizedDiagnosticFile(out, "Selected profile launcher.log",
+                        new File(selectedProfileLogsDirectory(profileId), "launcher.log"), 500, 48000) ? 1 : 0;
+                File profileGame = instanceManager.getGameDirectory(profileId);
+                exported += copySanitizedDiagnosticFile(out, "Selected profile Minecraft latest.log",
+                        new File(profileGame, "logs/latest.log"), 500, 48000) ? 1 : 0;
+                File[] profileCrashes = selectedProfileCrashReportsDirectory(profileId).listFiles();
+                if (profileCrashes != null && profileCrashes.length > 0) {
+                    java.util.Arrays.sort(profileCrashes,
+                            (a, b) -> Long.compare(b.lastModified(), a.lastModified()));
+                    exported += copySanitizedDiagnosticFile(out, "Latest selected profile crash report",
+                            profileCrashes[0], 500, 48000) ? 1 : 0;
+                }
+
+                if (exported == 0) {
+                    out.write(sanitizeDiagnosticText(fallbackLogs).getBytes("UTF-8"));
+                }
+                final int exportedCount = exported;
+                runOnUiThread(() -> {
+                    setBusy(false);
+                    Toast.makeText(this, "تم تصدير سجل التشخيص المنقّى ("
+                            + exportedCount + " ملفات)", Toast.LENGTH_LONG).show();
+                });
+            } catch (Exception e) {
+                final String errorMessage = e.getMessage();
+                runOnUiThread(() -> {
+                    setBusy(false);
+                    Toast.makeText(this, "فشل التصدير: " + errorMessage,
+                            Toast.LENGTH_LONG).show();
+                });
             }
-
-            if (exported == 0) {
-                out.write(sanitizeDiagnosticText(tvLogs.getText().toString()).getBytes("UTF-8"));
-            }
-            Toast.makeText(this, "تم تصدير سجل التشخيص المنقّى (" + exported + " ملفات)", Toast.LENGTH_LONG).show();
-        } catch (Exception e) {
-            Toast.makeText(this, "فشل التصدير: " + e.getMessage(), Toast.LENGTH_LONG).show();
-        }
+        });
     }
 
     private boolean copyDiagnosticFile(OutputStream out, String title, File file) throws IOException {
