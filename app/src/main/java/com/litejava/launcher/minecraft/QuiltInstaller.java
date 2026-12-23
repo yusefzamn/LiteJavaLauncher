@@ -17,6 +17,7 @@ import java.util.List;
 /** Installs official Quilt client profiles through Quilt Meta API v3. */
 public final class QuiltInstaller {
     private static final String META =
+    private static final int MAX_META_RESPONSE_BYTES = 4 * 1024 * 1024;
             "https://meta.quiltmc.org/v3/versions/loader/";
     private final MinecraftInstaller minecraft;
     private final File gameDir;
@@ -187,8 +188,12 @@ public final class QuiltInstaller {
     private HttpURLConnection open(String address) throws Exception {
         URL current = new URL(address);
         for (int redirects = 0; redirects <= 5; redirects++) {
+            String host = current.getHost();
             if (!"https".equalsIgnoreCase(current.getProtocol())
-                    || current.getUserInfo() != null) {
+                    || current.getUserInfo() != null
+                    || host == null
+                    || !("meta.quiltmc.org".equalsIgnoreCase(host)
+                    || host.toLowerCase(java.util.Locale.ROOT).endsWith(".quiltmc.org"))) {
                 throw new IOException("تم رفض رابط أو تحويل Quilt Meta غير آمن.");
             }
             HttpURLConnection connection = (HttpURLConnection) current.openConnection();
@@ -228,7 +233,14 @@ public final class QuiltInstaller {
         java.io.ByteArrayOutputStream output = new java.io.ByteArrayOutputStream();
         byte[] buffer = new byte[8192];
         int count;
-        while ((count = input.read(buffer)) != -1) output.write(buffer, 0, count);
+        long total = 0L;
+        while ((count = input.read(buffer)) != -1) {
+            total += count;
+            if (total > MAX_META_RESPONSE_BYTES) {
+                throw new IOException("Quilt Meta response exceeds the allowed size.");
+            }
+            output.write(buffer, 0, count);
+        }
         return output.toString("UTF-8");
     }
 
@@ -259,13 +271,13 @@ public final class QuiltInstaller {
             output.flush();
             output.getFD().sync();
         }
-        if (safeTarget.exists() && !safeTarget.delete()) {
+        // POSIX rename replaces the old file atomically; preserve the last good
+        // loader profile if the temporary write or final rename fails.
+        try {
+            android.system.Os.rename(temp.getAbsolutePath(), safeTarget.getAbsolutePath());
+        } catch (android.system.ErrnoException error) {
             temp.delete();
-            throw new IOException("تعذر استبدال ملف إعداد Quilt.");
-        }
-        if (!temp.renameTo(safeTarget)) {
-            temp.delete();
-            throw new IOException("تعذر حفظ ملف إعداد Quilt.");
+            throw new IOException("تعذر حفظ ملف إعداد Quilt بصورة ذرّية.", error);
         }
     }
 }
