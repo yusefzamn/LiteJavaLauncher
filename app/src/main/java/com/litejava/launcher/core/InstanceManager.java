@@ -175,6 +175,14 @@ public final class InstanceManager {
     }
 
     public synchronized List<String> listInstanceIds() {
+        try {
+            if (!instancesRoot.getAbsoluteFile().equals(instancesRoot.getCanonicalFile())
+                    || !instancesRoot.isDirectory()) {
+                return Collections.emptyList();
+            }
+        } catch (IOException error) {
+            return Collections.emptyList();
+        }
         File[] children = instancesRoot.listFiles();
         if (children == null) return Collections.emptyList();
         List<String> ids = new ArrayList<>();
