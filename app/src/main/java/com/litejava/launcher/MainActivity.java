@@ -2727,7 +2727,8 @@ public class MainActivity extends Activity {
     private void updateBusyVisuals(View view) {
         if (view == null) return;
         if (view instanceof Button || view.isClickable()) {
-            view.setAlpha(busy ? 0.55f : 1.0f);
+            // Keep permanently unavailable actions dim even after another task finishes.
+            view.setAlpha((busy || !view.isEnabled()) ? 0.55f : 1.0f);
         }
         if (view instanceof android.view.ViewGroup) {
             android.view.ViewGroup group = (android.view.ViewGroup) view;
