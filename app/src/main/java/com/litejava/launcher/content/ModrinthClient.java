@@ -323,11 +323,7 @@ public final class ModrinthClient {
 
         HttpURLConnection connection = null;
         try {
-            connection = (HttpURLConnection) parsed.openConnection();
-            connection.setConnectTimeout(CONNECT_TIMEOUT_MS);
-            connection.setReadTimeout(READ_TIMEOUT_MS);
-            connection.setInstanceFollowRedirects(true);
-            connection.setRequestProperty("User-Agent", USER_AGENT);
+            connection = openModrinthConnection(parsed);
             connection.setRequestProperty("Accept", "application/octet-stream");
             int status = connection.getResponseCode();
             if (status < 200 || status >= 300) {
@@ -497,6 +493,47 @@ public final class ModrinthClient {
         return "modrinth.com".equals(normalized) || normalized.endsWith(".modrinth.com");
     }
 
+    private static HttpURLConnection openModrinthConnection(URL initial) throws IOException {
+        URL current = initial;
+        for (int redirects = 0; redirects <= 5; redirects++) {
+            if (!"https".equalsIgnoreCase(current.getProtocol())
+                    || current.getUserInfo() != null
+                    || !isModrinthHost(current.getHost())) {
+                throw new IOException("رابط أو تحويل Modrinth خرج عن النطاق الآمن.");
+            }
+            HttpURLConnection connection = (HttpURLConnection) current.openConnection();
+            connection.setConnectTimeout(CONNECT_TIMEOUT_MS);
+            connection.setReadTimeout(READ_TIMEOUT_MS);
+            connection.setInstanceFollowRedirects(false);
+            connection.setRequestProperty("User-Agent", USER_AGENT);
+            int status;
+            try {
+                status = connection.getResponseCode();
+            } catch (Exception error) {
+                connection.disconnect();
+                throw new IOException("تعذر الاتصال بخدمة Modrinth.", error);
+            }
+            if (status == HttpURLConnection.HTTP_MOVED_PERM
+                    || status == HttpURLConnection.HTTP_MOVED_TEMP
+                    || status == HttpURLConnection.HTTP_SEE_OTHER
+                    || status == 307 || status == 308) {
+                String location = connection.getHeaderField("Location");
+                connection.disconnect();
+                if (location == null || location.trim().isEmpty() || redirects == 5) {
+                    throw new IOException("تحويل Modrinth غير صالح أو تجاوز الحد المسموح.");
+                }
+                try {
+                    current = new URL(current, location.trim());
+                } catch (Exception error) {
+                    throw new IOException("عنوان تحويل Modrinth غير صالح.", error);
+                }
+                continue;
+            }
+            return connection;
+        }
+        throw new IOException("عدد تحويلات Modrinth أكبر من الحد المسموح.");
+    }
+
     private static String readText(String address, int maxBytes) throws IOException {
         URL url;
         try {
@@ -510,10 +547,7 @@ public final class ModrinthClient {
         }
         HttpURLConnection connection = null;
         try {
-            connection = (HttpURLConnection) url.openConnection();
-            connection.setConnectTimeout(CONNECT_TIMEOUT_MS);
-            connection.setReadTimeout(READ_TIMEOUT_MS);
-            connection.setRequestProperty("User-Agent", USER_AGENT);
+            connection = openModrinthConnection(url);
             connection.setRequestProperty("Accept", "application/json");
             int status = connection.getResponseCode();
             InputStream stream = status >= 200 && status < 300
