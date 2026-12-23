@@ -113,6 +113,9 @@ public class MainActivity extends Activity {
     private static final int PAGE_LIBRARY = 4;
     private static final int REQ_ADD_COSMETIC = 710;
     private int currentPage = PAGE_HOME;
+    private String openProfileActionsId = "";
+    private String openContentCategory = "";
+    private String openModrinthCategory = "";
     private int modrinthRequestSequence = 0;
     private boolean contentDownloadBusy = false;
     private String modrinthBrowserProfileId = "";
@@ -1137,6 +1140,8 @@ public class MainActivity extends Activity {
     // ---------- V2 Content Hub: profile-scoped mods, packs, shaders and worlds ----------
 
     private void showContentHub() {
+        openContentCategory = "";
+        openModrinthCategory = "";
         modrinthRequestSequence++;
         if (contentScreenContent == null) return;
         contentScreenContent.removeAllViews();
@@ -1187,6 +1192,8 @@ public class MainActivity extends Activity {
     }
 
     private void showContentCategory(String type) {
+        openContentCategory = type == null ? "" : type;
+        openModrinthCategory = "";
         modrinthRequestSequence++;
         final String profileId = prefs.getString(PREF_INSTANCE_ID, "default");
         try {
@@ -1514,6 +1521,8 @@ public class MainActivity extends Activity {
     private void showModrinthBrowser(String contentType, String initialQuery) {
         if (!"mods".equals(contentType) && !"resourcepacks".equals(contentType)
                 && !"shaderpacks".equals(contentType)) return;
+        openContentCategory = contentType;
+        openModrinthCategory = contentType;
         showLauncherPage(PAGE_CONTENT);
         modrinthBrowserProfileId = prefs.getString(PREF_INSTANCE_ID, "default");
         contentScreenContent.removeAllViews();
@@ -2739,6 +2748,7 @@ public class MainActivity extends Activity {
     }
 
     private void showInstanceManager() {
+        openProfileActionsId = "";
         if (instanceManager == null || profileScreenContent == null) return;
         try {
             profileScreenContent.removeAllViews();
@@ -2797,6 +2807,7 @@ public class MainActivity extends Activity {
     }
 
     private void showProfileActions(String profileId) {
+        openProfileActionsId = profileId == null ? "" : profileId;
         try {
             profileScreenContent.removeAllViews();
             JSONObject metadata = instanceManager.getMetadata(profileId);
@@ -3507,6 +3518,36 @@ public class MainActivity extends Activity {
     }
 
     // ---------- Helpers ----------
+
+    @Override public void onBackPressed() {
+        if (currentPage == PAGE_CONTENT) {
+            if (!openModrinthCategory.isEmpty()) {
+                String type = openModrinthCategory;
+                openModrinthCategory = "";
+                showContentCategory(type);
+                return;
+            }
+            if (!openContentCategory.isEmpty()) {
+                showContentHub();
+                return;
+            }
+            showLauncherPage(PAGE_HOME);
+            return;
+        }
+        if (currentPage == PAGE_PROFILES) {
+            if (!openProfileActionsId.isEmpty()) {
+                showInstanceManager();
+                return;
+            }
+            showLauncherPage(PAGE_HOME);
+            return;
+        }
+        if (currentPage == PAGE_LIBRARY || currentPage == PAGE_SETTINGS) {
+            showLauncherPage(PAGE_HOME);
+            return;
+        }
+        super.onBackPressed();
+    }
 
     private int totalRamMb() {
         ActivityManager am = (ActivityManager) getSystemService(ACTIVITY_SERVICE);
