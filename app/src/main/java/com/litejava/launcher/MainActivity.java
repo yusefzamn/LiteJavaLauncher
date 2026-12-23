@@ -1241,7 +1241,16 @@ public class MainActivity extends Activity {
             contentScreenContent.addView(card, params);
         }
         TextView footer = new TextView(this);
-        footer.setText("البروفايل الحالي: " + currentProfileDisplayName());
+        String profileSummary = "البروفايل الحالي: " + currentProfileDisplayName();
+        try {
+            String profileId = prefs.getString(PREF_INSTANCE_ID, "default");
+            JSONObject metadata = instanceManager.getMetadata(profileId);
+            String version = metadata.optString("minecraftVersion", "").trim();
+            String loader = currentProfileLoader();
+            profileSummary += "  •  Minecraft " + (version.isEmpty() ? "غير محدد" : version)
+                    + "  •  " + loader;
+        } catch (Exception ignored) { }
+        footer.setText(profileSummary);
         footer.setTextColor(0xFF80D99A);
         footer.setTextSize(11);
         footer.setPadding(0, uiDp(14), 0, 0);
