@@ -38,6 +38,7 @@ public final class CosmeticLibraryManager {
         }
         ensureCategory(SKINS);
         ensureCategory(CAPES);
+        cleanupInterruptedImports();
     }
 
     public synchronized File getDirectory(String category) throws IOException {
@@ -112,10 +113,20 @@ public final class CosmeticLibraryManager {
             }
             if (base.isEmpty()) base = "texture";
             String filename = base + "-" + UUID.randomUUID().toString().substring(0, 8) + ".png";
-            File destination = new File(directory, filename).getCanonicalFile();
+            File requestedDestination = new File(directory, filename).getAbsoluteFile();
+            File destination = requestedDestination.getCanonicalFile();
+            if (!requestedDestination.equals(destination) || destination.exists()) {
+                throw new IOException("مسار الصورة النهائي غير آمن أو مستخدم بالفعل.");
+            }
             requireInside(directory, destination);
-            if (!temporary.renameTo(destination)) {
-                throw new IOException("تعذر نقل الصورة إلى المكتبة");
+            if (!directory.equals(directory.getCanonicalFile())
+                    || !temporary.equals(temporary.getCanonicalFile())) {
+                throw new IOException("تغير مسار مكتبة المظاهر أثناء الاستيراد.");
+            }
+            try {
+                android.system.Os.rename(temporary.getAbsolutePath(), destination.getAbsolutePath());
+            } catch (android.system.ErrnoException renameError) {
+                throw new IOException("تعذر اعتماد الصورة في المكتبة.", renameError);
             }
             return destination;
         } catch (Exception error) {
@@ -137,6 +148,25 @@ public final class CosmeticLibraryManager {
             throw new IOException("ملف المكتبة غير صالح");
         }
         if (!target.delete()) throw new IOException("تعذر حذف العنصر");
+    }
+
+    private void cleanupInterruptedImports() throws IOException {
+        for (String category : new String[] {SKINS, CAPES}) {
+            File directory = ensureCategory(category);
+            File[] entries = directory.listFiles();
+            if (entries == null) continue;
+            for (File entry : entries) {
+                if (!entry.getName().matches("\\.import-[A-Fa-f0-9-]{36}\\.tmp")) continue;
+                File absolute = entry.getAbsoluteFile();
+                File canonical = entry.getCanonicalFile();
+                if (!absolute.equals(canonical)) {
+                    // Remove the staging link itself; never follow it.
+                    entry.delete();
+                } else if (directory.equals(canonical.getParentFile()) && canonical.isFile()) {
+                    canonical.delete();
+                }
+            }
+        }
     }
 
     private File ensureCategory(String category) throws IOException {
