@@ -19,6 +19,7 @@ public final class MinecraftInstaller {
         default void onFileProgress(String fileName, int percent) { }
     }
     public static final String MANIFEST = "https://piston-meta.mojang.com/mc/game/version_manifest_v2.json";
+    private static final int MAX_JSON_BYTES = 32 * 1024 * 1024;
 
     public static final class VersionInfo {
         public final String id;
@@ -664,8 +665,17 @@ public final class MinecraftInstaller {
         return s.toString();
     }
     private String read(InputStream in) throws IOException {
-        ByteArrayOutputStream b = new ByteArrayOutputStream(); byte[] x = new byte[8192]; int n;
-        while ((n = in.read(x)) != -1) b.write(x, 0, n);
+        ByteArrayOutputStream b = new ByteArrayOutputStream();
+        byte[] x = new byte[8192];
+        int n;
+        long total = 0L;
+        while ((n = in.read(x)) != -1) {
+            total += n;
+            if (total > MAX_JSON_BYTES) {
+                throw new IOException("بيانات Minecraft JSON أكبر من الحد المسموح.");
+            }
+            b.write(x, 0, n);
+        }
         return b.toString("UTF-8");
     }
     private String readText(File f) throws IOException {
