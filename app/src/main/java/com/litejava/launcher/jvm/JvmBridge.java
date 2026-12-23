@@ -1004,7 +1004,7 @@ private static void installLibGl(Context context, File destDir) throws Exception
         if (!gameDir.isDirectory() && !gameDir.mkdirs()) {
             throw new IllegalStateException("تعذر إنشاء مجلد اللعبة لإعداد FPS: " + gameDir);
         }
-        File options = new File(gameDir, "options.txt");
+        File options = safeProfileGameFile(gameDir, "options.txt");
         List<String> lines = new ArrayList<>();
         if (options.isFile()) {
             try (BufferedReader reader = new BufferedReader(
