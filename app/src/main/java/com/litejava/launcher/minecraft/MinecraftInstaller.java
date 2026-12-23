@@ -287,8 +287,11 @@ public final class MinecraftInstaller {
                     // Fabric and Quilt profiles inherit their client JAR from vanilla.
                     boolean fabricProfile = isFabricProfile(local);
                     boolean quiltProfile = QuiltInstaller.isQuiltProfile(local);
-                    boolean forgeProfile = isForgeProfile(local);
-                    boolean neoForgeProfile = isNeoForgeProfile(local);
+                    String localIdLower = localId.toLowerCase(Locale.ROOT);
+                    boolean neoForgeProfile = isNeoForgeProfile(local)
+                            || localIdLower.contains("neoforge");
+                    boolean forgeProfile = !neoForgeProfile && (isForgeProfile(local)
+                            || localIdLower.contains("-forge-") || localIdLower.startsWith("forge-"));
                     boolean loaderProfile = fabricProfile || quiltProfile
                             || forgeProfile || neoForgeProfile;
                     JSONObject downloads = local.optJSONObject("downloads");
