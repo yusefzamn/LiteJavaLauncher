@@ -168,8 +168,16 @@ public final class ProfileArchiveManager {
                 }
             }
 
-            if (!staging.renameTo(destination)) {
-                throw new IOException("Cannot publish imported profile");
+            if (!staging.equals(staging.getCanonicalFile())
+                    || !root.equals(staging.getCanonicalFile().getParentFile())
+                    || !destination.equals(destination.getCanonicalFile())
+                    || destination.exists()) {
+                throw new IOException("Profile import destination changed before publication");
+            }
+            try {
+                android.system.Os.rename(staging.getAbsolutePath(), destination.getAbsolutePath());
+            } catch (android.system.ErrnoException renameError) {
+                throw new IOException("Cannot atomically publish imported profile", renameError);
             }
             published = true;
             return destination;
