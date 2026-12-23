@@ -2327,7 +2327,7 @@ public class MainActivity extends Activity {
                         output.flush();
                         output.getFD().sync();
                     } catch (IOException markerError) {
-                        if (candidate.isFile() && candidate.length() == 0L) candidate.delete();
+                        deleteOwnedContentReservation(candidate);
                         throw markerError;
                     }
                     return candidate;
@@ -2342,8 +2342,8 @@ public class MainActivity extends Activity {
     private boolean isOwnedContentReservation(File file) throws IOException {
         if (file == null || !file.isFile() || !file.equals(file.getCanonicalFile())) return false;
         byte[] expected = CONTENT_RESERVATION_MARKER.getBytes("UTF-8");
-        if (file.length() != expected.length) return false;
-        byte[] actual = new byte[expected.length];
+        if (file.length() > expected.length) return false;
+        byte[] actual = new byte[(int) file.length()];
         try (InputStream input = new FileInputStream(file)) {
             int offset = 0;
             while (offset < actual.length) {
@@ -2351,8 +2351,12 @@ public class MainActivity extends Activity {
                 if (count < 0) return false;
                 offset += count;
             }
-            return input.read() < 0 && java.util.Arrays.equals(actual, expected);
+            if (input.read() >= 0) return false;
         }
+        for (int i = 0; i < actual.length; i++) {
+            if (actual[i] != expected[i]) return false;
+        }
+        return true;
     }
 
     private void deleteOwnedContentReservation(File file) {
