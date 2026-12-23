@@ -323,8 +323,7 @@ public final class ModrinthClient {
 
         HttpURLConnection connection = null;
         try {
-            connection = openModrinthConnection(parsed);
-            connection.setRequestProperty("Accept", "application/octet-stream");
+            connection = openModrinthConnection(parsed, "application/octet-stream");
             int status = connection.getResponseCode();
             if (status < 200 || status >= 300) {
                 throw new IOException("خادم Modrinth رجّع HTTP " + status + ".");
@@ -493,7 +492,8 @@ public final class ModrinthClient {
         return "modrinth.com".equals(normalized) || normalized.endsWith(".modrinth.com");
     }
 
-    private static HttpURLConnection openModrinthConnection(URL initial) throws IOException {
+    private static HttpURLConnection openModrinthConnection(URL initial, String accept)
+            throws IOException {
         URL current = initial;
         for (int redirects = 0; redirects <= 5; redirects++) {
             if (!"https".equalsIgnoreCase(current.getProtocol())
@@ -506,6 +506,7 @@ public final class ModrinthClient {
             connection.setReadTimeout(READ_TIMEOUT_MS);
             connection.setInstanceFollowRedirects(false);
             connection.setRequestProperty("User-Agent", USER_AGENT);
+            connection.setRequestProperty("Accept", accept);
             int status;
             try {
                 status = connection.getResponseCode();
@@ -547,8 +548,7 @@ public final class ModrinthClient {
         }
         HttpURLConnection connection = null;
         try {
-            connection = openModrinthConnection(url);
-            connection.setRequestProperty("Accept", "application/json");
+            connection = openModrinthConnection(url, "application/json");
             int status = connection.getResponseCode();
             InputStream stream = status >= 200 && status < 300
                     ? connection.getInputStream() : connection.getErrorStream();
