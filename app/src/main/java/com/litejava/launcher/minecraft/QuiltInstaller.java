@@ -45,7 +45,11 @@ public final class QuiltInstaller {
 
     private File getVersionDirectory(String versionId, boolean create) throws IOException {
         requireSafeId(versionId);
-        File canonicalGameRoot = gameDir.getCanonicalFile();
+        File requestedGameRoot = gameDir.getAbsoluteFile();
+        File canonicalGameRoot = requestedGameRoot.getCanonicalFile();
+        if (!requestedGameRoot.equals(canonicalGameRoot) || !canonicalGameRoot.isDirectory()) {
+            throw new IOException("مجلد Minecraft المشترك غير موجود أو غير آمن.");
+        }
         File requestedVersions = new File(canonicalGameRoot, "versions").getAbsoluteFile();
         File versions = requestedVersions.getCanonicalFile();
         if (!requestedVersions.equals(versions) || versions.getParentFile() == null
