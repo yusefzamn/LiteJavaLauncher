@@ -882,6 +882,7 @@ public class MainActivity extends Activity {
         button.setBackgroundResource(primary ? R.drawable.bg_btn_play : R.drawable.bg_btn_secondary);
         button.setMinHeight(uiDp(48));
         button.setPadding(uiDp(10), uiDp(6), uiDp(10), uiDp(6));
+        button.setAlpha(busy ? 0.55f : 1.0f);
         button.setOnClickListener(v -> {
             if (busy || listener == null) return;
             listener.onClick(v);
@@ -1198,6 +1199,7 @@ public class MainActivity extends Activity {
         card.setContentDescription(accessibleLabel);
         card.setClickable(true);
         card.setFocusable(true);
+        card.setAlpha(busy ? 0.55f : 1.0f);
         card.setOnClickListener(v -> {
             if (busy) return;
             listener.onClick(v);
@@ -2682,6 +2684,24 @@ public class MainActivity extends Activity {
         setControlEnabled(accountModePicker, !value);
         setControlEnabled(offlineAccountsPicker, !value);
         setControlEnabled(offlinePlayerName, !value);
+        updateBusyVisuals(pageHome);
+        updateBusyVisuals(pageProfiles);
+        updateBusyVisuals(pageContent);
+        updateBusyVisuals(pageLibrary);
+        updateBusyVisuals(pageSettings);
+    }
+
+    private void updateBusyVisuals(View view) {
+        if (view == null) return;
+        if (view instanceof Button || view.isClickable()) {
+            view.setAlpha(busy ? 0.55f : 1.0f);
+        }
+        if (view instanceof android.view.ViewGroup) {
+            android.view.ViewGroup group = (android.view.ViewGroup) view;
+            for (int i = 0; i < group.getChildCount(); i++) {
+                updateBusyVisuals(group.getChildAt(i));
+            }
+        }
     }
 
     private void setControlEnabled(View control, boolean enabled) {
