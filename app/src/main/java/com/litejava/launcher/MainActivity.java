@@ -1171,6 +1171,11 @@ public class MainActivity extends Activity {
     private File[] listProfileContent(String type, File directory) {
         File[] files = directory.listFiles(file -> {
             if (file == null) return false;
+            try {
+                if (!file.getAbsoluteFile().equals(file.getCanonicalFile())) return false;
+            } catch (IOException error) {
+                return false;
+            }
             String name = file.getName().toLowerCase(Locale.ROOT);
             if ("saves".equals(type)) return file.isDirectory() && new File(file, "level.dat").isFile();
             if ("mods".equals(type)) return file.isFile() && name.endsWith(".jar");
