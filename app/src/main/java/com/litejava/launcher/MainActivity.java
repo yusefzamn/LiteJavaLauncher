@@ -1368,7 +1368,7 @@ public class MainActivity extends Activity {
 
         JSONObject downloads = metadata.optJSONObject("downloads");
         String id = metadata.optString("id", "");
-        if ("release".equals(metadata.optString("type", ""))
+        if (isSupportedVanillaVersionType(metadata.optString("type", ""))
                 && downloads != null && downloads.has("client")
                 && safeSharedVersionFile(id, ".jar").isFile()) {
             return "vanilla";
@@ -1394,9 +1394,15 @@ public class MainActivity extends Activity {
     }
 
     private boolean isPlainMinecraftVersionId(String versionId) {
-        return versionId != null
-                && (versionId.matches("\\d+\\.\\d+(?:\\.\\d+)?(?:-(?:pre|rc)\\d+)?")
-                || versionId.matches("(?i)\\d{2}w\\d{2}[a-z]"));
+        if (versionId == null || versionId.isEmpty()) return false;
+        if (versionId.matches("\\d+\\.\\d+(?:\\.\\d+)?(?:-(?:pre|rc)\\d+)?")
+                || versionId.matches("(?i)\\d{2}w\\d{2}[a-z]")) return true;
+        for (MinecraftInstaller.VersionInfo version : versions) {
+            if (versionId.equals(version.id) && isSupportedVanillaVersionType(version.type)) {
+                return true;
+            }
+        }
+        return false;
     }
 
     private String currentProfileLoader() {
