@@ -1393,9 +1393,19 @@ public class MainActivity extends Activity {
         preview.setScaleType(ImageView.ScaleType.FIT_CENTER);
         preview.setBackgroundResource(R.drawable.bg_input_minecraft);
         try {
+            android.graphics.BitmapFactory.Options bounds =
+                    new android.graphics.BitmapFactory.Options();
+            bounds.inJustDecodeBounds = true;
+            android.graphics.BitmapFactory.decodeFile(item.getAbsolutePath(), bounds);
+            int sampleSize = 1;
+            while (bounds.outWidth / (sampleSize * 2) >= 128
+                    && bounds.outHeight / (sampleSize * 2) >= 128) {
+                sampleSize *= 2;
+            }
             android.graphics.BitmapFactory.Options options =
                     new android.graphics.BitmapFactory.Options();
-            options.inSampleSize = 1;
+            options.inSampleSize = sampleSize;
+            options.inPreferredConfig = android.graphics.Bitmap.Config.RGB_565;
             preview.setImageBitmap(android.graphics.BitmapFactory.decodeFile(
                     item.getAbsolutePath(), options));
         } catch (Exception ignored) { }
