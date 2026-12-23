@@ -32,6 +32,11 @@ public final class ProfileArchiveManager {
 
     private ProfileArchiveManager() { }
 
+    private static final class ExportState {
+        int entries;
+        long totalBytes;
+    }
+
     /** Writes a profile archive without loading the profile into memory. */
     public static void exportProfile(File profileRoot, OutputStream destination)
             throws IOException {
@@ -49,14 +54,14 @@ public final class ProfileArchiveManager {
         }
 
         try (ZipOutputStream zip = new ZipOutputStream(new BufferedOutputStream(destination))) {
-            addRecursively(root, root, zip);
+            addRecursively(root, root, zip, new ExportState());
             zip.finish();
             zip.flush();
         }
     }
 
-    private static void addRecursively(File root, File current, ZipOutputStream zip)
-            throws IOException {
+    private static void addRecursively(File root, File current, ZipOutputStream zip,
+                                       ExportState state) throws IOException {
         File absolute = current.getAbsoluteFile();
         File canonical = current.getCanonicalFile();
         if (!canonical.equals(absolute)) {
@@ -71,11 +76,14 @@ public final class ProfileArchiveManager {
                 if ("instance.json.tmp".equals(childName) || childName.endsWith(".part")
                         || childName.startsWith(".import-")
                         || childName.startsWith(".modrinth-")) continue;
-                addRecursively(root, child, zip);
+                addRecursively(root, child, zip, state);
             }
             return;
         }
 
+        if (++state.entries > MAX_ENTRIES) {
+            throw new IOException("Profile contains too many files for a backup archive");
+        }
         String relative = root.toURI().relativize(canonical.toURI()).getPath();
         validateArchivePath(relative);
         ZipEntry entry = new ZipEntry(relative);
@@ -87,8 +95,10 @@ public final class ProfileArchiveManager {
             long written = 0;
             while ((count = input.read(buffer)) != -1) {
                 written += count;
-                if (written > MAX_SINGLE_FILE_BYTES) {
-                    throw new IOException("Profile file exceeds archive size limit");
+                state.totalBytes += count;
+                if (written > MAX_SINGLE_FILE_BYTES
+                        || state.totalBytes > MAX_UNCOMPRESSED_BYTES) {
+                    throw new IOException("Profile exceeds the allowed backup archive size");
                 }
                 zip.write(buffer, 0, count);
             }
