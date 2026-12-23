@@ -592,7 +592,8 @@ public final class MinecraftInstaller {
             long downloadedBytes = 0L;
             int lastReported = -1;
             try (InputStream in = new BufferedInputStream(connection.getInputStream());
-                 OutputStream out = new BufferedOutputStream(new FileOutputStream(temp, false))) {
+                 FileOutputStream rawOutput = new FileOutputStream(temp, false)) {
+                OutputStream out = new BufferedOutputStream(rawOutput);
                 byte[] buffer = new byte[32768];
                 int count;
                 while ((count = in.read(buffer)) != -1) {
@@ -611,6 +612,8 @@ public final class MinecraftInstaller {
                     }
                 }
                 out.flush();
+                rawOutput.getFD().sync();
+                out.close();
             }
 
             if (expectedLength >= 0 && downloadedBytes != expectedLength) {
