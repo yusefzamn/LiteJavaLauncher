@@ -42,6 +42,8 @@ public final class ModrinthClient {
     private static final long MAX_TOTAL_BYTES = 512L * 1024L * 1024L;
     private static final int MAX_REQUIRED_DEPENDENCIES = 24;
     private static final int MAX_DEPENDENCY_DEPTH = 8;
+    private static final byte[] TARGET_RESERVATION_MARKER =
+            "LITEJAVA_MODRINTH_TARGET_RESERVATION_V1\\n".getBytes(java.nio.charset.StandardCharsets.US_ASCII);
 
     private ModrinthClient() { }
 
@@ -217,7 +219,7 @@ public final class ModrinthClient {
                 try {
                     if (!target.equals(destination.getParentFile())
                             || !destination.equals(destination.getCanonicalFile())
-                            || !destination.isFile() || destination.length() != 0L
+                            || !isOwnedReservation(destination)
                             || !stagedFile.equals(stagedFile.getCanonicalFile())) {
                         throw new IOException("مسار تثبيت Modrinth النهائي غير آمن.");
                     }
@@ -632,7 +634,17 @@ public final class ModrinthClient {
                 throw new IOException("مسار ملف Modrinth النهائي غير آمن.");
             }
             try {
-                if (candidate.createNewFile()) return candidate;
+                if (candidate.createNewFile()) {
+                    try (FileOutputStream output = new FileOutputStream(candidate, false)) {
+                        output.write(TARGET_RESERVATION_MARKER);
+                        output.flush();
+                        output.getFD().sync();
+                    } catch (IOException markerError) {
+                        if (candidate.isFile() && candidate.length() == 0L) candidate.delete();
+                        throw markerError;
+                    }
+                    return candidate;
+                }
             } catch (IOException error) {
                 throw new IOException("تعذر حجز اسم ملف Modrinth: " + candidateName, error);
             }
@@ -640,10 +652,25 @@ public final class ModrinthClient {
         throw new IOException("لم يتم العثور على اسم متاح لملف Modrinth.");
     }
 
+    private static boolean isOwnedReservation(File file) throws IOException {
+        if (file == null || !file.isFile() || !file.equals(file.getCanonicalFile())
+                || file.length() != TARGET_RESERVATION_MARKER.length) return false;
+        byte[] actual = new byte[TARGET_RESERVATION_MARKER.length];
+        try (InputStream input = new FileInputStream(file)) {
+            int offset = 0;
+            while (offset < actual.length) {
+                int count = input.read(actual, offset, actual.length - offset);
+                if (count < 0) return false;
+                offset += count;
+            }
+            return input.read() < 0 && java.util.Arrays.equals(actual, TARGET_RESERVATION_MARKER);
+        }
+    }
+
     private static void deleteEmptyReservation(File file) {
-        if (file == null || !file.isFile() || file.length() != 0L) return;
+        if (file == null) return;
         try {
-            if (file.equals(file.getCanonicalFile())) file.delete();
+            if (isOwnedReservation(file)) file.delete();
         } catch (IOException ignored) { }
     }
 
@@ -818,11 +845,10 @@ public final class ModrinthClient {
                 if (!child.exists()) cleaned++;
                 continue;
             }
-            String lower = name.toLowerCase(Locale.ROOT);
-            if ((lower.endsWith(".jar") || lower.endsWith(".zip"))
-                    && child.isFile() && child.length() == 0L
-                    && child.equals(child.getCanonicalFile())) {
-                if (child.delete()) cleaned++;
+            try {
+                if (isOwnedReservation(child) && child.delete()) cleaned++;
+            } catch (IOException unsafeReservation) {
+                // Unknown files are preserved; cleanup only removes our exact marker.
             }
         }
         return cleaned;
