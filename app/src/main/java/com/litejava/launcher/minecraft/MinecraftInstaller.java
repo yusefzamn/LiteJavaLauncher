@@ -126,7 +126,11 @@ public final class MinecraftInstaller {
                 || ".".equals(name) || "..".equals(name)) {
             throw new IOException("اسم ملف إصدار Minecraft غير صالح.");
         }
-        File canonicalParent = parent.getCanonicalFile();
+        File requestedParent = parent.getAbsoluteFile();
+        File canonicalParent = requestedParent.getCanonicalFile();
+        if (!requestedParent.equals(canonicalParent)) {
+            throw new IOException("مجلد الملف يحتوي على رابط رمزي غير آمن.");
+        }
         File requested = new File(canonicalParent, name).getAbsoluteFile();
         File canonical = requested.getCanonicalFile();
         if (!requested.equals(canonical) || canonical.getParentFile() == null
@@ -140,7 +144,7 @@ public final class MinecraftInstaller {
     public List<VersionInfo> listAllVersions() throws Exception {
         List<VersionInfo> result = new ArrayList<>();
         Exception networkError = null;
-        File manifestCache = new File(gameDir, "version_manifest_v2.json");
+        File manifestCache = safeChildFile(gameDir, "version_manifest_v2.json");
         JSONObject manifest = null;
         long cacheAge = manifestCache.isFile()
                 ? System.currentTimeMillis() - manifestCache.lastModified() : Long.MAX_VALUE;
@@ -398,14 +402,15 @@ public final class MinecraftInstaller {
         if (!id.matches("[A-Za-z0-9._-]{1,128}")) {
             throw new IOException("معرّف فهرس الأصول غير صالح.");
         }
-        File indexFile = new File(new File(gameDir, "assets/indexes"), id + ".json");
+        File assetsDir = new File(gameDir, "assets");
+        File indexFile = safeChildFile(new File(assetsDir, "indexes"), id + ".json");
         progress("تنزيل فهرس الأصول " + id + "...");
         download(url, indexFile, assetIndex.optString("sha1", null));
         JSONObject index = new JSONObject(readText(indexFile));
         JSONObject objects = index.optJSONObject("objects");
         if (objects == null) return;
-        File objectsDir = new File(gameDir, "assets/objects");
-        File verificationFile = new File(new File(gameDir, "assets"), ".litejava-asset-verification.properties");
+        File objectsDir = new File(assetsDir, "objects");
+        File verificationFile = safeChildFile(assetsDir, ".litejava-asset-verification.properties");
         Properties verified = new Properties();
         if (verificationFile.isFile()) {
             try (InputStream in = new FileInputStream(verificationFile)) {
@@ -487,25 +492,17 @@ public final class MinecraftInstaller {
         }
     }
     private void download(String url, File target, String expectedSha1) throws Exception {
-        if (target.isFile() && expectedSha1 != null && !expectedSha1.isEmpty()) {
-            String stamp = target.length() + ":" + target.lastModified();
-            if (stamp.equals(verifiedDownloads.getProperty(expectedSha1))) return;
-            if (sha1(target).equalsIgnoreCase(expectedSha1)) {
-                verifiedDownloads.setProperty(expectedSha1, stamp);
-                return;
-            }
-        }
+        if (target == null) throw new IOException("مسار تنزيل Minecraft غير محدد.");
+        File requestedTarget = target.getAbsoluteFile();
+        File parent = requestedTarget.getParentFile();
+        if (parent == null) throw new IOException("مجلد ملف التنزيل غير صالح.");
 
-        File parent = target.getAbsoluteFile().getParentFile();
-        if (parent == null || (!parent.isDirectory() && !parent.mkdirs())) {
-            throw new IOException("تعذر إنشاء مجلد التنزيل: " + parent);
-        }
         File requestedGameRoot = gameDir.getAbsoluteFile();
         File canonicalGameRoot = requestedGameRoot.getCanonicalFile();
-        if (!requestedGameRoot.equals(canonicalGameRoot)
-                || !canonicalGameRoot.isDirectory()) {
+        if (!requestedGameRoot.equals(canonicalGameRoot) || !canonicalGameRoot.isDirectory()) {
             throw new IOException("مجلد Minecraft المشترك غير موجود أو غير آمن.");
         }
+
         File requestedParent = parent.getAbsoluteFile();
         File canonicalParent = requestedParent.getCanonicalFile();
         if (!requestedParent.equals(canonicalParent)) {
@@ -516,14 +513,32 @@ public final class MinecraftInstaller {
                 && !canonicalParent.getPath().startsWith(gamePrefix)) {
             throw new IOException("مسار تنزيل Minecraft خرج عن مجلد اللعبة المشترك.");
         }
-        target = new File(canonicalParent, target.getName()).getAbsoluteFile();
-        if (!target.equals(target.getCanonicalFile())) {
-            throw new IOException("ملف تنزيل Minecraft يشير إلى رابط رمزي: " + target.getName());
+        if (!canonicalParent.isDirectory() && !canonicalParent.mkdirs()) {
+            throw new IOException("تعذر إنشاء مجلد التنزيل: " + canonicalParent);
         }
-        File temp = new File(canonicalParent, target.getName() + ".part").getAbsoluteFile();
+        if (!requestedParent.equals(requestedParent.getCanonicalFile())) {
+            throw new IOException("مجلد تنزيل Minecraft تغيّر أثناء التجهيز.");
+        }
+
+        File safeTarget = new File(canonicalParent, requestedTarget.getName()).getAbsoluteFile();
+        if (!safeTarget.equals(safeTarget.getCanonicalFile())) {
+            throw new IOException("ملف تنزيل Minecraft يشير إلى رابط رمزي: " + safeTarget.getName());
+        }
+        File temp = new File(canonicalParent, safeTarget.getName() + ".part").getAbsoluteFile();
         if (!temp.equals(temp.getCanonicalFile())) {
             throw new IOException("ملف التنزيل المؤقت يشير إلى رابط رمزي: " + temp.getName());
         }
+
+        // Validate the existing file path before hashing or reusing it.
+        if (safeTarget.isFile() && expectedSha1 != null && !expectedSha1.isEmpty()) {
+            String stamp = safeTarget.length() + ":" + safeTarget.lastModified();
+            if (stamp.equals(verifiedDownloads.getProperty(expectedSha1))) return;
+            if (sha1(safeTarget).equalsIgnoreCase(expectedSha1)) {
+                verifiedDownloads.setProperty(expectedSha1, stamp);
+                return;
+            }
+        }
+
         HttpURLConnection connection = null;
         boolean installed = false;
         try {
@@ -542,11 +557,11 @@ public final class MinecraftInstaller {
                         int percent = (int) Math.min(100L,
                                 downloadedBytes * 100L / expectedLength);
                         if (percent != lastReported) {
-                            listener.onFileProgress(target.getName(), percent);
+                            listener.onFileProgress(safeTarget.getName(), percent);
                             lastReported = percent;
                         }
                     } else if (listener != null && lastReported == -1) {
-                        listener.onFileProgress(target.getName(), -1);
+                        listener.onFileProgress(safeTarget.getName(), -1);
                         lastReported = -2;
                     }
                 }
@@ -559,21 +574,21 @@ public final class MinecraftInstaller {
             }
             if (expectedSha1 != null && !expectedSha1.isEmpty()
                     && !sha1(temp).equalsIgnoreCase(expectedSha1)) {
-                throw new IOException("فشل التحقق SHA-1 للملف: " + target.getName());
+                throw new IOException("فشل التحقق SHA-1 للملف: " + safeTarget.getName());
             }
 
-            if (target.exists() && !target.delete()) {
-                throw new IOException("تعذر استبدال " + target.getName());
+            if (safeTarget.exists() && !safeTarget.delete()) {
+                throw new IOException("تعذر استبدال " + safeTarget.getName());
             }
-            if (!temp.renameTo(target)) {
-                throw new IOException("تعذر حفظ " + target.getName());
+            if (!temp.renameTo(safeTarget)) {
+                throw new IOException("تعذر حفظ " + safeTarget.getName());
             }
             installed = true;
             if (expectedSha1 != null && !expectedSha1.isEmpty()) {
                 verifiedDownloads.setProperty(expectedSha1,
-                        target.length() + ":" + target.lastModified());
+                        safeTarget.length() + ":" + safeTarget.lastModified());
             }
-            if (listener != null) listener.onFileProgress(target.getName(), 100);
+            if (listener != null) listener.onFileProgress(safeTarget.getName(), 100);
         } catch (Exception error) {
             if (temp.exists() && !temp.delete()) {
                 error.addSuppressed(new IOException("تعذر حذف الملف المؤقت: " + temp.getName()));
