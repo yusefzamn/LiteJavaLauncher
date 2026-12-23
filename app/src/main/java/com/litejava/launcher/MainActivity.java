@@ -1651,6 +1651,7 @@ public class MainActivity extends Activity {
         card.setBackgroundResource(R.drawable.bg_picker_card);
         card.setClickable(true);
         card.setFocusable(true);
+        card.setAlpha(busy ? 0.55f : 1.0f);
 
         ImageView preview = new ImageView(this);
         preview.setScaleType(ImageView.ScaleType.FIT_CENTER);
