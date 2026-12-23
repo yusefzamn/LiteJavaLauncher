@@ -52,7 +52,11 @@ public final class ProfileArchiveManager {
 
     private static void addRecursively(File root, File current, ZipOutputStream zip)
             throws IOException {
+        File absolute = current.getAbsoluteFile();
         File canonical = current.getCanonicalFile();
+        if (!canonical.equals(absolute)) {
+            throw new IOException("Symbolic links are not allowed in profile archives");
+        }
         requireInside(root, canonical);
         if (canonical.isDirectory()) {
             File[] children = canonical.listFiles();
@@ -105,7 +109,7 @@ public final class ProfileArchiveManager {
         requireInside(root, destination);
         if (destination.exists()) throw new IOException("A profile with this ID already exists");
 
-        File staging = new File(root, "." + newId + ".importing").getCanonicalFile();
+        File staging = new File(root, "." + newId + ".importing").getAbsoluteFile();
         requireInside(root, staging);
         if (staging.exists()) deleteRecursively(staging);
         if (!staging.mkdirs()) throw new IOException("Cannot create import staging directory");
@@ -255,13 +259,20 @@ public final class ProfileArchiveManager {
         if (!temporary.renameTo(file)) throw new IOException("Cannot finalize profile metadata");
     }
 
-    private static void deleteRecursively(File file) {
+    private static void deleteRecursively(File file) throws IOException {
         if (file == null || !file.exists()) return;
-        if (file.isDirectory()) {
-            File[] children = file.listFiles();
-            if (children != null) for (File child : children) deleteRecursively(child);
+        File absolute = file.getAbsoluteFile();
+        File canonical = file.getCanonicalFile();
+        if (!canonical.equals(absolute)) {
+            // Delete the link itself; never walk through its target.
+            if (!file.delete()) throw new IOException("Cannot remove profile staging link");
+            return;
         }
-        //noinspection ResultOfMethodCallIgnored
-        file.delete();
+        if (canonical.isDirectory()) {
+            File[] children = canonical.listFiles();
+            if (children == null) throw new IOException("Cannot read profile staging directory");
+            for (File child : children) deleteRecursively(child);
+        }
+        if (!canonical.delete()) throw new IOException("Cannot remove profile staging data");
     }
 }
