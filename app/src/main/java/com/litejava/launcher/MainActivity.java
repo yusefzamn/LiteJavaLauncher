@@ -75,6 +75,7 @@ public class MainActivity extends Activity {
     private static final int REQ_STORAGE_PERMISSION = 705;
     private static final int REQ_EXPORT_PROFILE = 707;
     private static final int REQ_IMPORT_PROFILE = 708;
+    private static final int REQ_EXPORT_PROFILE_JSON = 711;
     private static final int REQ_ADD_CONTENT = 709;
     private String pendingContentType;
     private String pendingContentProfileId;
@@ -83,6 +84,7 @@ public class MainActivity extends Activity {
     private String pendingCosmeticType;
     private CosmeticLibraryManager cosmeticLibraryManager;
     private String pendingProfileExportId;
+    private String pendingProfileJsonExportId;
     private static final String PREFS = "launcher_prefs";
     private static final String PREF_JAVA_SELECTION = "java_runtime_selection";
     private static final String PREF_MINECRAFT_VERSION = "minecraft_version_selection";
@@ -358,6 +360,9 @@ public class MainActivity extends Activity {
         tvDashboardVersion = findViewById(R.id.tvDashboardVersion);
         tvDashboardRam = findViewById(R.id.tvDashboardRam);
         tvDashboardJava = findViewById(R.id.tvDashboardJava);
+        if (tvDashboardRam != null && tvDashboardRam.getParent() instanceof View) {
+            ((View) tvDashboardRam.getParent()).setVisibility(View.GONE);
+        }
         pageHome = findViewById(R.id.pageHome);
         pageProfiles = findViewById(R.id.pageProfiles);
         pageContent = findViewById(R.id.pageContent);
@@ -1164,7 +1169,11 @@ public class MainActivity extends Activity {
                 dialogRef[0].dismiss();
                 promptInstanceName(true, id);
             });
-            Button export = createScreenButton("تصدير ZIP", false, v -> {
+            Button exportJson = createScreenButton("JSON", false, v -> {
+                dialogRef[0].dismiss();
+                chooseProfileJsonExport(id);
+            });
+            Button export = createScreenButton("ZIP", false, v -> {
                 dialogRef[0].dismiss();
                 chooseProfileExport(id);
             });
@@ -1173,7 +1182,7 @@ public class MainActivity extends Activity {
                 confirmDeleteProfile(id);
             });
             delete.setBackgroundResource(R.drawable.bg_dashboard_tile_danger);
-            Button[] buttons = {clone, export, delete};
+            Button[] buttons = {clone, exportJson, export, delete};
             for (Button button : buttons) {
                 LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(0, uiDp(44), 1f);
                 p.leftMargin = uiDp(4);
@@ -4121,6 +4130,15 @@ public class MainActivity extends Activity {
         startActivityForResult(intent, REQ_EXPORT_PROFILE);
     }
 
+    private void chooseProfileJsonExport(String profileId) {
+        pendingProfileJsonExportId = profileId;
+        Intent intent = new Intent(Intent.ACTION_CREATE_DOCUMENT);
+        intent.addCategory(Intent.CATEGORY_OPENABLE);
+        intent.setType("application/json");
+        intent.putExtra(Intent.EXTRA_TITLE, "LiteJava-" + profileId + ".json");
+        startActivityForResult(intent, REQ_EXPORT_PROFILE_JSON);
+    }
+
     private void chooseProfileImport() {
         Intent intent = new Intent(Intent.ACTION_OPEN_DOCUMENT);
         intent.addCategory(Intent.CATEGORY_OPENABLE);
@@ -4184,6 +4202,58 @@ public class MainActivity extends Activity {
                         }
                     });
                 }).show();
+    }
+
+    private void exportProfileJsonTo(Uri uri, String profileId) {
+        setBusy(true);
+        executor.execute(() -> {
+            try {
+                JSONObject metadata = instanceManager.getMetadata(profileId);
+                JSONObject export = new JSONObject();
+                export.put("format", "LiteJavaLauncher.ProfileMetadata");
+                export.put("schemaVersion", 1);
+                export.put("metadata", metadata);
+                JSONArray folders = new JSONArray();
+                String[] names = {"mods", "resourcepacks", "shaderpacks", "config", "saves", "logs"};
+                for (String name : names) {
+                    File directory = instanceManager.getContentDirectory(profileId, name);
+                    JSONObject folder = new JSONObject();
+                    folder.put("name", name);
+                    JSONArray entries = new JSONArray();
+                    File[] children = directory.listFiles();
+                    if (children != null) {
+                        for (File child : children) {
+                            JSONObject item = new JSONObject();
+                            item.put("name", child.getName());
+                            item.put("directory", child.isDirectory());
+                            item.put("bytes", child.isFile() ? child.length() : 0);
+                            entries.put(item);
+                        }
+                    }
+                    folder.put("items", entries);
+                    folders.put(folder);
+                }
+                export.put("folders", folders);
+                try (OutputStream output = getContentResolver().openOutputStream(uri)) {
+                    if (output == null) throw new IOException("تعذر فتح ملف JSON للحفظ.");
+                    output.write(export.toString(2).getBytes("UTF-8"));
+                    output.flush();
+                }
+                postToUi(() -> {
+                    setBusy(false);
+                    appendLogToProfile("INFO", "Exported profile metadata JSON: " + profileId, profileId);
+                    Toast.makeText(this, "تم تصدير بيانات البروفايل JSON. ملفات العالم والمودات نفسها بتحتاج تصدير ZIP.",
+                            Toast.LENGTH_LONG).show();
+                });
+            } catch (Exception error) {
+                postToUi(() -> {
+                    setBusy(false);
+                    Toast.makeText(this, "فشل تصدير JSON: " + error.getMessage(),
+                            Toast.LENGTH_LONG).show();
+                    appendLog("ERROR", "Profile JSON export failed: " + error);
+                });
+            }
+        });
     }
 
     private void exportProfileTo(Uri destinationUri, String profileId) {
@@ -4583,6 +4653,15 @@ public class MainActivity extends Activity {
             if (resultCode == RESULT_OK && data != null && data.getData() != null
                     && profileId != null) {
                 exportProfileTo(data.getData(), profileId);
+            }
+            return;
+        }
+        if (requestCode == REQ_EXPORT_PROFILE_JSON) {
+            String profileId = pendingProfileJsonExportId;
+            pendingProfileJsonExportId = null;
+            if (resultCode == RESULT_OK && data != null && data.getData() != null
+                    && profileId != null) {
+                exportProfileJsonTo(data.getData(), profileId);
             }
             return;
         }
