@@ -419,7 +419,7 @@ public class MainActivity extends Activity {
             @Override public void onStopTrackingTouch(SeekBar bar) {
                 int percent = SCALE_MIN_PERCENT + bar.getProgress();
                 saveProfileSetting("resolutionScalePercent", percent);
-                appendLog("INFO", "تم حفظ Scale Factor: " + percent + "% ("
+                appendLog("INFO", "تم حفظ عامل التحجيم: " + percent + "% ("
                         + String.format(Locale.US, "%.2fx", percent / 100.0f) + ").");
             }
         });
@@ -463,7 +463,7 @@ public class MainActivity extends Activity {
                         Math.min(FPS_LIMITS.length - 1, seekBar.getProgress()))];
                 saveProfileSetting("fpsLimit", fps);
                 appendLog("INFO", "تم حفظ حد الإطارات: "
-                        + (fps == 260 ? "Unlimited" : fps + " FPS") + ".");
+                        + (fps == 260 ? "مفتوح" : fps + " FPS") + ".");
             }
         });
 
@@ -553,7 +553,7 @@ public class MainActivity extends Activity {
         if (vsync) {
             tvFpsValue.setText("مزامنة الشاشة مفعّلة — الحد يتبع معدل تحديث الشاشة.");
         } else if (fps == 260) {
-            tvFpsValue.setText("حد الإطارات: مفتوح (Unlimited)");
+            tvFpsValue.setText("حد الإطارات: مفتوح");
         } else {
             tvFpsValue.setText("حد الإطارات: " + fps + " FPS");
         }
