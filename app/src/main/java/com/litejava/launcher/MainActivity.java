@@ -4097,7 +4097,7 @@ public class MainActivity extends Activity {
     }
 
     private String sanitizeDiagnosticLine(String line) {
-        String sensitiveKey = "(?:access[_-]?token|refresh[_-]?token|token|auth[_-]?code|code|"
+        String sensitiveKey = "(?:x-(?:access[_-]?token|api[_-]?key)|access[_-]?token|refresh[_-]?token|token|auth[_-]?code|code|"
                 + "secret|client[_-]?secret|api[_-]?key|authorization|password|passwd|bearer|"
                 + "cookie|set-cookie)";
         String quotedOrPlainKey = "(?i).*(?:^|[^A-Za-z0-9_.-])[\\\"']?"
