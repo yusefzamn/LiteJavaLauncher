@@ -829,6 +829,77 @@
                 android:textColor="#91AA99"
                 android:textSize="12sp" />
 
+            <TextView
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="18dp"
+                android:text="أزرار اللمس والكنترولر"
+                android:textColor="#8AE9AD"
+                android:textSize="14sp"
+                android:textStyle="bold" />
+
+            <TextView
+                android:id="@+id/tvHudScaleValue"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="8dp"
+                android:text="حجم الأزرار: 100%"
+                android:textColor="#E5F2E9"
+                android:textSize="12sp" />
+
+            <SeekBar
+                android:id="@+id/seekHudScale"
+                android:layout_width="match_parent"
+                android:layout_height="42dp"
+                android:max="100"
+                android:progress="50"
+                android:progressTint="#7BE5A3"
+                android:thumbTint="#8AE9AD" />
+
+            <TextView
+                android:id="@+id/tvHudOpacityValue"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="6dp"
+                android:text="شفافية الأزرار: 100%"
+                android:textColor="#E5F2E9"
+                android:textSize="12sp" />
+
+            <SeekBar
+                android:id="@+id/seekHudOpacity"
+                android:layout_width="match_parent"
+                android:layout_height="42dp"
+                android:max="90"
+                android:progress="90"
+                android:progressTint="#7BE5A3"
+                android:thumbTint="#8AE9AD" />
+
+            <CheckBox
+                android:id="@+id/checkHudVibration"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:buttonTint="#7BE5A3"
+                android:text="اهتزاز خفيف عند الضغط"
+                android:textColor="#E5F2E9"
+                android:textSize="12sp" />
+
+            <CheckBox
+                android:id="@+id/checkHudTouchFeedback"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:buttonTint="#7BE5A3"
+                android:text="تأثير بصري وقت الضغط"
+                android:textColor="#E5F2E9"
+                android:textSize="12sp" />
+
+            <TextView
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="3dp"
+                android:text="لتغيير أماكن الأزرار أو إضافة زر جديد: افتح اللعبة واضغط ترس HUD ثم اختار تحرير أزرار HUD."
+                android:textColor="#91AA99"
+                android:textSize="10sp" />
+
         </LinearLayout>
 
         <TextView
@@ -971,6 +1042,17 @@
                     android:textSize="12sp" />
             </LinearLayout>
         </LinearLayout>
+
+        <Button
+            android:id="@+id/btnSimulateCrash"
+            android:layout_width="match_parent"
+            android:layout_height="44dp"
+            android:layout_marginTop="8dp"
+            android:background="@drawable/bg_btn_secondary"
+            android:text="محاكاة خطأ لاختبار السجل"
+            android:textAllCaps="false"
+            android:textColor="#FFC98B"
+            android:textSize="12sp" />
 
         <Button
             android:id="@+id/btnShareCrashReport"
