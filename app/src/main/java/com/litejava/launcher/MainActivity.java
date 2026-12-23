@@ -485,6 +485,8 @@ public class MainActivity extends Activity {
                 this, android.R.layout.simple_spinner_item, labels);
         adapter.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item);
         graphicsApiPicker.setAdapter(adapter);
+        graphicsApiPicker.setContentDescription(
+                "اختيار واجهة الرسوميات المفضلة للعبة: تلقائي أو OpenGL أو Vulkan.");
 
         String saved = profileString("graphicsApi", "auto");
         int selected = 0;
@@ -600,6 +602,10 @@ public class MainActivity extends Activity {
         modeAdapter.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item);
         accountModePicker.setAdapter(modeAdapter);
         accountModePicker.setSelection(0);
+        accountModePicker.setContentDescription(
+                "طريقة حساب اللعبة. الوضع المتاح حاليًا هو لاعب محلي Offline.");
+        offlinePlayerName.setContentDescription(
+                "اسم لاعب Offline، من 3 إلى 16 حرفًا إنجليزيًا أو رقمًا أو شرطة سفلية.");
         prefs.edit().putInt(PREF_ACCOUNT, 0).apply();
         loadOfflineAccounts();
 
@@ -622,6 +628,7 @@ public class MainActivity extends Activity {
         offlineAccountsPicker = new Spinner(this);
         offlineAccountsPicker.setBackgroundResource(R.drawable.bg_input_minecraft);
         offlineAccountsPicker.setPadding(uiDp(10), 0, uiDp(10), 0);
+        offlineAccountsPicker.setContentDescription("اختيار حساب Offline محفوظ.");
         accountCard.addView(offlineAccountsPicker, new LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT, uiDp(48)));
 
