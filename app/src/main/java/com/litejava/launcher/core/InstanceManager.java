@@ -400,8 +400,11 @@ public final class InstanceManager {
             File[] children = source.listFiles();
             if (children == null) throw new IOException("Cannot read profile directory");
             for (File child : children) {
-                if ("instance.json.tmp".equals(child.getName())) continue;
-                copyRecursively(sourceRoot, child, new File(destination, child.getName()));
+                String childName = child.getName();
+                if ("instance.json.tmp".equals(childName) || childName.endsWith(".part")
+                        || childName.startsWith(".import-")
+                        || childName.startsWith(".modrinth-")) continue;
+                copyRecursively(sourceRoot, child, new File(destination, childName));
             }
         } else {
             File parent = destination.getParentFile();
