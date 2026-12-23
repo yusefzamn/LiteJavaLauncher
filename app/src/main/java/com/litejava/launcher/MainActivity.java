@@ -1,6 +1,7 @@
 package com.litejava.launcher;
 
 import com.litejava.launcher.minecraft.FabricInstaller;
+import com.litejava.launcher.minecraft.QuiltInstaller;
 import com.litejava.launcher.content.ModrinthClient;
 
 import android.Manifest;
@@ -117,7 +118,7 @@ public class MainActivity extends Activity {
     private AutoCompleteTextView versionPicker;
     private Button btnPlay, btnRefresh, btnDiagnostics, btnExportLogs, btnClearLogs, btnShareCrashReport;
     private Button btnInstallJava, btnCheckJava;
-    private Button btnInstallFabric, btnManageMods, btnContentHub;
+    private Button btnInstallFabric, btnInstallQuilt, btnManageMods, btnContentHub;
     private ScrollView mainScroll;
     private TextView navHome, navProfiles, navContent, navSettings, navLibrary;
     private Spinner javaVersionPicker;
@@ -268,6 +269,7 @@ public class MainActivity extends Activity {
         btnClearLogs = findViewById(R.id.btnClearLogs);
         btnShareCrashReport = findViewById(R.id.btnShareCrashReport);
         btnInstallFabric = findViewById(R.id.btnInstallFabric);
+        btnInstallQuilt = findViewById(R.id.btnInstallQuilt);
         btnManageMods = findViewById(R.id.btnManageMods);
         btnContentHub = findViewById(R.id.btnContentHub);
         mainScroll = findViewById(R.id.mainScroll);
@@ -753,6 +755,7 @@ public class MainActivity extends Activity {
         btnRefresh.setOnClickListener(v -> loadVersions());
         btnPlay.setOnClickListener(v -> playSelected());
         btnInstallFabric.setOnClickListener(v -> installFabricForSelectedVersion());
+        btnInstallQuilt.setOnClickListener(v -> installQuiltForSelectedVersion());
         btnManageMods.setOnClickListener(v -> {
             showLauncherPage(PAGE_CONTENT);
             showContentCategory("mods");
@@ -950,6 +953,109 @@ public class MainActivity extends Activity {
                     tvPlayStatus.setText("فشل تثبيت Fabric: " + error.getMessage());
                     appendLog("ERROR", "Fabric install failed: " + error);
                     Toast.makeText(this, "فشل تثبيت Fabric: " + error.getMessage(),
+                            Toast.LENGTH_LONG).show();
+                });
+            }
+        });
+    }
+
+    /** Offers compatible Quilt builds for the currently selected vanilla release. */
+    private void installQuiltForSelectedVersion() {
+        if (!ensureStoragePermissions() || busy) return;
+        MinecraftInstaller.VersionInfo selected = selectedVersion();
+        if (selected == null || !"release".equals(selected.type)) {
+            Toast.makeText(this, "اختار إصدار Minecraft أصلي من القائمة الأول.", Toast.LENGTH_LONG).show();
+            return;
+        }
+
+        setBusy(true);
+        tvPlayStatus.setText("جارٍ جلب إصدارات Quilt المتوافقة...");
+        final String gameVersion = selected.id;
+        final String targetInstanceId = prefs.getString(PREF_INSTANCE_ID, "default");
+        executor.execute(() -> {
+            try {
+                QuiltInstaller quilt = new QuiltInstaller(createMinecraftInstaller());
+                List<QuiltInstaller.LoaderVersion> loaders = quilt.listLoaderVersions(gameVersion);
+                runOnUiThread(() -> {
+                    setBusy(false);
+                    if (loaders.isEmpty()) {
+                        Toast.makeText(this, "لا يوجد إصدار Quilt متوافق مع " + gameVersion,
+                                Toast.LENGTH_LONG).show();
+                        return;
+                    }
+                    String[] labels = new String[loaders.size()];
+                    for (int i = 0; i < loaders.size(); i++) labels[i] = loaders.get(i).toString();
+                    new AlertDialog.Builder(this)
+                            .setTitle("اختار إصدار Quilt لـ " + gameVersion)
+                            .setItems(labels, (dialog, which) -> {
+                                if (which >= 0 && which < loaders.size()) {
+                                    installQuiltProfile(gameVersion, loaders.get(which).version,
+                                            targetInstanceId);
+                                }
+                            })
+                            .setNegativeButton("إلغاء", null)
+                            .show();
+                });
+            } catch (Exception error) {
+                runOnUiThread(() -> {
+                    setBusy(false);
+                    tvPlayStatus.setText("تعذر جلب Quilt: " + error.getMessage());
+                    Toast.makeText(this, "فشل جلب إصدارات Quilt: " + error.getMessage(),
+                            Toast.LENGTH_LONG).show();
+                    appendLog("ERROR", "Quilt versions: " + error);
+                });
+            }
+        });
+    }
+
+    private void installQuiltProfile(String gameVersion, String loaderVersion,
+                                     String targetInstanceId) {
+        setBusy(true);
+        tvPlayStatus.setText("جارٍ تثبيت Quilt لـ Minecraft " + gameVersion + "...");
+        executor.execute(() -> {
+            try {
+                MinecraftInstaller installer = createMinecraftInstaller();
+                String profileId = new QuiltInstaller(installer).install(gameVersion, loaderVersion);
+                runOnUiThread(() -> {
+                    try {
+                        JSONObject targetMetadata = instanceManager.getMetadata(targetInstanceId);
+                        instanceManager.updateMetadata(targetInstanceId,
+                                targetMetadata.optString("name", targetInstanceId),
+                                profileId, "quilt",
+                                targetMetadata.optInt("ramMb", RAM_MIN_MB));
+                        instanceManager.setProfileSetting(targetInstanceId, "minecraftVersion", profileId);
+                    } catch (Exception profileError) {
+                        appendLog("ERROR", "تعذر تحديث بيانات البروفايل " + targetInstanceId
+                                + " بعد تثبيت Quilt: " + profileError.getMessage());
+                        setBusy(false);
+                        Toast.makeText(this, "Quilt اتثبت لكن تعذر تحديث البروفايل المستهدف.",
+                                Toast.LENGTH_LONG).show();
+                        return;
+                    }
+
+                    boolean stillSelected = targetInstanceId.equals(
+                            prefs.getString(PREF_INSTANCE_ID, "default"));
+                    if (stillSelected) {
+                        prefs.edit().putString(PREF_MINECRAFT_VERSION, profileId).apply();
+                        versionPicker.setText(profileId, false);
+                        refreshDashboardSummary();
+                        loadVersions();
+                    }
+                    tvPlayStatus.setText("Quilt جاهز للبروفايل " + targetInstanceId + ": " + profileId);
+                    appendLog("INFO", "Quilt profile installed for instance "
+                            + targetInstanceId + ": " + profileId);
+                    setBusy(false);
+                    Toast.makeText(this, stillSelected
+                                    ? "تم تثبيت Quilt. أضف مودات متوافقة من مركز المحتوى."
+                                    : "تم تثبيت Quilt للبروفايل الذي بدأت منه العملية.",
+                            Toast.LENGTH_LONG).show();
+                });
+            } catch (Exception error) {
+                runOnUiThread(() -> {
+                    setBusy(false);
+                    tvPlayStatus.setText("فشل تثبيت Quilt: " + error.getMessage());
+                    appendLog("ERROR", "Quilt install failed: " + error);
+                    Toast.makeText(this, "فشل تثبيت Quilt: " + error.getMessage(),
                             Toast.LENGTH_LONG).show();
                 });
             }
@@ -2432,9 +2538,11 @@ public class MainActivity extends Activity {
             if (count <= 0) return null;
             JSONObject metadata = new JSONObject(new String(buffer, 0, count, "UTF-8"));
             boolean fabric = FabricInstaller.isFabricProfile(metadata);
-            type = fabric ? "fabric" : metadata.optString("type", "");
-            if (fabric) {
+            boolean quilt = QuiltInstaller.isQuiltProfile(metadata);
+            type = fabric ? "fabric" : quilt ? "quilt" : metadata.optString("type", "");
+            if (fabric || quilt) {
                 String parent = metadata.optString("inheritsFrom", "");
+                if (!parent.matches("[A-Za-z0-9._-]{1,128}")) return null;
                 File parentJar = new File(new File(new File(gameDir, "versions"), parent),
                         parent + ".jar");
                 if (!parentJar.isFile()) return null;
@@ -2497,6 +2605,9 @@ public class MainActivity extends Activity {
                 String version;
                 if ("fabric".equals(choice.type)) {
                     new FabricInstaller(installer).prepareForLaunch(choice.id);
+                    version = choice.id;
+                } else if ("quilt".equals(choice.type)) {
+                    new QuiltInstaller(installer).prepareForLaunch(choice.id);
                     version = choice.id;
                 } else {
                     version = installer.installVersion(choice);
