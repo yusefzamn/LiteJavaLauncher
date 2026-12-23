@@ -25,6 +25,7 @@ import android.widget.Button;
 import android.widget.CheckBox;
 import android.widget.EditText;
 import android.widget.LinearLayout;
+import android.widget.ImageView;
 import android.widget.ProgressBar;
 import android.widget.ScrollView;
 import android.widget.SeekBar;
@@ -75,6 +76,8 @@ public class MainActivity extends Activity {
     private static final int REQ_IMPORT_PROFILE = 708;
     private static final int REQ_ADD_CONTENT = 709;
     private String pendingContentType;
+    private String pendingCosmeticType;
+    private CosmeticLibraryManager cosmeticLibraryManager;
     private String pendingProfileExportId;
     private static final String PREFS = "launcher_prefs";
     private static final String PREF_JAVA_SELECTION = "java_runtime_selection";
@@ -94,14 +97,17 @@ public class MainActivity extends Activity {
 
     private TextView tvDeviceInfo, tvJavaStatus, tvPlayStatus, tvRamValue, tvConfigSummary, tvLogs;
     private TextView tvDashboardProfile, tvDashboardVersion, tvDashboardRam, tvDashboardJava;
-    private LinearLayout pageHome, pageProfiles, pageContent, pageSettings;
-    private LinearLayout profileScreenContent, contentScreenContent;
+    private LinearLayout pageHome, pageProfiles, pageContent, pageSettings, pageLibrary;
+    private LinearLayout profileScreenContent, contentScreenContent, libraryScreenContent;
     private TextView tvProfilesPageTitle, tvProfilesPageSubtitle;
     private TextView tvContentPageTitle, tvContentPageSubtitle;
+    private TextView tvLibraryPageTitle, tvLibraryPageSubtitle;
     private static final int PAGE_HOME = 0;
     private static final int PAGE_PROFILES = 1;
     private static final int PAGE_CONTENT = 2;
     private static final int PAGE_SETTINGS = 3;
+    private static final int PAGE_LIBRARY = 4;
+    private static final int REQ_ADD_COSMETIC = 710;
     private int currentPage = PAGE_HOME;
     private int modrinthRequestSequence = 0;
     private boolean contentDownloadBusy = false;
@@ -112,7 +118,7 @@ public class MainActivity extends Activity {
     private Button btnInstallJava, btnCheckJava;
     private Button btnInstallFabric, btnManageMods, btnContentHub;
     private ScrollView mainScroll;
-    private TextView navHome, navProfiles, navContent, navSettings;
+    private TextView navHome, navProfiles, navContent, navSettings, navLibrary;
     private Spinner javaVersionPicker;
     private TextView tvJavaVersions;
     private SeekBar seekScale;
@@ -150,6 +156,8 @@ public class MainActivity extends Activity {
             instanceManager = new InstanceManager(new File(
                     android.os.Environment.getExternalStorageDirectory(), "LiteJavaLauncher"));
             ensureSelectedInstance();
+            cosmeticLibraryManager = new CosmeticLibraryManager(new File(
+                    android.os.Environment.getExternalStorageDirectory(), "LiteJavaLauncher"));
         } catch (Exception error) {
             throw new IllegalStateException("تعذر تجهيز ملفات البروفايلات: " + error.getMessage(), error);
         }
@@ -261,6 +269,7 @@ public class MainActivity extends Activity {
         navProfiles = findViewById(R.id.navProfiles);
         navContent = findViewById(R.id.navContent);
         navSettings = findViewById(R.id.navSettings);
+        navLibrary = findViewById(R.id.navLibrary);
         tvDashboardProfile = findViewById(R.id.tvDashboardProfile);
         tvDashboardVersion = findViewById(R.id.tvDashboardVersion);
         tvDashboardRam = findViewById(R.id.tvDashboardRam);
@@ -269,12 +278,16 @@ public class MainActivity extends Activity {
         pageProfiles = findViewById(R.id.pageProfiles);
         pageContent = findViewById(R.id.pageContent);
         pageSettings = findViewById(R.id.pageSettings);
+        pageLibrary = findViewById(R.id.pageLibrary);
         profileScreenContent = findViewById(R.id.profileScreenContent);
         contentScreenContent = findViewById(R.id.contentScreenContent);
+        libraryScreenContent = findViewById(R.id.libraryScreenContent);
         tvProfilesPageTitle = findViewById(R.id.tvProfilesPageTitle);
         tvProfilesPageSubtitle = findViewById(R.id.tvProfilesPageSubtitle);
         tvContentPageTitle = findViewById(R.id.tvContentPageTitle);
         tvContentPageSubtitle = findViewById(R.id.tvContentPageSubtitle);
+        tvLibraryPageTitle = findViewById(R.id.tvLibraryPageTitle);
+        tvLibraryPageSubtitle = findViewById(R.id.tvLibraryPageSubtitle);
     }
 
     // ---------- Performance ----------
@@ -561,6 +574,10 @@ public class MainActivity extends Activity {
             showContentHub();
         });
         navSettings.setOnClickListener(v -> showLauncherPage(PAGE_SETTINGS));
+        navLibrary.setOnClickListener(v -> {
+            showLauncherPage(PAGE_LIBRARY);
+            showCosmeticLibrary(CosmeticLibraryManager.SKINS);
+        });
         btnContentHub.setOnClickListener(v -> {
             showLauncherPage(PAGE_CONTENT);
             showContentHub();
@@ -580,9 +597,11 @@ public class MainActivity extends Activity {
         pageProfiles.setVisibility(page == PAGE_PROFILES ? View.VISIBLE : View.GONE);
         pageContent.setVisibility(page == PAGE_CONTENT ? View.VISIBLE : View.GONE);
         pageSettings.setVisibility(page == PAGE_SETTINGS ? View.VISIBLE : View.GONE);
+        pageLibrary.setVisibility(page == PAGE_LIBRARY ? View.VISIBLE : View.GONE);
         TextView selected = page == PAGE_HOME ? navHome
                 : page == PAGE_PROFILES ? navProfiles
-                : page == PAGE_CONTENT ? navContent : navSettings;
+                : page == PAGE_CONTENT ? navContent
+                : page == PAGE_LIBRARY ? navLibrary : navSettings;
         selectNavigation(selected);
         mainScroll.smoothScrollTo(0, 0);
     }
@@ -594,6 +613,9 @@ public class MainActivity extends Activity {
         } else if (parent == contentScreenContent) {
             tvContentPageTitle.setText(title);
             tvContentPageSubtitle.setText(subtitle);
+        } else if (parent == libraryScreenContent) {
+            tvLibraryPageTitle.setText(title);
+            tvLibraryPageSubtitle.setText(subtitle);
         }
     }
 
@@ -612,7 +634,7 @@ public class MainActivity extends Activity {
     }
 
     private void selectNavigation(TextView selected) {
-        TextView[] tabs = {navHome, navProfiles, navContent, navSettings};
+        TextView[] tabs = {navHome, navProfiles, navContent, navLibrary, navSettings};
         for (TextView tab : tabs) {
             boolean active = tab == selected;
             tab.setBackgroundResource(active
@@ -1092,6 +1114,186 @@ public class MainActivity extends Activity {
         if ("resourcepacks".equals(contentType)) return "resourcepack";
         if ("shaderpacks".equals(contentType)) return "shader";
         return "";
+    }
+
+
+    // ---------- Cosmetic library: offline-friendly local PNG collection ----------
+
+    private void showCosmeticLibrary(String category) {
+        if (libraryScreenContent == null || cosmeticLibraryManager == null) return;
+        final String type = CosmeticLibraryManager.SKINS.equals(category)
+                ? CosmeticLibraryManager.SKINS : CosmeticLibraryManager.CAPES;
+        try {
+            libraryScreenContent.removeAllViews();
+            List<File> items = cosmeticLibraryManager.list(type);
+            String player = prefs.getString(PREF_PLAYER, "").trim();
+            if (player.isEmpty()) player = "لسه مفيش اسم لاعب";
+            addScreenIntro(libraryScreenContent, "مكتبة المظاهر",
+                    "مكتبة محلية مستقلة عن البروفايلات • لاعب Offline: " + player);
+
+            LinearLayout tabs = new LinearLayout(this);
+            tabs.setOrientation(LinearLayout.HORIZONTAL);
+            Button skins = createScreenButton("السكنات", CosmeticLibraryManager.SKINS.equals(type),
+                    v -> showCosmeticLibrary(CosmeticLibraryManager.SKINS));
+            Button capes = createScreenButton("الكابات", CosmeticLibraryManager.CAPES.equals(type),
+                    v -> showCosmeticLibrary(CosmeticLibraryManager.CAPES));
+            tabs.addView(skins, new LinearLayout.LayoutParams(0, uiDp(46), 1f));
+            LinearLayout.LayoutParams capeParams = new LinearLayout.LayoutParams(0, uiDp(46), 1f);
+            capeParams.leftMargin = uiDp(8);
+            tabs.addView(capes, capeParams);
+            libraryScreenContent.addView(tabs);
+            addPickerCardGap(libraryScreenContent);
+
+            Button add = createScreenButton(
+                    CosmeticLibraryManager.SKINS.equals(type) ? "＋ إضافة سكن PNG" : "＋ إضافة كاب PNG",
+                    true, v -> openCosmeticPicker(type));
+            libraryScreenContent.addView(add);
+
+            TextView hint = new TextView(this);
+            hint.setText(CosmeticLibraryManager.SKINS.equals(type)
+                    ? "المقاسات المدعومة: 64×64 أو 64×32 ومضاعفاتها. الحد الأقصى 8 ميجابايت."
+                    : "المقاس المدعوم: 64×32 ومضاعفاته. الحد الأقصى 8 ميجابايت.");
+            hint.setTextColor(0xFF91AA99);
+            hint.setTextSize(11);
+            hint.setPadding(0, uiDp(9), 0, uiDp(12));
+            libraryScreenContent.addView(hint);
+
+            if (items.isEmpty()) {
+                libraryScreenContent.addView(createLauncherPickerCard(
+                        CosmeticLibraryManager.SKINS.equals(type) ? "▧" : "✦",
+                        "المكتبة لسه فاضية",
+                        "اضغط إضافة من الجهاز واختار صورة PNG صالحة."));
+                return;
+            }
+
+            TextView count = new TextView(this);
+            count.setText(items.size() + " عنصر محفوظ");
+            count.setTextColor(0xFF80D99A);
+            count.setTextSize(12);
+            count.setPadding(0, 0, 0, uiDp(8));
+            libraryScreenContent.addView(count);
+
+            for (File item : items) {
+                addCosmeticLibraryCard(type, item);
+            }
+        } catch (Exception error) {
+            Toast.makeText(this, "تعذر فتح المكتبة: " + error.getMessage(),
+                    Toast.LENGTH_LONG).show();
+        }
+    }
+
+    private void addCosmeticLibraryCard(String type, File item) {
+        LinearLayout card = new LinearLayout(this);
+        card.setOrientation(LinearLayout.HORIZONTAL);
+        card.setGravity(Gravity.CENTER_VERTICAL);
+        card.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);
+        card.setPadding(uiDp(12), uiDp(10), uiDp(12), uiDp(10));
+        card.setBackgroundResource(R.drawable.bg_picker_card);
+        card.setClickable(true);
+        card.setFocusable(true);
+
+        ImageView preview = new ImageView(this);
+        preview.setScaleType(ImageView.ScaleType.FIT_CENTER);
+        preview.setBackgroundResource(R.drawable.bg_input_minecraft);
+        try {
+            android.graphics.BitmapFactory.Options options =
+                    new android.graphics.BitmapFactory.Options();
+            options.inSampleSize = 1;
+            preview.setImageBitmap(android.graphics.BitmapFactory.decodeFile(
+                    item.getAbsolutePath(), options));
+        } catch (Exception ignored) { }
+        LinearLayout.LayoutParams imageParams = new LinearLayout.LayoutParams(uiDp(62), uiDp(62));
+        imageParams.setMargins(0, 0, uiDp(12), 0);
+        card.addView(preview, imageParams);
+
+        LinearLayout labels = new LinearLayout(this);
+        labels.setOrientation(LinearLayout.VERTICAL);
+        TextView name = new TextView(this);
+        String filename = item.getName();
+        int suffix = filename.lastIndexOf('-');
+        name.setText(suffix > 0 ? filename.substring(0, suffix) : filename);
+        name.setTextColor(0xFFF1F8F2);
+        name.setTextSize(13);
+        name.setTypeface(android.graphics.Typeface.DEFAULT, android.graphics.Typeface.BOLD);
+        name.setMaxLines(1);
+        name.setEllipsize(android.text.TextUtils.TruncateAt.END);
+        TextView details = new TextView(this);
+        details.setText(readableFileSize(item.length()) + " • PNG");
+        details.setTextColor(0xFF9FB5A4);
+        details.setTextSize(11);
+        labels.addView(name);
+        LinearLayout.LayoutParams detailParams = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        detailParams.topMargin = uiDp(5);
+        labels.addView(details, detailParams);
+        card.addView(labels, new LinearLayout.LayoutParams(0,
+                LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
+
+        TextView more = new TextView(this);
+        more.setText("⋮");
+        more.setTextColor(0xFFBDEBC9);
+        more.setTextSize(24);
+        more.setGravity(Gravity.CENTER);
+        card.addView(more, new LinearLayout.LayoutParams(uiDp(34), uiDp(48)));
+
+        card.setOnClickListener(v -> showCosmeticItemActions(type, item));
+        LinearLayout.LayoutParams cardParams = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        cardParams.bottomMargin = uiDp(8);
+        libraryScreenContent.addView(card, cardParams);
+    }
+
+    private void showCosmeticItemActions(String type, File item) {
+        String title = item.getName();
+        int suffix = title.lastIndexOf('-');
+        if (suffix > 0) title = title.substring(0, suffix);
+        new AlertDialog.Builder(this)
+                .setTitle(title)
+                .setMessage("العنصر محفوظ في مكتبة اللانشر.")
+                .setPositiveButton("معاينة", (dialog, which) -> previewCosmetic(item))
+                .setNegativeButton("إغلاق", null)
+                .setNeutralButton("حذف", (dialog, which) -> new AlertDialog.Builder(this)
+                        .setTitle("حذف العنصر؟")
+                        .setMessage("هيتم حذف الصورة من المكتبة نهائيًا.")
+                        .setNegativeButton("إلغاء", null)
+                        .setPositiveButton("حذف", (d, w) -> {
+                            try {
+                                cosmeticLibraryManager.delete(type, item);
+                                showCosmeticLibrary(type);
+                                Toast.makeText(this, "تم حذف العنصر.", Toast.LENGTH_SHORT).show();
+                            } catch (Exception error) {
+                                Toast.makeText(this, "تعذر الحذف: " + error.getMessage(),
+                                        Toast.LENGTH_LONG).show();
+                            }
+                        }).show())
+                .show();
+    }
+
+    private void previewCosmetic(File item) {
+        ImageView image = new ImageView(this);
+        image.setAdjustViewBounds(true);
+        image.setScaleType(ImageView.ScaleType.FIT_CENTER);
+        image.setPadding(uiDp(12), uiDp(12), uiDp(12), uiDp(12));
+        image.setImageBitmap(android.graphics.BitmapFactory.decodeFile(item.getAbsolutePath()));
+        new AlertDialog.Builder(this).setTitle("معاينة الصورة").setView(image)
+                .setPositiveButton("تمام", null).show();
+    }
+
+    private void openCosmeticPicker(String type) {
+        pendingCosmeticType = type;
+        Intent intent = new Intent(Intent.ACTION_OPEN_DOCUMENT);
+        intent.addCategory(Intent.CATEGORY_OPENABLE);
+        intent.setType("image/png");
+        intent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION);
+        startActivityForResult(intent, REQ_ADD_COSMETIC);
+    }
+
+    private void importCosmetic(Uri uri, String type) throws Exception {
+        String displayName = queryDisplayName(uri);
+        try (InputStream input = getContentResolver().openInputStream(uri)) {
+            if (input == null) throw new IOException("تعذر قراءة الصورة المختارة");
+            cosmeticLibraryManager.importPng(type, displayName, input);
+        }
     }
 
     private void showModrinthBrowser(String contentType) {
@@ -2689,6 +2891,33 @@ public class MainActivity extends Activity {
 
     @Override protected void onActivityResult(int requestCode, int resultCode, Intent data) {
         super.onActivityResult(requestCode, resultCode, data);
+        if (requestCode == REQ_ADD_COSMETIC) {
+            final String type = pendingCosmeticType;
+            pendingCosmeticType = null;
+            if (resultCode == RESULT_OK && data != null && data.getData() != null && type != null) {
+                final Uri uri = data.getData();
+                setBusy(true);
+                executor.execute(() -> {
+                    try {
+                        importCosmetic(uri, type);
+                        runOnUiThread(() -> {
+                            setBusy(false);
+                            appendLog("INFO", "Added " + type + " texture: " + queryDisplayName(uri));
+                            Toast.makeText(this, "اتضافت الصورة للمكتبة بنجاح.",
+                                    Toast.LENGTH_LONG).show();
+                            showCosmeticLibrary(type);
+                        });
+                    } catch (Exception error) {
+                        runOnUiThread(() -> {
+                            setBusy(false);
+                            Toast.makeText(this, "فشلت إضافة الصورة: " + error.getMessage(),
+                                    Toast.LENGTH_LONG).show();
+                        });
+                    }
+                });
+            }
+            return;
+        }
         if (requestCode == REQ_ADD_FABRIC_MOD && resultCode == RESULT_OK
                 && data != null && data.getData() != null) {
             Uri uri = data.getData();
