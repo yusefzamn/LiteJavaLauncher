@@ -3676,7 +3676,7 @@ public class MainActivity extends Activity {
 
             new AlertDialog.Builder(this)
                     .setTitle("تعديل بيانات البروفايل")
-                    .setMessage("التغييرات دي بتحدّث بيانات البروفايل، ومش بتمسح العوالم أو المودات.")
+                    .setMessage("التغييرات دي بتحدّث بيانات البروفايل، ومش بتمسح العوالم أو المودات. كتابة اسم اللودر هنا مش بتثبّته؛ لازم تثبّت Fabric أو Quilt من الرئيسية عشان يشتغل فعليًا.")
                     .setView(form)
                     .setNegativeButton("إلغاء", null)
                     .setPositiveButton("حفظ", (dialog, which) -> {
