@@ -2270,7 +2270,7 @@ public class MainActivity extends Activity {
         setControlEnabled(btnExportLogs, !value);
         setControlEnabled(btnClearLogs, !value);
         setControlEnabled(btnShareCrashReport, !value);
-        setControlEnabled(versionPicker, !value);
+        setControlEnabled(versionPicker, !value && !versionsLoading);
         setControlEnabled(javaVersionPicker, !value);
         setControlEnabled(seekRam, !value);
         setControlEnabled(seekScale, !value);
@@ -2603,6 +2603,7 @@ public class MainActivity extends Activity {
         if (!ensureStoragePermissions() || versionsLoading) return;
         versionsLoading = true;
         btnRefresh.setEnabled(false);
+        versionPicker.setEnabled(false);
         appendLog("INFO", "جارٍ تحديث قائمة إصدارات Minecraft...");
         versionExecutor.execute(() -> {
             try {
@@ -2652,12 +2653,14 @@ public class MainActivity extends Activity {
                     });
                     versionsLoading = false;
                     btnRefresh.setEnabled(!busy);
+                    versionPicker.setEnabled(!busy);
                     appendLog("INFO", "الإصدارات جاهزة: " + found.size() + ".");
                 });
             } catch (Exception e) {
                 postToUi(() -> {
                     versionsLoading = false;
                     btnRefresh.setEnabled(!busy);
+                    versionPicker.setEnabled(!busy);
                     appendLog("ERROR", "تعذر جلب الإصدارات: " + e.getMessage());
                 });
             }
