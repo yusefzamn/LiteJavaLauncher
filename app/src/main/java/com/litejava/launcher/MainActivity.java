@@ -2922,10 +2922,8 @@ public class MainActivity extends Activity {
                     executor.execute(() -> {
                         try (InputStream inputStream = getContentResolver().openInputStream(archiveUri)) {
                             if (inputStream == null) throw new IOException("تعذر قراءة ملف ZIP.");
-                            File instancesRoot = new File(
-                                    android.os.Environment.getExternalStorageDirectory(),
-                                    "LiteJavaLauncher/instances");
-                            ProfileArchiveManager.importProfile(inputStream, instancesRoot, id);
+                            ProfileArchiveManager.importProfile(
+                                    inputStream, instanceManager.getInstancesRoot(), id);
                             runOnUiThread(() -> {
                                 prefs.edit().putString(PREF_INSTANCE_ID, id).apply();
                                 appendLog("INFO", "Imported profile archive: " + id);
