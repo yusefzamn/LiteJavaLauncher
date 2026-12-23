@@ -2023,12 +2023,24 @@ public class MainActivity extends Activity {
         }
         contentDownloadBusy = true;
         setBusy(true);
+        LinearLayout downloadState = new LinearLayout(this);
+        downloadState.setOrientation(LinearLayout.HORIZONTAL);
+        downloadState.setGravity(Gravity.CENTER_VERTICAL);
+        ProgressBar downloadProgress = new ProgressBar(this);
+        downloadProgress.setIndeterminate(true);
+        downloadProgress.setContentDescription("جاري تنزيل " + title + " والتحقق من ملفاته.");
+        LinearLayout.LayoutParams progressParams = new LinearLayout.LayoutParams(
+                uiDp(28), uiDp(28));
+        progressParams.setMargins(0, 0, uiDp(10), 0);
+        downloadState.addView(downloadProgress, progressParams);
         TextView status = new TextView(this);
         status.setText("جاري تنزيل " + title + " والتحقق من الملفات...");
         status.setTextColor(0xFF8AE9AD);
         status.setTextSize(12);
         status.setPadding(0, uiDp(12), 0, uiDp(12));
-        contentScreenContent.addView(status);
+        downloadState.addView(status, new LinearLayout.LayoutParams(
+                0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
+        contentScreenContent.addView(downloadState);
         appendLogToProfile("INFO", "Starting Modrinth download: " + title, targetProfileId);
         executor.execute(() -> {
             try {
@@ -2051,6 +2063,7 @@ public class MainActivity extends Activity {
                 postToUi(() -> {
                     contentDownloadBusy = false;
                     setBusy(false);
+                    downloadProgress.setVisibility(View.GONE);
                     status.setText("فشل التنزيل: " + error.getMessage());
                     appendLogToProfile("ERROR", "Modrinth install failed: " + error.getMessage(), targetProfileId);
                     Toast.makeText(this, "فشل تنزيل المحتوى: " + error.getMessage(),
