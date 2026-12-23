@@ -2094,9 +2094,14 @@ public class MainActivity extends Activity {
             libraryScreenContent.addView(tabs);
             addPickerCardGap(libraryScreenContent);
 
+            Button online = createScreenButton("تصفح وحمّل من الإنترنت", true,
+                    v -> showCosmeticOnlineCatalog(type, ""));
+            libraryScreenContent.addView(online);
+            addPickerCardGap(libraryScreenContent);
+
             Button add = createScreenButton(
                     CosmeticLibraryManager.SKINS.equals(type) ? "＋ إضافة سكن PNG" : "＋ إضافة كاب PNG",
-                    true, v -> openCosmeticPicker(type));
+                    false, v -> openCosmeticPicker(type));
             libraryScreenContent.addView(add);
 
             TextView hint = new TextView(this);
@@ -2598,6 +2603,282 @@ public class MainActivity extends Activity {
 
 
     // ---------- Profile content thumbnails and enable/disable controls ----------
+
+    // ---------- Online skins and capes catalogue ----------
+
+    private void showCosmeticOnlineCatalog(String type, String initialQuery) {
+        final String category = CosmeticLibraryManager.SKINS.equals(type)
+                ? CosmeticLibraryManager.SKINS : CosmeticLibraryManager.CAPES;
+        openCosmeticCatalogType = category;
+        showLauncherPage(PAGE_LIBRARY);
+        libraryScreenContent.removeAllViews();
+        addScreenIntro(libraryScreenContent,
+                CosmeticLibraryManager.SKINS.equals(category) ? "تصفح السكنات" : "تصفح الكابات",
+                "ابحث في الكتالوج وحمّل الصورة إلى مكتبة LiteJava.");
+        Button back = createScreenButton("← رجوع للمكتبة", false, v -> {
+            openCosmeticCatalogType = "";
+            showCosmeticLibrary(category);
+        });
+        libraryScreenContent.addView(back);
+        addPickerCardGap(libraryScreenContent);
+
+        EditText query = new EditText(this);
+        query.setSingleLine(true);
+        query.setTextDirection(View.TEXT_DIRECTION_FIRST_STRONG);
+        query.setHint(CosmeticLibraryManager.SKINS.equals(category)
+                ? "ابحث عن سكن..." : "ابحث عن كاب...");
+        query.setText(initialQuery == null ? "" : initialQuery);
+        query.setTextColor(0xFFF1F8F2);
+        query.setHintTextColor(0xFF819889);
+        query.setTextSize(14);
+        query.setPadding(uiDp(14), uiDp(10), uiDp(14), uiDp(10));
+        query.setBackgroundResource(R.drawable.bg_input_minecraft);
+        libraryScreenContent.addView(query);
+
+        Button search = createScreenButton("بحث", true, null);
+        LinearLayout.LayoutParams searchParams = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, uiDp(44));
+        searchParams.topMargin = uiDp(8);
+        libraryScreenContent.addView(search, searchParams);
+
+        TextView credit = new TextView(this);
+        credit.setText("الكتالوج والصور من Mosaicary • اضغط تنزيل لحفظ PNG في مكتبتك");
+        credit.setTextColor(0xFF91AA99);
+        credit.setTextSize(10);
+        credit.setPadding(0, uiDp(9), 0, uiDp(8));
+        credit.setOnClickListener(v -> {
+            try {
+                startActivity(new Intent(Intent.ACTION_VIEW,
+                        Uri.parse("https://mosaicary.com/"
+                                + (CosmeticLibraryManager.SKINS.equals(category) ? "skins" : "capes"))));
+            } catch (Exception ignored) { }
+        });
+        libraryScreenContent.addView(credit);
+
+        TextView status = new TextView(this);
+        status.setTextColor(0xFF9FB8A5);
+        status.setTextSize(12);
+        status.setPadding(0, uiDp(8), 0, uiDp(8));
+        libraryScreenContent.addView(status);
+        LinearLayout results = new LinearLayout(this);
+        results.setOrientation(LinearLayout.VERTICAL);
+        libraryScreenContent.addView(results);
+
+        search.setOnClickListener(v -> searchCosmeticCatalog(category,
+                query.getText().toString().trim(), status, results));
+        query.setOnEditorActionListener((view, actionId, event) -> {
+            if (actionId != android.view.inputmethod.EditorInfo.IME_ACTION_SEARCH) return false;
+            searchCosmeticCatalog(category, query.getText().toString().trim(), status, results);
+            android.view.inputmethod.InputMethodManager keyboard =
+                    (android.view.inputmethod.InputMethodManager) getSystemService(INPUT_METHOD_SERVICE);
+            if (keyboard != null) keyboard.hideSoftInputFromWindow(query.getWindowToken(), 0);
+            return true;
+        });
+        searchCosmeticCatalog(category, initialQuery, status, results);
+    }
+
+    private void searchCosmeticCatalog(String type, String query,
+                                       TextView status, LinearLayout results) {
+        final String category = CosmeticLibraryManager.SKINS.equals(type)
+                ? CosmeticLibraryManager.SKINS : CosmeticLibraryManager.CAPES;
+        final int request = ++cosmeticCatalogRequestSequence;
+        results.removeAllViews();
+        status.setText("جاري جلب النتائج...");
+        imageExecutor.execute(() -> {
+            HttpURLConnection connection = null;
+            try {
+                String endpoint = "https://mosaicary.com/api/"
+                        + (CosmeticLibraryManager.SKINS.equals(category) ? "skins" : "capes")
+                        + "?per=24&" + (CosmeticLibraryManager.SKINS.equals(category)
+                                ? "size=64&sort=popular" : "sort=quality&source=all");
+                if (query != null && !query.trim().isEmpty()) {
+                    endpoint += "&q=" + URLEncoder.encode(query.trim(), "UTF-8");
+                }
+                URL url = new URL(endpoint);
+                connection = (HttpURLConnection) url.openConnection();
+                connection.setConnectTimeout(12000);
+                connection.setReadTimeout(20000);
+                connection.setInstanceFollowRedirects(false);
+                connection.setRequestProperty("User-Agent",
+                        "LiteJavaLauncher/2.0 (+https://github.com/yusefzamn/LiteJavaLauncher)");
+                connection.setRequestProperty("Accept", "application/json");
+                int code = connection.getResponseCode();
+                if (code != HttpURLConnection.HTTP_OK) {
+                    throw new IOException("Mosaicary HTTP " + code);
+                }
+                String finalHost = connection.getURL().getHost();
+                if (!"mosaicary.com".equalsIgnoreCase(finalHost)) {
+                    throw new IOException("رابط الكتالوج غير موثوق.");
+                }
+                String response = readHttpText(connection.getInputStream(), 4 * 1024 * 1024);
+                JSONObject root = new JSONObject(response);
+                JSONArray items = root.optJSONArray(
+                        CosmeticLibraryManager.SKINS.equals(category) ? "skins" : "capes");
+                postToUi(() -> {
+                    if (request != cosmeticCatalogRequestSequence || currentPage != PAGE_LIBRARY
+                            || !category.equals(openCosmeticCatalogType)) return;
+                    results.removeAllViews();
+                    if (items == null || items.length() == 0) {
+                        status.setText("مفيش نتائج مطابقة. جرّب كلمة تانية.");
+                        return;
+                    }
+                    status.setText("النتائج: " + items.length()
+                            + " • الإجمالي " + root.optInt("total", items.length()));
+                    for (int i = 0; i < items.length(); i++) {
+                        JSONObject item = items.optJSONObject(i);
+                        if (item == null) continue;
+                        String id = item.optString("id", "");
+                        String name = item.optString("name", "بدون اسم");
+                        String by = item.optString("by", "");
+                        String picture = item.optString("picture", "");
+                        String png = item.optString("png", "");
+                        if (!id.matches("[A-Za-z0-9]{8,16}")) continue;
+                        String detail = by.isEmpty() ? "Mosaicary" : "بواسطة " + by;
+                        LinearLayout row = new LinearLayout(this);
+                        row.setOrientation(LinearLayout.HORIZONTAL);
+                        row.setGravity(Gravity.CENTER_VERTICAL);
+                        row.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);
+                        row.setPadding(uiDp(10), uiDp(8), uiDp(10), uiDp(8));
+                        row.setBackgroundResource(R.drawable.bg_picker_card);
+
+                        Button download = createScreenButton("تنزيل", true,
+                                v -> downloadCosmeticFromCatalog(category, name, png, id));
+                        LinearLayout.LayoutParams actionParams = new LinearLayout.LayoutParams(
+                                uiDp(76), uiDp(42));
+                        actionParams.setMargins(0, 0, uiDp(8), 0);
+                        row.addView(download, actionParams);
+
+                        LinearLayout labels = new LinearLayout(this);
+                        labels.setOrientation(LinearLayout.VERTICAL);
+                        TextView title = new TextView(this);
+                        title.setText(name);
+                        title.setTextColor(0xFFF1F8F2);
+                        title.setTextSize(12);
+                        title.setTypeface(android.graphics.Typeface.DEFAULT, android.graphics.Typeface.BOLD);
+                        title.setMaxLines(2);
+                        title.setEllipsize(android.text.TextUtils.TruncateAt.END);
+                        TextView subtitle = new TextView(this);
+                        subtitle.setText(detail);
+                        subtitle.setTextColor(0xFF9FB5A4);
+                        subtitle.setTextSize(10);
+                        labels.addView(title);
+                        labels.addView(subtitle);
+                        row.addView(labels, new LinearLayout.LayoutParams(0,
+                                LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
+
+                        ImageView image = new ImageView(this);
+                        image.setScaleType(ImageView.ScaleType.CENTER_CROP);
+                        image.setBackgroundResource(R.drawable.bg_input_minecraft);
+                        LinearLayout.LayoutParams imageParams =
+                                new LinearLayout.LayoutParams(uiDp(60), uiDp(60));
+                        imageParams.setMargins(uiDp(10), 0, 0, 0);
+                        row.addView(image, imageParams);
+                        bindContentThumbnail(image, picture, null, category);
+                        LinearLayout.LayoutParams rowParams = new LinearLayout.LayoutParams(
+                                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+                        rowParams.bottomMargin = uiDp(8);
+                        results.addView(row, rowParams);
+                    }
+                });
+            } catch (Exception error) {
+                String message = error.getMessage();
+                postToUi(() -> {
+                    if (request != cosmeticCatalogRequestSequence || currentPage != PAGE_LIBRARY
+                            || !category.equals(openCosmeticCatalogType)) return;
+                    status.setText("تعذر تحميل الكتالوج: " + message);
+                });
+            } finally {
+                if (connection != null) connection.disconnect();
+            }
+        });
+    }
+
+    private void downloadCosmeticFromCatalog(String type, String name, String pngUrl, String id) {
+        if (busy) return;
+        final String category = CosmeticLibraryManager.SKINS.equals(type)
+                ? CosmeticLibraryManager.SKINS : CosmeticLibraryManager.CAPES;
+        final String safeDownloadUrl = normalizeCosmeticDownloadUrl(pngUrl, category, id);
+        if (safeDownloadUrl.isEmpty()) {
+            Toast.makeText(this, "رابط الصورة غير صالح أو غير موثوق.",
+                    Toast.LENGTH_LONG).show();
+            return;
+        }
+        setBusy(true);
+        executor.execute(() -> {
+            HttpURLConnection connection = null;
+            try {
+                URL url = new URL(safeDownloadUrl);
+                connection = (HttpURLConnection) url.openConnection();
+                connection.setConnectTimeout(15000);
+                connection.setReadTimeout(25000);
+                connection.setInstanceFollowRedirects(true);
+                connection.setRequestProperty("User-Agent",
+                        "LiteJavaLauncher/2.0 (+https://github.com/yusefzamn/LiteJavaLauncher)");
+                int code = connection.getResponseCode();
+                String finalUrl = connection.getURL().toString();
+                if (code != HttpURLConnection.HTTP_OK
+                        || normalizeCosmeticDownloadUrl(finalUrl, category, id).isEmpty()) {
+                    throw new IOException("فشل تنزيل الصورة من المصدر.");
+                }
+                int length = connection.getContentLength();
+                if (length > 8 * 1024 * 1024) throw new IOException("الصورة أكبر من 8 ميجابايت.");
+                try (InputStream input = connection.getInputStream()) {
+                    cosmeticLibraryManager.importPng(category, name + "-" + id, input);
+                }
+                postToUi(() -> {
+                    setBusy(false);
+                    openCosmeticCatalogType = "";
+                    showCosmeticLibrary(category);
+                    Toast.makeText(this, "تم تنزيل الصورة وإضافتها للمكتبة.",
+                            Toast.LENGTH_LONG).show();
+                });
+            } catch (Exception error) {
+                String message = error.getMessage();
+                postToUi(() -> {
+                    setBusy(false);
+                    Toast.makeText(this, "فشل تنزيل الصورة: " + message,
+                            Toast.LENGTH_LONG).show();
+                });
+            } finally {
+                if (connection != null) connection.disconnect();
+            }
+        });
+    }
+
+    private String normalizeCosmeticDownloadUrl(String value, String type, String id) {
+        if (value == null || value.trim().isEmpty()) return "";
+        try {
+            URL url = new URL(value.trim());
+            if (!"https".equalsIgnoreCase(url.getProtocol())) return "";
+            String host = url.getHost().toLowerCase(Locale.ROOT);
+            boolean allowed = "mosaicary.com".equals(host)
+                    || "textures.minecraft.net".equals(host);
+            if (!allowed) return "";
+            String path = url.getPath();
+            if ("mosaicary.com".equals(host)) {
+                String requiredPrefix = "/api/"
+                        + (CosmeticLibraryManager.SKINS.equals(type) ? "skins/" : "capes/");
+                if (!path.startsWith(requiredPrefix) || !path.endsWith(".png")) return "";
+            }
+            return url.toString();
+        } catch (Exception ignored) {
+            return "";
+        }
+    }
+
+    private String readHttpText(InputStream input, int maxBytes) throws IOException {
+        try (InputStream in = input; ByteArrayOutputStream output = new ByteArrayOutputStream()) {
+            byte[] buffer = new byte[8192];
+            int total = 0;
+            int count;
+            while ((count = in.read(buffer)) != -1) {
+                total += count;
+                if (total > maxBytes) throw new IOException("استجابة الكتالوج أكبر من الحد.");
+                output.write(buffer, 0, count);
+            }
+            return output.toString("UTF-8");
+        }
+    }
 
     private String contentEntryKey(File entry) {
         if (entry == null) return "";
@@ -5413,7 +5694,17 @@ public class MainActivity extends Activity {
             showLauncherPage(PAGE_HOME);
             return;
         }
-        if (currentPage == PAGE_LIBRARY || currentPage == PAGE_SETTINGS) {
+        if (currentPage == PAGE_LIBRARY) {
+            if (!openCosmeticCatalogType.isEmpty()) {
+                String type = openCosmeticCatalogType;
+                openCosmeticCatalogType = "";
+                showCosmeticLibrary(type);
+                return;
+            }
+            showLauncherPage(PAGE_HOME);
+            return;
+        }
+        if (currentPage == PAGE_SETTINGS) {
             showLauncherPage(PAGE_HOME);
             return;
         }
@@ -5437,6 +5728,7 @@ public class MainActivity extends Activity {
         activityDestroyed = true;
         executor.shutdown();
         versionExecutor.shutdown();
+        imageExecutor.shutdownNow();
         super.onDestroy();
     }
 }
