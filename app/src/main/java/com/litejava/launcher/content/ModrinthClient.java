@@ -118,11 +118,18 @@ public final class ModrinthClient {
                                                String gameVersion) throws IOException {
         if (version == null) throw new IOException("مفيش إصدار محدد للتثبيت.");
         String expectedExtension = extensionFor(contentType);
-        File target = targetDirectory.getCanonicalFile();
+        if (targetDirectory == null) throw new IOException("مجلد المحتوى غير محدد.");
+        File requestedTarget = targetDirectory.getAbsoluteFile();
+        File target = requestedTarget.getCanonicalFile();
+        if (!requestedTarget.equals(target)) {
+            throw new IOException("مجلد المحتوى يشير إلى رابط رمزي غير آمن.");
+        }
         if (!target.isDirectory() && !target.mkdirs()) {
             throw new IOException("تعذر تجهيز مجلد المحتوى.");
         }
-        if (!target.isDirectory()) throw new IOException("مجلد المحتوى غير صالح.");
+        if (!target.isDirectory() || !requestedTarget.equals(requestedTarget.getCanonicalFile())) {
+            throw new IOException("مجلد المحتوى غير صالح أو تغيّر مساره.");
+        }
 
         LinkedHashMap<String, JSONObject> files = new LinkedHashMap<>();
         Set<String> visitedVersions = new HashSet<>();
@@ -130,10 +137,10 @@ public final class ModrinthClient {
                 files, visitedVersions, 0);
         if (files.isEmpty()) throw new IOException("الإصدار مفيهوش ملف مناسب للتنزيل.");
 
-        File staging = new File(target, ".modrinth-" + UUID.randomUUID().toString());
+        File staging = new File(target, ".modrinth-" + UUID.randomUUID().toString()).getAbsoluteFile();
         if (!staging.mkdir()) throw new IOException("تعذر تجهيز مجلد التنزيل المؤقت.");
         File canonicalStage = staging.getCanonicalFile();
-        if (!target.equals(canonicalStage.getParentFile())) {
+        if (!staging.equals(canonicalStage) || !target.equals(canonicalStage.getParentFile())) {
             deleteTree(staging);
             throw new IOException("مسار التنزيل المؤقت خارج مجلد البروفايل.");
         }
@@ -159,7 +166,12 @@ public final class ModrinthClient {
                     }
                 }
 
-                File stagedFile = new File(staging, String.format(Locale.US, "%02d-%s", index++, fileName));
+                File stagedFile = new File(staging,
+                        String.format(Locale.US, "%02d-%s", index++, fileName)).getAbsoluteFile();
+                if (!stagedFile.equals(stagedFile.getCanonicalFile())
+                        || !staging.equals(stagedFile.getCanonicalFile().getParentFile())) {
+                    throw new IOException("مسار ملف Modrinth المؤقت غير آمن.");
+                }
                 downloadAndVerify(metadata, stagedFile);
                 long actualSize = stagedFile.length();
                 if (expectedSize >= 0L && actualSize != expectedSize) {
@@ -181,7 +193,11 @@ public final class ModrinthClient {
             for (File stagedFile : stagedFiles) {
                 if (!stagedFile.isFile()) throw new IOException("عنصر غير متوقع في مجلد التنزيل.");
                 String originalName = stagedFile.getName().replaceFirst("^\\d{2}-", "");
-                File destination = uniqueTarget(target, originalName);
+                File destination = uniqueTarget(target, originalName).getAbsoluteFile();
+                if (!target.equals(destination.getParentFile())
+                        || !destination.equals(destination.getCanonicalFile())) {
+                    throw new IOException("مسار تثبيت Modrinth النهائي غير آمن.");
+                }
                 if (!stagedFile.renameTo(destination)) {
                     throw new IOException("تعذر نقل الملف إلى مجلد البروفايل: " + originalName);
                 }
@@ -319,6 +335,17 @@ public final class ModrinthClient {
         String expectedSha1 = hashes.optString("sha1", "");
         if (expectedSha512.isEmpty() && expectedSha1.isEmpty()) {
             throw new IOException("Modrinth لم يوفر بصمة للتحقق من الملف.");
+        }
+
+        File safeParent = destination.getAbsoluteFile().getParentFile();
+        if (safeParent == null || !safeParent.isDirectory()
+                || !safeParent.equals(safeParent.getCanonicalFile())) {
+            throw new IOException("مجلد ملف Modrinth المؤقت غير آمن.");
+        }
+        File safeDestination = destination.getAbsoluteFile();
+        if (!safeDestination.equals(safeDestination.getCanonicalFile())
+                || !safeParent.equals(safeDestination.getCanonicalFile().getParentFile())) {
+            throw new IOException("ملف Modrinth المؤقت يشير إلى رابط رمزي.");
         }
 
         HttpURLConnection connection = null;
