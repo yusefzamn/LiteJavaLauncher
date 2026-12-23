@@ -1376,13 +1376,44 @@ public class MainActivity extends Activity {
         return "unknown";
     }
 
+    private String declaredProfileLoader() {
+        try {
+            String id = prefs.getString(PREF_INSTANCE_ID, "default");
+            String declared = instanceManager.getMetadata(id).optString("loader", "vanilla")
+                    .trim().toLowerCase(Locale.ROOT);
+            if ("vanilla".equals(declared) || "fabric".equals(declared)
+                    || "quilt".equals(declared) || "forge".equals(declared)
+                    || "neoforge".equals(declared)) return declared;
+        } catch (Exception ignored) { }
+        return "unknown";
+    }
+
+    private boolean isSupportedVanillaVersionType(String type) {
+        return "release".equals(type) || "snapshot".equals(type)
+                || "old_beta".equals(type) || "old_alpha".equals(type);
+    }
+
+    private boolean isPlainMinecraftVersionId(String versionId) {
+        return versionId != null
+                && (versionId.matches("\\d+\\.\\d+(?:\\.\\d+)?(?:-(?:pre|rc)\\d+)?")
+                || versionId.matches("(?i)\\d{2}w\\d{2}[a-z]"));
+    }
+
     private String currentProfileLoader() {
         String versionId = profileString("minecraftVersion", "");
-        if (versionId.isEmpty()) return "unknown";
+        String declared = declaredProfileLoader();
+        if (!"vanilla".equals(declared) && !"fabric".equals(declared)
+                && !"quilt".equals(declared) && !"forge".equals(declared)
+                && !"neoforge".equals(declared)) return "unknown";
+        if (versionId.isEmpty()) return "vanilla".equals(declared) ? "vanilla" : "unknown";
         try {
-            return detectInstalledLoader(readSharedVersionMetadata(versionId));
+            String actual = detectInstalledLoader(readSharedVersionMetadata(versionId));
+            return actual.equals(declared) ? actual : "unknown";
         } catch (Exception ignored) {
-            return "unknown";
+            // A vanilla profile may point at a valid official version selected for first-time
+            // installation. Modded profile IDs must always have a verifiable local descriptor.
+            return "vanilla".equals(declared) && isPlainMinecraftVersionId(versionId)
+                    ? "vanilla" : "unknown";
         }
     }
 
@@ -1397,14 +1428,12 @@ public class MainActivity extends Activity {
         if (selected == null || selected.isEmpty()) return "";
         selected = selected.replaceFirst("\\s+\\([^)]*\\)$", "");
 
-        // Plain Mojang version IDs remain searchable even before their first installation.
-        if (selected.matches("\\d+\\.\\d+(?:\\.\\d+)?")) return selected;
-
+        // Mojang release, preview, and snapshot IDs remain searchable before first install.
+        if (isPlainMinecraftVersionId(selected)) return selected;
         try {
             JSONObject metadata = readSharedVersionMetadata(selected);
             String parent = metadata.optString("inheritsFrom", "");
-            if (parent.matches("\\d+\\.\\d+(?:\\.\\d+)?")
-                    && hasValidVanillaParent(metadata)) {
+            if (isPlainMinecraftVersionId(parent) && hasValidVanillaParent(metadata)) {
                 return parent;
             }
         } catch (Exception ignored) { }
@@ -2566,37 +2595,51 @@ public class MainActivity extends Activity {
 
     private MinecraftInstaller.VersionInfo selectedVersion() {
         String selectedText = versionPicker.getText().toString().trim();
-        String candidate = "";
+        MinecraftInstaller.VersionInfo listedVersion = null;
         for (MinecraftInstaller.VersionInfo version : versions) {
             if (version.toString().equals(selectedText) || version.id.equals(selectedText)) {
-                candidate = version.id;
+                listedVersion = version;
                 break;
             }
         }
-        if (candidate.isEmpty()) {
-            candidate = selectedText.isEmpty()
-                    ? profileString("minecraftVersion", "") : selectedText;
-        }
+        String candidate = listedVersion == null
+                ? (selectedText.isEmpty() ? profileString("minecraftVersion", "") : selectedText)
+                : listedVersion.id;
         if (candidate.isEmpty()
                 || !candidate.matches("[A-Za-z0-9._+-]{1,128}")) return null;
 
         try {
             JSONObject metadata = readSharedVersionMetadata(candidate);
             String installedLoader = detectInstalledLoader(metadata);
-            if ("unknown".equals(installedLoader)
-                    || "forge".equals(installedLoader)
-                    || "neoforge".equals(installedLoader)) return null;
-
-            if ("fabric".equals(installedLoader) || "quilt".equals(installedLoader)) {
-                String parent = metadata.optString("inheritsFrom", "");
-                if (!hasValidVanillaParent(metadata)) return null;
-                return new MinecraftInstaller.VersionInfo(candidate, installedLoader, "");
+            if ("unknown".equals(installedLoader)) {
+                if (listedVersion != null
+                        && isSupportedVanillaVersionType(listedVersion.type)
+                        && listedVersion.url != null
+                        && listedVersion.url.startsWith("https://")
+                        && "vanilla".equals(currentProfileLoader())) {
+                    return listedVersion;
+                }
+                return null;
             }
-
-            if (!"vanilla".equals(installedLoader)
-                    || !safeSharedVersionFile(candidate, ".jar").isFile()) return null;
-            return new MinecraftInstaller.VersionInfo(candidate, "release", "");
+            if ("forge".equals(installedLoader) || "neoforge".equals(installedLoader)) return null;
+            if ("fabric".equals(installedLoader) || "quilt".equals(installedLoader)) {
+                if (!hasValidVanillaParent(metadata)) return null;
+                return new MinecraftInstaller.VersionInfo(candidate, installedLoader,
+                        listedVersion == null ? "" : listedVersion.url);
+            }
+            if (!"vanilla".equals(installedLoader)) return null;
+            return new MinecraftInstaller.VersionInfo(candidate,
+                    metadata.optString("type", "release"),
+                    listedVersion == null ? "" : listedVersion.url);
         } catch (Exception ignored) {
+            // Official versions in the manifest may not have local JSON/JAR files yet.
+            if (listedVersion != null
+                    && isSupportedVanillaVersionType(listedVersion.type)
+                    && listedVersion.url != null
+                    && listedVersion.url.startsWith("https://")
+                    && "vanilla".equals(currentProfileLoader())) {
+                return listedVersion;
+            }
             return null;
         }
     }
