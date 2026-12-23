@@ -136,7 +136,7 @@ public class MainActivity extends Activity {
     private Button btnInstallJava, btnCheckJava;
     private Button btnInstallFabric, btnInstallQuilt, btnManageMods, btnContentHub;
     private ScrollView mainScroll;
-    private TextView navHome, navProfiles, navContent, navSettings, navLibrary;
+    private TextView navHome, navContent, navSettings;
     private LinearLayout profileDock;
     private TextView tvDockProfile, tvDockAccount;
     private Button btnAddProfile, btnDockProfilePicker, btnDockProfileDetails;
@@ -361,10 +361,8 @@ public class MainActivity extends Activity {
         btnContentHub = findViewById(R.id.btnContentHub);
         mainScroll = findViewById(R.id.mainScroll);
         navHome = findViewById(R.id.navHome);
-        navProfiles = findViewById(R.id.navProfiles);
         navContent = findViewById(R.id.navContent);
         navSettings = findViewById(R.id.navSettings);
-        navLibrary = findViewById(R.id.navLibrary);
         profileDock = findViewById(R.id.profileDock);
         tvDockProfile = findViewById(R.id.tvDockProfile);
         tvDockAccount = findViewById(R.id.tvDockAccount);
@@ -1228,6 +1226,10 @@ public class MainActivity extends Activity {
             LinearLayout actions = new LinearLayout(this);
             actions.setOrientation(LinearLayout.HORIZONTAL);
             actions.setPadding(0, uiDp(12), 0, 0);
+            Button edit = createScreenButton("تعديل", false, v -> {
+                dialogRef[0].dismiss();
+                editProfileMetadata(id);
+            });
             Button clone = createScreenButton("نسخ", false, v -> {
                 dialogRef[0].dismiss();
                 promptInstanceName(true, id);
@@ -1245,7 +1247,7 @@ public class MainActivity extends Activity {
                 confirmDeleteProfile(id);
             });
             delete.setBackgroundResource(R.drawable.bg_dashboard_tile_danger);
-            Button[] buttons = {clone, exportJson, export, delete};
+            Button[] buttons = {edit, clone, exportJson, export, delete};
             for (Button button : buttons) {
                 LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(0, uiDp(44), 1f);
                 p.leftMargin = uiDp(4);
