@@ -99,6 +99,7 @@ public class GameActivity extends Activity implements SurfaceHolder.Callback {
     private float resolutionScaleFactor = SCALE_DEFAULT_PERCENT / 100.0f;
     private String versionId = "";
     private String instanceId = "default";
+    private String offlinePlayerName = "Player";
     private int javaVersion = 17;
     private boolean usesLwjgl3 = true;
     private boolean usesSdl3;
@@ -407,6 +408,10 @@ public class GameActivity extends Activity implements SurfaceHolder.Callback {
         screenHdp = getResources().getDisplayMetrics().heightPixels / density;
         versionId = getIntent().getStringExtra("version_id");
         instanceId = getIntent().getStringExtra("instance_id");
+        offlinePlayerName = getIntent().getStringExtra("offline_player_name");
+        if (offlinePlayerName == null || !offlinePlayerName.matches("[A-Za-z0-9_]{3,16}")) {
+            offlinePlayerName = "Player";
+        }
         if (instanceId == null || !instanceId.matches("[A-Za-z0-9][A-Za-z0-9._-]{0,63}")) {
             instanceId = "default";
         }
@@ -599,7 +604,7 @@ public class GameActivity extends Activity implements SurfaceHolder.Callback {
             new Thread(() -> {
                 try {
                     String result = JvmBridge.startFromRuntime(
-                            app, j, v, r, gameDisplayWidth, gameDisplayHeight, instanceId);
+                            app, j, v, r, gameDisplayWidth, gameDisplayHeight, instanceId, offlinePlayerName);
                     logGameActivity("startFromRuntime-returned: " + result, null);
                 } catch (Throwable error) {
                     logGameActivity("FAIL-startFromRuntime", error);
