@@ -425,6 +425,7 @@ public class MainActivity extends Activity {
     private void updateScaleFactorValue(int percent) {
         tvScaleValue.setText(String.format(Locale.US,
                 "عامل تحجيم العرض: %d%% (%.2fx)", percent, percent / 100.0f));
+        seekScale.setContentDescription("عامل تحجيم العرض: " + percent + " بالمئة");
     }
 
     private static final int[] FPS_LIMITS = {30, 45, 60, 90, 120, 260};
@@ -551,11 +552,15 @@ public class MainActivity extends Activity {
         } else {
             tvFpsValue.setText("حد الإطارات: " + fps + " FPS");
         }
-        seekFps.setEnabled(!vsync);
+        seekFps.setEnabled(!vsync && !busy);
+        seekFps.setContentDescription(vsync
+                ? "محدد الإطارات متوقف لأن مزامنة الشاشة مفعّلة."
+                : "محدد الإطارات، " + (fps == 260 ? "مفتوح" : fps + " إطار في الثانية"));
     }
 
     private void showRam(int mb) {
         tvRamValue.setText("حد الذاكرة للعبة: " + mb + " MB");
+        seekRam.setContentDescription("الرام المخصصة للعبة: " + mb + " ميجابايت");
     }
 
     private void setupPresets() {
@@ -2711,7 +2716,7 @@ public class MainActivity extends Activity {
         setControlEnabled(javaVersionPicker, !value);
         setControlEnabled(seekRam, !value);
         setControlEnabled(seekScale, !value);
-        setControlEnabled(seekFps, !value);
+        setControlEnabled(seekFps, !value && (checkVsync == null || !checkVsync.isChecked()));
         setControlEnabled(checkVsync, !value);
         setControlEnabled(graphicsApiPicker, !value);
         setControlEnabled(accountModePicker, !value);
