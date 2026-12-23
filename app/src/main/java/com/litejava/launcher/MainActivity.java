@@ -2379,7 +2379,7 @@ public class MainActivity extends Activity {
             if (name.startsWith(".world-reservation-") && name.endsWith(".tmp")) {
                 try {
                     File marker = entry.getAbsoluteFile();
-                    if (!marker.equals(marker.getCanonicalFile()) || marker.length() > 128L) continue;
+                    if (!marker.equals(marker.getCanonicalFile()) || marker.length() > 256L) continue;
                     String prefix = ".world-reservation-";
                     String targetName = marker.getName().substring(prefix.length(),
                             marker.getName().length() - 4);
@@ -2590,7 +2590,7 @@ public class MainActivity extends Activity {
             if (!name.startsWith(prefix) || !name.endsWith(".tmp")) return;
             String targetName = name.substring(prefix.length(), name.length() - 4);
             if (!targetName.matches("[A-Za-z0-9][A-Za-z0-9._-]{0,99}")
-                    || canonical.length() > 128L) return;
+                    || canonical.length() > 256L) return;
             byte[] data = new byte[(int) canonical.length()];
             try (InputStream input = new FileInputStream(canonical)) {
                 int offset = 0;
