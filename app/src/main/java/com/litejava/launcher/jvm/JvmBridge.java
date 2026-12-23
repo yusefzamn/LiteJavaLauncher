@@ -9,6 +9,7 @@ import java.io.File;
 import java.io.FileInputStream;
 import java.io.FileOutputStream;
 import java.io.FileWriter;
+import java.io.IOException;
 import java.io.InputStream;
 import java.io.InputStreamReader;
 import java.io.OutputStream;
@@ -54,6 +55,52 @@ public final class JvmBridge {
     private static final String JNA_ANDROID_SHA1 =
             "1200e7ebeedbe0d10062093f32925a912020e747";
 
+    private static HttpURLConnection openHttpsConnection(URL initial, int connectTimeout,
+                                                              int readTimeout, String userAgent)
+            throws IOException {
+        URL current = initial;
+        for (int redirects = 0; redirects <= 5; redirects++) {
+            if (!"https".equalsIgnoreCase(current.getProtocol())
+                    || current.getUserInfo() != null) {
+                throw new IOException("تم رفض رابط أو تحويل تنزيل غير آمن.");
+            }
+            HttpURLConnection connection = (HttpURLConnection) current.openConnection();
+            connection.setConnectTimeout(connectTimeout);
+            connection.setReadTimeout(readTimeout);
+            connection.setInstanceFollowRedirects(false);
+            connection.setRequestProperty("User-Agent", userAgent);
+            int code;
+            try {
+                code = connection.getResponseCode();
+            } catch (Exception error) {
+                connection.disconnect();
+                throw new IOException("تعذر الاتصال بخادم التنزيل الآمن.", error);
+            }
+            if (code == HttpURLConnection.HTTP_MOVED_PERM
+                    || code == HttpURLConnection.HTTP_MOVED_TEMP
+                    || code == HttpURLConnection.HTTP_SEE_OTHER
+                    || code == 307 || code == 308) {
+                String location = connection.getHeaderField("Location");
+                connection.disconnect();
+                if (location == null || location.trim().isEmpty() || redirects == 5) {
+                    throw new IOException("تحويل التنزيل غير صالح أو تجاوز الحد المسموح.");
+                }
+                try {
+                    current = new URL(current, location.trim());
+                } catch (Exception error) {
+                    throw new IOException("عنوان تحويل التنزيل غير صالح.", error);
+                }
+                continue;
+            }
+            if (code < 200 || code >= 300) {
+                connection.disconnect();
+                throw new IOException("خادم التنزيل رجّع HTTP " + code + ".");
+            }
+            return connection;
+        }
+        throw new IOException("عدد تحويلات التنزيل أكبر من الحد المسموح.");
+    }
+
     /** Ensures the Android-compatible JNA artifact exists before building the game classpath. */
     private static String ensureJnaAndroid(File gameDir) throws Exception {
         File target = new File(new File(gameDir, "libraries"), JNA_ANDROID_PATH);
@@ -74,18 +121,10 @@ public final class JvmBridge {
         }
 
         String address = "https://repo1.maven.org/maven2/" + JNA_ANDROID_PATH;
-        HttpURLConnection connection =
-                (HttpURLConnection) new URL(address).openConnection();
-        connection.setConnectTimeout(20000);
-        connection.setReadTimeout(45000);
-        connection.setInstanceFollowRedirects(true);
-        connection.setRequestProperty("User-Agent", "LiteJavaLauncher/1.0");
+        HttpURLConnection connection = openHttpsConnection(
+                new URL(address), 20000, 45000, "LiteJavaLauncher/1.0");
 
         try {
-            int code = connection.getResponseCode();
-            if (code < 200 || code >= 300) {
-                throw new java.io.IOException("HTTP " + code + " أثناء تنزيل JNA 5.13.0");
-            }
 
             try (InputStream in = connection.getInputStream();
                  OutputStream out = new FileOutputStream(temp)) {
@@ -132,7 +171,7 @@ public final class JvmBridge {
             throw new IllegalStateException("بيانات الإصدار لا تحتوي على downloads.client");
         }
 
-        File jar = new File(versionDir, versionDir.getName() + ".jar");
+        File jar = safeVersionFile(versionDir, versionDir.getName() + ".jar");
         String expectedSha1 = client.optString("sha1", "");
         long expectedSize = client.optLong("size", -1L);
         String mainEntry = mainClass.replace('.', '/') + ".class";
@@ -163,21 +202,14 @@ public final class JvmBridge {
         if (parent != null && !parent.isDirectory() && !parent.mkdirs()) {
             throw new java.io.IOException("تعذر إنشاء مجلد ملف اللعبة: " + parent);
         }
-        File temp = new File(jar.getPath() + ".repair.part");
+        File temp = safeVersionFile(versionDir, jar.getName() + ".repair.part");
         if (temp.exists() && !temp.delete()) {
             throw new java.io.IOException("تعذر حذف ملف إصلاح Minecraft المؤقت: " + temp);
         }
 
-        HttpURLConnection connection = (HttpURLConnection) new URL(address).openConnection();
-        connection.setConnectTimeout(20000);
-        connection.setReadTimeout(60000);
-        connection.setInstanceFollowRedirects(true);
-        connection.setRequestProperty("User-Agent", "LiteJavaLauncher/1.0");
+        HttpURLConnection connection = openHttpsConnection(
+                new URL(address), 20000, 60000, "LiteJavaLauncher/1.0");
         try {
-            int code = connection.getResponseCode();
-            if (code < 200 || code >= 300) {
-                throw new java.io.IOException("HTTP " + code + " أثناء إصلاح ملف Minecraft");
-            }
             try (InputStream in = connection.getInputStream();
                  OutputStream out = new FileOutputStream(temp)) {
                 byte[] buffer = new byte[32768];
@@ -224,6 +256,7 @@ public final class JvmBridge {
     }
 
     private static boolean attempted;
+    private static File profileLaunchLogFile;
 
     private JvmBridge() {}
 
@@ -235,19 +268,81 @@ public final class JvmBridge {
      * native window before it creates Minecraft's GLFW context.
      */
     public static void prepareRendererEnvironment(Context context, boolean lwjgl3) {
+        prepareRendererEnvironment(context, lwjgl3, false);
+    }
+
+    /**
+     * Removes inherited launcher-identification variables checked by Sodium.
+     * Renderer selection uses the private LITEJAVA_RENDERER variable instead.
+     */
+    private static String clearSodiumPojavMarkers() {
+        try {
+            String inheritedLauncher = android.system.Os.getenv("POJAV_LAUNCHER");
+            String inheritedRenderer = android.system.Os.getenv("POJAV_RENDERER");
+            android.system.Os.unsetenv("POJAV_LAUNCHER");
+            android.system.Os.unsetenv("POJAV_RENDERER");
+            if (android.system.Os.getenv("POJAV_LAUNCHER") != null
+                    || android.system.Os.getenv("POJAV_RENDERER") != null) {
+                throw new IllegalStateException("Sodium Pojav marker remains after unsetenv");
+            }
+            return inheritedLauncher == null && inheritedRenderer == null
+                    ? "Sodium Pojav detection markers were already absent"
+                    : "Removed inherited Sodium Pojav detection marker(s) (values hidden)";
+        } catch (Exception error) {
+            throw new IllegalStateException(
+                    "تعذر إزالة متغيرات كشف Pojav قبل تشغيل Minecraft", error);
+        }
+    }
+
+    private static boolean sdlWindowHookLoaded;
+
+    /** Installs SDL3 Android one-window compatibility before SDL's Java bridge loads libSDL3. */
+    private static synchronized void loadSdlWindowHook() {
+        if (sdlWindowHookLoaded) return;
+        System.loadLibrary("litejava_sdl_window_hook");
+        sdlWindowHookLoaded = true;
+        android.util.Log.i("LiteJavaRenderer",
+                "SDL3 primary-window reuse hook loaded before SDL initialization.");
+    }
+
+    public static void prepareRendererEnvironment(Context context, boolean lwjgl3, boolean sdl3) {
+        String markerStatus = clearSodiumPojavMarkers();
+        android.util.Log.i("LiteJavaLauncher", markerStatus);
         File tempDir = new File(context.getCacheDir(), "jvm-tmp");
         if (!tempDir.isDirectory() && !tempDir.mkdirs()) {
             throw new IllegalStateException("تعذر إنشاء مجلد Java المؤقت: " + tempDir);
         }
+        if (sdl3) {
+            loadSdlWindowHook();
+            setSdl3RendererEnvironment(tempDir);
+            return;
+        }
         setGl4esEnv(context, tempDir, lwjgl3);
         if (lwjgl3) {
             try {
-                // Only modern versions initialize PojavExec/GLFW in Android ART.
                 Class.forName("org.lwjgl.glfw.CallbackBridge", true,
                         JvmBridge.class.getClassLoader());
             } catch (ClassNotFoundException error) {
                 throw new IllegalStateException("تعذر تحميل جسر PojavExec الخاص بأندرويد", error);
             }
+        }
+    }
+
+    private static void setSdl3RendererEnvironment(File tempDir) {
+        try {
+            android.system.Os.setenv("TMPDIR", tempDir.getAbsolutePath(), true);
+            android.system.Os.setenv("LITEJAVA_SDL3", "1", true);
+            android.system.Os.setenv("LITEJAVA_SDL_REUSE_WINDOW", "1", true);
+            android.system.Os.unsetenv("AMETHYST_RENDERER");
+            android.system.Os.unsetenv("POJAV_NATIVEDIR");
+            android.system.Os.unsetenv("LITEJAVA_LIBGL");
+            android.system.Os.unsetenv("LIBGL_ES");
+            android.system.Os.unsetenv("LIBGL_GL");
+            android.system.Os.unsetenv("LIBGL_MIPMAP");
+            android.util.Log.i("LiteJavaRenderer",
+                    "SDL3 path selected: primary Android window reuse enabled; no GLFW/PojavExec.");
+        } catch (Exception error) {
+            throw new IllegalStateException("تعذر تهيئة بيئة SDL3: " + error.getMessage(), error);
         }
     }
 
@@ -304,14 +399,35 @@ private static void installLibGl(Context context, File destDir) throws Exception
                                           String mainClass, String args, String logPath, int ramMb, String tempDir, String gameDir, String nativeLibDir);
 
     private static void appendLaunchLog(File log, String message) throws Exception {
+        writeLaunchLogFile(log, message);
+        File profileLog = profileLaunchLogFile;
+        if (profileLog != null && !profileLog.equals(log)) {
+            rotateLaunchLogFile(profileLog, 2L * 1024L * 1024L, 2);
+            writeLaunchLogFile(profileLog, message);
+        }
+    }
+
+    private static void writeLaunchLogFile(File log, String message) throws Exception {
         File parent = log.getParentFile();
         if (parent != null && !parent.isDirectory() && !parent.mkdirs()) {
             throw new IllegalStateException("تعذر إنشاء مجلد السجل: " + parent);
         }
-        try (OutputStreamWriter w =
+        try (OutputStreamWriter writer =
                      new OutputStreamWriter(new FileOutputStream(log, true), "UTF-8")) {
-            w.write("[" + System.currentTimeMillis() + "] " + message + "\n");
-            w.flush();
+            writer.write("[" + System.currentTimeMillis() + "] " + message + "\n");
+            writer.flush();
+        }
+    }
+
+    private static void rotateLaunchLogFile(File log, long maxBytes, int backups) {
+        if (log == null || !log.isFile() || log.length() < maxBytes) return;
+        File parent = log.getParentFile();
+        if (parent == null) return;
+        for (int index = backups; index >= 1; index--) {
+            File source = index == 1 ? log : new File(parent, log.getName() + "." + (index - 1));
+            File target = new File(parent, log.getName() + "." + index);
+            if (target.exists() && !target.delete()) continue;
+            if (source.exists()) source.renameTo(target);
         }
     }
 
@@ -338,9 +454,12 @@ private static void installLibGl(Context context, File destDir) throws Exception
 
     /** Runs once per app session and records failures before and after JVM startup. */
     public static synchronized String startFromRuntime(Context context, int javaVersion,
-                                                             String versionId, int ramMb) {
+                                                             String versionId, int ramMb,
+                                                             int displayWidth, int displayHeight,
+                                                             String instanceId, String offlinePlayerName) {
         if (attempted) return "JVM: سبق تشغيله في هذه الجلسة.";
         attempted = true;
+        profileLaunchLogFile = null;
 
         File log = new File(android.os.Environment.getExternalStorageDirectory(),
                 "LiteJavaLauncher/jvm.log");
@@ -357,13 +476,17 @@ private static void installLibGl(Context context, File destDir) throws Exception
                 w.write("=== LiteJava launch attempt ===\n");
                 w.write("timestamp_ms=" + System.currentTimeMillis() + "\n");
                 w.write("version_id=" + versionId + "\n");
+                w.write("profile_id=" + (instanceId == null ? "" : instanceId) + "\n");
                 w.write("java_version=" + javaVersion + "\n");
                 w.write("ram_mb=" + ramMb + "\n");
+                w.write("surface_width=" + displayWidth + "\n");
+                w.write("surface_height=" + displayHeight + "\n");
                 w.write("stage=initialize-log\n");
                 w.flush();
             }
 
             appendLaunchLog(log, "START: launch request");
+            appendLaunchLog(log, clearSodiumPojavMarkers());
             installCrashLog(log.getAbsolutePath());
             appendLaunchLog(log, "NATIVE crash handler installed: " + log.getAbsolutePath());
             stage = "push-focus";
@@ -394,59 +517,199 @@ private static void installLibGl(Context context, File destDir) throws Exception
             appendLaunchLog(log, "END: " + stage + " libjvm=" + libjvm);
             appendLaunchLog(log, "java_home=" + javaHome);
 
-            File gameDir = new File(android.os.Environment.getExternalStorageDirectory(),
-                    "LiteJavaLauncher/game");
-            File versionDir = new File(new File(gameDir, "versions"), versionId);
+            File storageRoot = android.os.Environment.getExternalStorageDirectory().getCanonicalFile();
+            File requestedLauncherRoot = new File(storageRoot, "LiteJavaLauncher").getAbsoluteFile();
+            File launcherRoot = requestedLauncherRoot.getCanonicalFile();
+            if (!requestedLauncherRoot.equals(launcherRoot)
+                    || !launcherRoot.getParentFile().equals(storageRoot)) {
+                return launchFailure(log, "مسار بيانات LiteJavaLauncher غير آمن.");
+            }
+
+            File requestedGameDir = new File(launcherRoot, "game").getAbsoluteFile();
+            File gameDir = requestedGameDir.getCanonicalFile();
+            if (!requestedGameDir.equals(gameDir) || !gameDir.getParentFile().equals(launcherRoot)) {
+                return launchFailure(log, "مجلد ملفات Minecraft المشترك غير آمن.");
+            }
+            if (instanceId == null || !instanceId.matches("[A-Za-z0-9][A-Za-z0-9._-]{0,63}")) {
+                return launchFailure(log, "معرّف البروفايل غير صالح.");
+            }
+
+            File requestedInstancesRoot = new File(launcherRoot, "instances").getAbsoluteFile();
+            File instancesRoot = requestedInstancesRoot.getCanonicalFile();
+            if (!requestedInstancesRoot.equals(instancesRoot)
+                    || !instancesRoot.getParentFile().equals(launcherRoot)) {
+                return launchFailure(log, "مجلد البروفايلات الرئيسي غير آمن.");
+            }
+
+            File requestedProfileRoot = new File(instancesRoot, instanceId).getAbsoluteFile();
+            File profileRoot = requestedProfileRoot.getCanonicalFile();
+            if (!requestedProfileRoot.equals(profileRoot)
+                    || !profileRoot.getParentFile().equals(instancesRoot)
+                    || !profileRoot.isDirectory()) {
+                return launchFailure(log, "جذر البروفايل غير موجود أو غير آمن: " + instanceId);
+            }
+            File metadataFile = new File(profileRoot, "instance.json");
+            if (!metadataFile.isFile()
+                    || !metadataFile.getAbsoluteFile().equals(metadataFile.getCanonicalFile())
+                    || metadataFile.length() > 64 * 1024) {
+                return launchFailure(log, "ملف بيانات البروفايل غير موجود أو غير آمن.");
+            }
+            JSONObject profileMetadata = new JSONObject(readAll(metadataFile));
+            if (!instanceId.equals(profileMetadata.optString("id", ""))) {
+                return launchFailure(log, "معرّف البروفايل لا يطابق ملف بياناته.");
+            }
+
+            File requestedProfileGameDir = new File(profileRoot, ".minecraft").getAbsoluteFile();
+            File profileGameDir = requestedProfileGameDir.getCanonicalFile();
+            if (!requestedProfileGameDir.equals(profileGameDir)
+                    || !profileGameDir.getParentFile().equals(profileRoot)
+                    || !profileGameDir.isDirectory()) {
+                return launchFailure(log, "مجلد بيانات اللعبة داخل البروفايل غير صالح.");
+            }
+
+            String[] profileGameFolders = {
+                    "mods", "resourcepacks", "shaderpacks", "config", "saves",
+                    "logs", "screenshots", "crash-reports"
+            };
+            for (String folderName : profileGameFolders) {
+                File requestedFolder = new File(profileGameDir, folderName).getAbsoluteFile();
+                File canonicalFolder = requestedFolder.getCanonicalFile();
+                if (!requestedFolder.equals(canonicalFolder)
+                        || !canonicalFolder.getParentFile().equals(profileGameDir)) {
+                    return launchFailure(log, "مجلد " + folderName
+                            + " داخل البروفايل يشير لمسار غير آمن.");
+                }
+                if (!canonicalFolder.isDirectory() && !canonicalFolder.mkdirs()) {
+                    return launchFailure(log, "تعذر تجهيز مجلد " + folderName
+                            + " داخل البروفايل.");
+                }
+            }
+
+            File requestedProfileLogsDir = new File(profileGameDir, "logs").getAbsoluteFile();
+            File profileLogsDir = requestedProfileLogsDir.getCanonicalFile();
+            if (!requestedProfileLogsDir.equals(profileLogsDir)
+                    || !profileLogsDir.getParentFile().equals(profileGameDir)) {
+                return launchFailure(log, "مسار سجل البروفايل غير آمن.");
+            }
+            if (!profileLogsDir.isDirectory() && !profileLogsDir.mkdirs()) {
+                return launchFailure(log, "تعذر إنشاء مجلد سجلات البروفايل: " + profileLogsDir);
+            }
+            File requestedProfileLog = new File(profileLogsDir, "launcher.log").getAbsoluteFile();
+            File profileLog = requestedProfileLog.getCanonicalFile();
+            if (!requestedProfileLog.equals(profileLog)) {
+                if (!requestedProfileLog.delete()) {
+                    return launchFailure(log, "تعذر إزالة رابط سجل البروفايل غير الآمن.");
+                }
+            }
+            profileLaunchLogFile = requestedProfileLog;
+            rotateLaunchLogFile(profileLaunchLogFile, 2L * 1024L * 1024L, 2);
+            appendLaunchLog(log, "INSTANCE: id=" + instanceId + " gameDir=" + profileGameDir);
+            if (versionId == null || !versionId.matches("[A-Za-z0-9._+-]{1,128}")) {
+                return launchFailure(log, "معرّف إصدار Minecraft غير صالح.");
+            }
+            File requestedVersionsDir = new File(gameDir, "versions").getAbsoluteFile();
+            File versionsDir = requestedVersionsDir.getCanonicalFile();
+            if (!requestedVersionsDir.equals(versionsDir)
+                    || versionsDir.getParentFile() == null
+                    || !versionsDir.getParentFile().equals(gameDir)
+                    || !versionsDir.isDirectory()) {
+                return launchFailure(log, "مجلد إصدارات Minecraft غير موجود أو غير آمن.");
+            }
+            File versionDir;
+            File versionMetadataFile;
+            try {
+                versionDir = safeVersionDirectory(versionsDir, versionId);
+                versionMetadataFile = safeVersionFile(versionDir, versionId + ".json");
+            } catch (IOException unsafeVersionPath) {
+                return launchFailure(log, unsafeVersionPath.getMessage());
+            }
 
             stage = "check-version-metadata";
             appendLaunchLog(log, "BEGIN: " + stage);
-            File metadataFile = new File(versionDir, versionId + ".json");
-            if (!metadataFile.isFile()) {
+            if (!versionMetadataFile.isFile()) {
                 return launchFailure(log, "الإصدار " + versionId
-                        + " غير منزّل: " + metadataFile);
+                        + " غير منزّل: " + versionMetadataFile);
             }
             appendLaunchLog(log, "END: " + stage);
 
             stage = "read-metadata";
             appendLaunchLog(log, "BEGIN: " + stage);
             String id = versionDir.getName();
-            JSONObject meta = new JSONObject(readAll(metadataFile));
+            JSONObject rawMeta = new JSONObject(readAll(versionMetadataFile));
+            ResolvedVersion resolvedVersion = resolveVersionMetadata(
+                    versionsDir, id, rawMeta, 0,
+                    new java.util.HashSet<String>());
+            JSONObject meta = resolvedVersion.metadata;
+            JSONObject clientMeta = resolvedVersion.clientMetadata;
+            File clientVersionDir = resolvedVersion.clientVersionDir;
             String mainClass = meta.getString("mainClass");
             boolean lwjgl3 = usesLwjgl3(meta);
+            boolean sdl3 = usesSdl3(meta);
             appendLaunchLog(log, "END: " + stage + " mainClass=" + mainClass
-                    + " lwjgl3=" + lwjgl3);
+                    + " lwjgl3=" + lwjgl3 + " sdl3=" + sdl3);
+            if (sdl3) {
+                String declaredLwjgl = metadataLwjglVersion(meta);
+                String declaredSdl = metadataSdlVersion(meta);
+                if (!lwjgl3 || !isLwjgl343(declaredLwjgl) || !isLwjgl343(declaredSdl)) {
+                    return launchFailure(log, id + " يحتاج حزمة Android المطابقة لـ LWJGL/SDL 3.4.3؛ "
+                            + "metadata lwjgl=" + declaredLwjgl + " sdl=" + declaredSdl);
+                }
+                if (javaVersion != 25) {
+                    return launchFailure(log, id + " يحتاج Java 25 حسب بيانات الإصدار؛ المحدد حالياً Java "
+                            + javaVersion + ".");
+                }
+            } else if (lwjgl3) {
+                String declaredLwjgl = metadataLwjglVersion(meta);
+                if (requiresNewerAndroidLwjglBundle(declaredLwjgl)) {
+                    return launchFailure(log, id + " يحتاج LWJGL " + declaredLwjgl
+                            + "، لكن مسار Android GLFW الحالي هو 3.3.3. "
+                            + "تم إيقاف التشغيل لتجنب خلط Java وNative غير متطابقين.");
+                }
+            }
 
             stage = "verify-client-main-jar";
             appendLaunchLog(log, "BEGIN: " + stage);
-            String clientJarStatus = ensureClientMainJar(versionDir, meta, mainClass);
+            String clientJarStatus = ensureClientMainJar(clientVersionDir, clientMeta,
+                    clientMeta.optString("mainClass", mainClass));
             appendLaunchLog(log, "END: " + stage + " " + clientJarStatus);
-            if (lwjgl3) {
+            if (lwjgl3 && !sdl3) {
                 stage = "initialize-pojavexec-android-bridge";
                 appendLaunchLog(log, "BEGIN: " + stage);
                 Class.forName("org.lwjgl.glfw.CallbackBridge", true,
                         JvmBridge.class.getClassLoader());
                 appendLaunchLog(log, "END: " + stage
                         + " (Android ART registered before the game JVM)");
+            } else if (sdl3) {
+                appendLaunchLog(log, "SDL3: GLFW/PojavExec bridge intentionally skipped.");
             }
-            String performanceStatus = applyWeakDeviceOptions(gameDir);
+            String performanceStatus = applyWeakDeviceOptions(profileGameDir);
             appendLaunchLog(log, "PERFORMANCE: " + performanceStatus);
-            String framePacingStatus = applyFramePacingOptions(context, gameDir);
+            String framePacingStatus = applyFramePacingOptions(context, profileGameDir);
             appendLaunchLog(log, "FRAME_PACING: " + framePacingStatus);
+            if (sdl3) {
+                String graphicsApiStatus = applySdl3GraphicsPreference(context, profileGameDir);
+                appendLaunchLog(log, "GRAPHICS_API: " + graphicsApiStatus);
+            }
 
             stage = "install-lwjgl";
             appendLaunchLog(log, "BEGIN: " + stage);
             String lwjglStatus = installLwjgl(context, new File(javaHome, "lib"), meta);
             appendLaunchLog(log, "END: " + stage + " " + lwjglStatus);
 
-            if (usesLwjgl3(meta) && !new File(javaHome, "lib/libpojavexec.so").isFile()) {
+            if (usesLwjgl3(meta) && !sdl3
+                    && !new File(javaHome, "lib/libpojavexec.so").isFile()) {
                 return launchFailure(log, id + " يحتاج libpojavexec.so (جسر PojavExec لأندرويد) داخل "
                         + javaHome + "/lib، ولم يتم تثبيته.");
             }
 
-            stage = "install-libgl";
-            appendLaunchLog(log, "BEGIN: " + stage);
-            installLibGl(context, new File(javaHome, "lib"));
-            appendLaunchLog(log, "END: " + stage);
+            if (!sdl3) {
+                stage = "install-libgl";
+                appendLaunchLog(log, "BEGIN: " + stage);
+                installLibGl(context, new File(javaHome, "lib"));
+                appendLaunchLog(log, "END: " + stage);
+            } else {
+                appendLaunchLog(log, "SDL3: legacy libGL.so extraction skipped; SDL/Vulkan owns presentation.");
+            }
 
             stage = "ensure-jna-android";
             appendLaunchLog(log, "BEGIN: " + stage);
@@ -458,15 +721,20 @@ private static void installLibGl(Context context, File destDir) throws Exception
 
             stage = "build-classpath";
             appendLaunchLog(log, "BEGIN: " + stage);
-            File bundledLwjgl = null;
-            if (usesLwjgl3(meta)) {
-                bundledLwjgl = copyAssetJar(context, "lwjgl3/lwjgl-3.3.3-merged-modules.jar",
-                        new File(new File(gameDir, "lwjgl3"), "lwjgl-3.3.3-merged-modules.jar"));
-            }
-            String classpath = buildClasspath(gameDir, versionDir, meta, bundledLwjgl);
+            List<File> bundledLwjgl = lwjgl3 && !sdl3
+                    ? copyBundledLwjgl(context, gameDir) : new ArrayList<File>();
+            appendLaunchLog(log, "LWJGL selection: minecraft=" + metadataLwjglVersion(meta)
+                    + " SDL=" + metadataSdlVersion(meta)
+                    + " Android native bundle=" + (sdl3 ? "SDL3/LWJGL-3.4.3" :
+                        (lwjgl3 ? "GLFW/LWJGL-3.3.3" : "LWJGL2"))
+                    + " bundledJars=" + bundledLwjgl.size());
+            File inheritedClientJar = new File(clientVersionDir,
+                    clientVersionDir.getName() + ".jar");
+            String classpath = buildClasspath(gameDir, versionDir, inheritedClientJar,
+                    meta, bundledLwjgl);
             File jnaGlobal = new File(new File(gameDir, "libraries"), JNA_ANDROID_PATH);
             File jnaVersion = new File(versionDir, "libs/" + JNA_ANDROID_PATH);
-            if (!classpath.contains(jnaGlobal.getAbsolutePath())
+            if (lwjgl3 && !classpath.contains(jnaGlobal.getAbsolutePath())
                     && !classpath.contains(jnaVersion.getAbsolutePath())) {
                 throw new IllegalStateException("JNA 5.13.0 missing from game classpath");
             }
@@ -474,8 +742,13 @@ private static void installLibGl(Context context, File destDir) throws Exception
 
             stage = "build-game-arguments";
             appendLaunchLog(log, "BEGIN: " + stage);
-            String args = buildArgs(gameDir, id, meta);
+            String args = buildArgs(gameDir, profileGameDir, id, meta, lwjgl3, displayWidth, displayHeight, offlinePlayerName);
             appendLaunchLog(log, "END: " + stage + " chars=" + args.length());
+            appendLaunchLog(log, "DISPLAY_ARGUMENTS: lwjgl3=" + lwjgl3
+                    + " surface=" + displayWidth + "x" + displayHeight
+                    + (("1.12.2".equals(id) && !lwjgl3)
+                        ? " forced-Minecraft-size=" + displayWidth + "x" + displayHeight
+                        : " unchanged"));
 
             stage = "prepare-temp-directory";
             appendLaunchLog(log, "BEGIN: " + stage);
@@ -491,7 +764,8 @@ private static void installLibGl(Context context, File destDir) throws Exception
             stage = "start-jvm";
             appendLaunchLog(log, "BEGIN: " + stage + " nativeLibDir="
                     + context.getApplicationInfo().nativeLibraryDir);
-            setGl4esEnv(context, tempDir, lwjgl3);
+            if (sdl3) setSdl3RendererEnvironment(tempDir);
+            else setGl4esEnv(context, tempDir, lwjgl3);
             String status = startJvm(javaHome.getAbsolutePath(), libjvm.getAbsolutePath(),
                     classpath, mainClass, args, log.getAbsolutePath(), memoryBudget.heapMb,
                     tempDir.getAbsolutePath(), gameDir.getAbsolutePath(),
@@ -559,18 +833,73 @@ private static void installLibGl(Context context, File destDir) throws Exception
                 info.lowMemory);
     }
 
+    private static File safeProfileGameFile(File gameDir, String fileName) throws IOException {
+        if (gameDir == null || fileName == null
+                || !fileName.matches("[A-Za-z0-9._-]{1,128}")
+                || ".".equals(fileName) || "..".equals(fileName)) {
+            throw new IOException("اسم ملف البروفايل غير صالح.");
+        }
+        File absoluteGameDir = gameDir.getAbsoluteFile();
+        File canonicalGameDir = gameDir.getCanonicalFile();
+        if (!absoluteGameDir.equals(canonicalGameDir) || !canonicalGameDir.isDirectory()) {
+            throw new IOException("مجلد اللعبة الخاص بالبروفايل غير آمن.");
+        }
+        File requested = new File(canonicalGameDir, fileName).getAbsoluteFile();
+        File canonical = requested.getCanonicalFile();
+        if (!requested.equals(canonical) || canonical.getParentFile() == null
+                || !canonical.getParentFile().equals(canonicalGameDir)) {
+            throw new IOException("ملف " + fileName + " يشير لمسار خارج البروفايل أو رابط رمزي.");
+        }
+        return requested;
+    }
+
+    /** Writes one profile-local file through a synced temporary file and atomic rename. */
+    private static void writeProfileFileAtomically(File gameDir, String fileName, String content)
+            throws IOException {
+        File target = safeProfileGameFile(gameDir, fileName);
+        File temporary = safeProfileGameFile(gameDir, fileName + ".litejava-part");
+        try (FileOutputStream output = new FileOutputStream(temporary, false)) {
+            output.write(content.getBytes(java.nio.charset.StandardCharsets.UTF_8));
+            output.flush();
+            output.getFD().sync();
+        } catch (IOException writeError) {
+            if (temporary.exists() && temporary.equals(temporary.getCanonicalFile())
+                    && !temporary.delete()) {
+                writeError.addSuppressed(new IOException("تعذر حذف الملف المؤقت: " + temporary.getName()));
+            }
+            throw writeError;
+        }
+        try {
+            safeProfileGameFile(gameDir, fileName);
+            safeProfileGameFile(gameDir, fileName + ".litejava-part");
+            android.system.Os.rename(temporary.getAbsolutePath(), target.getAbsolutePath());
+        } catch (android.system.ErrnoException renameError) {
+            if (temporary.exists() && temporary.equals(temporary.getCanonicalFile())
+                    && !temporary.delete()) {
+                renameError.addSuppressed(new IOException("تعذر حذف الملف المؤقت: " + temporary.getName()));
+            }
+            throw new IOException("تعذر حفظ ملف البروفايل بصورة ذرّية: " + fileName,
+                    renameError);
+        } catch (IOException validationError) {
+            if (temporary.exists() && temporary.equals(temporary.getCanonicalFile())) {
+                temporary.delete();
+            }
+            throw validationError;
+        }
+    }
+
     /**
      * Applies conservative chunk/render defaults once. Existing unrelated options are preserved,
      * and a marker prevents later launches from overwriting the player's settings.
      */
     private static String applyWeakDeviceOptions(File gameDir) throws Exception {
-        File marker = new File(gameDir, ".litejava-performance-applied-v1");
-        if (marker.isFile()) return "إعدادات الأداء مطبقة مسبقاً؛ لم يتم تغيير إعدادات اللاعب.";
         if (!gameDir.isDirectory() && !gameDir.mkdirs()) {
             throw new IllegalStateException("تعذر إنشاء مجلد اللعبة لضبط الأداء: " + gameDir);
         }
+        File marker = safeProfileGameFile(gameDir, ".litejava-performance-applied-v1");
+        if (marker.isFile()) return "إعدادات الأداء مطبقة مسبقاً؛ لم يتم تغيير إعدادات اللاعب.";
 
-        File options = new File(gameDir, "options.txt");
+        File options = safeProfileGameFile(gameDir, "options.txt");
         List<String> lines = new ArrayList<>();
         if (options.isFile()) {
             try (BufferedReader reader = new BufferedReader(
@@ -623,18 +952,98 @@ private static void installLibGl(Context context, File destDir) throws Exception
             if (!written[i]) output.add(settings[i][0] + ":" + settings[i][1]);
         }
 
-        try (FileWriter writer = new FileWriter(options, false)) {
-            for (String line : output) {
-                writer.write(line);
-                writer.write("\n");
-            }
-            writer.flush();
-        }
-        try (FileWriter writer = new FileWriter(marker, false)) {
-            writer.write("applied\n");
-            writer.flush();
-        }
+        StringBuilder optionText = new StringBuilder();
+        for (String line : output) optionText.append(line).append('\n');
+        writeProfileFileAtomically(gameDir, "options.txt", optionText.toString());
+        writeProfileFileAtomically(gameDir, ".litejava-performance-applied-v1", "applied\n");
         return "تم ضبط مسافة الرؤية إلى 4 وتقليل المؤثرات ومعدل الإطارات إلى 45 مرة واحدة.";
+    }
+
+    private static JSONObject readProfileSettings(File gameDir) {
+        try {
+            File profileRoot = gameDir.getParentFile();
+            File metadata = profileRoot == null ? null : new File(profileRoot, "instance.json");
+            if (metadata == null || !metadata.isFile() || metadata.length() > 65536) {
+                return new JSONObject();
+            }
+            try (InputStream input = new FileInputStream(metadata)) {
+                byte[] data = new byte[(int) metadata.length()];
+                int offset = 0;
+                while (offset < data.length) {
+                    int count = input.read(data, offset, data.length - offset);
+                    if (count < 0) break;
+                    offset += count;
+                }
+                if (offset != data.length) return new JSONObject();
+                JSONObject root = new JSONObject(new String(data, java.nio.charset.StandardCharsets.UTF_8));
+                JSONObject settings = root.optJSONObject("settings");
+                return settings == null ? new JSONObject() : settings;
+            }
+        } catch (Exception ignored) {
+            return new JSONObject();
+        }
+    }
+
+    /**
+     * Applies the launcher's graphics API preference for Minecraft versions that support it.
+     * Auto prefers Vulkan only when Android advertises the Vulkan 1.2 feature level;
+     * explicit OpenGL/Vulkan selections are preserved as user preferences.
+     */
+    private static String applySdl3GraphicsPreference(Context context, File gameDir)
+            throws Exception {
+        JSONObject profileSettings = readProfileSettings(gameDir);
+        String requested = profileSettings.optString("graphicsApi",
+                context.getSharedPreferences("launcher_prefs", Context.MODE_PRIVATE)
+                        .getString("graphics_api_preference", "auto"));
+        if (!"auto".equals(requested)
+                && !"opengl".equals(requested)
+                && !"vulkan".equals(requested)) {
+            requested = "auto";
+        }
+
+        int vulkanVersion = 0;
+        android.content.pm.FeatureInfo[] features =
+                context.getPackageManager().getSystemAvailableFeatures();
+        if (features != null) {
+            for (android.content.pm.FeatureInfo feature : features) {
+                if ("android.hardware.vulkan.version".equals(feature.name)) {
+                    vulkanVersion = feature.version;
+                    break;
+                }
+            }
+        }
+        int vulkan12 = (1 << 22) | (2 << 12);
+        boolean supportsVulkan12 = vulkanVersion >= vulkan12;
+        String preference = "auto".equals(requested)
+                ? (supportsVulkan12 ? "default" : "opengl")
+                : requested;
+
+        if (!gameDir.isDirectory() && !gameDir.mkdirs()) {
+            throw new IllegalStateException("تعذر إنشاء مجلد اللعبة لإعداد Graphics API: " + gameDir);
+        }
+        File options = safeProfileGameFile(gameDir, "options.txt");
+        List<String> lines = new ArrayList<>();
+        if (options.isFile()) {
+            try (BufferedReader reader = new BufferedReader(
+                    new InputStreamReader(new FileInputStream(options), "UTF-8"))) {
+                String line;
+                while ((line = reader.readLine()) != null) {
+                    if (!line.startsWith("preferredGraphicsBackend:")) {
+                        lines.add(line);
+                    }
+                }
+            }
+        }
+        String optionLine = "preferredGraphicsBackend:\"" + preference + "\"";
+        lines.add(optionLine);
+        StringBuilder optionText = new StringBuilder();
+        for (String line : lines) optionText.append(line).append('\n');
+        writeProfileFileAtomically(gameDir, "options.txt", optionText.toString());
+
+        return "requested=" + requested + " applied=" + preference
+                + " optionLine=" + optionLine
+                + " Vulkan feature version=0x" + Integer.toHexString(vulkanVersion)
+                + " supportsVulkan12=" + supportsVulkan12;
     }
 
     /**
@@ -644,9 +1053,10 @@ private static void installLibGl(Context context, File destDir) throws Exception
      */
     private static String applyFramePacingOptions(Context context, File gameDir)
             throws Exception {
-        android.content.SharedPreferences prefs =
-                context.getSharedPreferences("launcher_prefs", Context.MODE_PRIVATE);
-        int requestedFps = prefs.getInt("fps_limit", 45);
+        JSONObject profileSettings = readProfileSettings(gameDir);
+        int requestedFps = profileSettings.optInt("fpsLimit",
+                context.getSharedPreferences("launcher_prefs", Context.MODE_PRIVATE)
+                        .getInt("fps_limit", 45));
         int[] supportedFps = {30, 45, 60, 90, 120, 260};
         boolean supported = false;
         for (int value : supportedFps) {
@@ -657,14 +1067,16 @@ private static void installLibGl(Context context, File destDir) throws Exception
         }
         if (!supported) requestedFps = 45;
 
-        boolean vsync = prefs.getBoolean("fps_vsync", false);
+        boolean vsync = profileSettings.optBoolean("fpsVsync",
+                context.getSharedPreferences("launcher_prefs", Context.MODE_PRIVATE)
+                        .getBoolean("fps_vsync", false));
         // Let VSync be the only limiter when selected; 260 is Minecraft's Unlimited value.
         int effectiveFps = vsync ? 260 : requestedFps;
 
         if (!gameDir.isDirectory() && !gameDir.mkdirs()) {
             throw new IllegalStateException("تعذر إنشاء مجلد اللعبة لإعداد FPS: " + gameDir);
         }
-        File options = new File(gameDir, "options.txt");
+        File options = safeProfileGameFile(gameDir, "options.txt");
         List<String> lines = new ArrayList<>();
         if (options.isFile()) {
             try (BufferedReader reader = new BufferedReader(
@@ -705,19 +1117,166 @@ private static void installLibGl(Context context, File destDir) throws Exception
             if (!written[i]) output.add(settings[i][0] + ":" + settings[i][1]);
         }
 
-        try (OutputStreamWriter writer = new OutputStreamWriter(
-                new FileOutputStream(options, false), "UTF-8")) {
-            for (String line : output) {
-                writer.write(line);
-                writer.write("\n");
-            }
-            writer.flush();
-        }
+        StringBuilder optionText = new StringBuilder();
+        for (String line : output) optionText.append(line).append('\n');
+        writeProfileFileAtomically(gameDir, "options.txt", optionText.toString());
         return "requested=" + requestedFps + " effective=" + effectiveFps
                 + " enableVsync=" + vsync + " (Minecraft options.txt)";
     }
 
-    /** True for versions that need LWJGL 3 (GLFW), such as Minecraft 1.19 and newer. */
+    private static File safeVersionDirectory(File versionsDir, String versionId)
+            throws IOException {
+        if (versionsDir == null || versionId == null
+                || !versionId.matches("[A-Za-z0-9._+-]{1,128}")) {
+            throw new IOException("معرّف مجلد الإصدار غير صالح.");
+        }
+        File canonicalVersions = versionsDir.getCanonicalFile();
+        if (!versionsDir.getAbsoluteFile().equals(canonicalVersions)
+                || !canonicalVersions.isDirectory()) {
+            throw new IOException("مجلد إصدارات Minecraft غير موجود أو غير آمن.");
+        }
+        File requested = new File(canonicalVersions, versionId).getAbsoluteFile();
+        File canonical = requested.getCanonicalFile();
+        if (!requested.equals(canonical) || canonical.getParentFile() == null
+                || !canonical.getParentFile().equals(canonicalVersions)
+                || !canonical.isDirectory()) {
+            throw new IOException("مجلد الإصدار " + versionId + " غير موجود أو يحتوي على رابط رمزي.");
+        }
+        return canonical;
+    }
+
+    private static File safeVersionFile(File versionDir, String fileName)
+            throws IOException {
+        if (versionDir == null || fileName == null
+                || !fileName.matches("[A-Za-z0-9._+-]{1,180}")
+                || ".".equals(fileName) || "..".equals(fileName)) {
+            throw new IOException("اسم ملف بيانات الإصدار غير صالح.");
+        }
+        File canonicalDir = versionDir.getCanonicalFile();
+        if (!versionDir.getAbsoluteFile().equals(canonicalDir) || !canonicalDir.isDirectory()) {
+            throw new IOException("مجلد ملف الإصدار غير آمن.");
+        }
+        File requested = new File(canonicalDir, fileName).getAbsoluteFile();
+        File canonical = requested.getCanonicalFile();
+        if (!requested.equals(canonical) || canonical.getParentFile() == null
+                || !canonical.getParentFile().equals(canonicalDir)) {
+            throw new IOException("ملف الإصدار " + fileName + " يشير إلى مسار غير آمن.");
+        }
+        return requested;
+    }
+
+    private static final class ResolvedVersion {
+        final JSONObject metadata;
+        final JSONObject clientMetadata;
+        final File clientVersionDir;
+
+        ResolvedVersion(JSONObject metadata, JSONObject clientMetadata, File clientVersionDir) {
+            this.metadata = metadata;
+            this.clientMetadata = clientMetadata;
+            this.clientVersionDir = clientVersionDir;
+        }
+    }
+
+    /**
+     * Resolves launcher-profile inheritance (Fabric -> vanilla) while keeping the
+     * loader main class and prioritizing loader libraries over parent libraries.
+     */
+    private static ResolvedVersion resolveVersionMetadata(File versionsDir, String versionId,
+            JSONObject current, int depth, java.util.Set<String> visited) throws Exception {
+        if (depth > 8 || versionId == null
+                || !versionId.matches("[A-Za-z0-9._+-]{1,128}")) {
+            throw new IllegalStateException("سلسلة توريث إصدارات Minecraft غير صالحة.");
+        }
+        if (!visited.add(versionId)) {
+            throw new IllegalStateException("تم اكتشاف حلقة في inheritsFrom عند " + versionId);
+        }
+
+        File currentVersionDir = safeVersionDirectory(versionsDir, versionId);
+        JSONObject downloads = current.optJSONObject("downloads");
+        if (downloads != null && downloads.optJSONObject("client") != null) {
+            return new ResolvedVersion(current, current, currentVersionDir);
+        }
+
+        String parentId = current.optString("inheritsFrom", "");
+        if (parentId.isEmpty() || !parentId.matches("[A-Za-z0-9._+-]{1,128}")) {
+            throw new IllegalStateException("بيانات الإصدار لا تحتوي على downloads.client أو inheritsFrom صالح.");
+        }
+        File parentDir = safeVersionDirectory(versionsDir, parentId);
+        File parentFile = safeVersionFile(parentDir, parentId + ".json");
+        if (!parentFile.isFile()) {
+            throw new IllegalStateException("الإصدار الأب " + parentId + " غير مثبت: " + parentFile);
+        }
+        JSONObject parent = new JSONObject(readAll(parentFile));
+        if (!parentId.equals(parent.optString("id", ""))) {
+            throw new IllegalStateException("معرّف ملف الإصدار الأب لا يطابق اسمه: " + parentId);
+        }
+        ResolvedVersion resolvedParent = resolveVersionMetadata(
+                versionsDir, parentId, parent, depth + 1, visited);
+        JSONObject merged = mergeVersionMetadata(resolvedParent.metadata, current);
+        return new ResolvedVersion(merged, resolvedParent.clientMetadata,
+                resolvedParent.clientVersionDir);
+    }
+
+    private static JSONObject mergeVersionMetadata(JSONObject parent, JSONObject child)
+            throws Exception {
+        JSONObject merged = new JSONObject(parent.toString());
+        java.util.Iterator<String> keys = child.keys();
+        while (keys.hasNext()) {
+            String key = keys.next();
+            if ("libraries".equals(key) || "arguments".equals(key)) continue;
+            merged.put(key, child.get(key));
+        }
+
+        JSONArray libraries = new JSONArray();
+        java.util.Set<String> seenLibraries = new java.util.HashSet<>();
+        appendLibraries(libraries, seenLibraries, child.optJSONArray("libraries"));
+        appendLibraries(libraries, seenLibraries, parent.optJSONArray("libraries"));
+        merged.put("libraries", libraries);
+
+        JSONObject arguments = mergeArguments(parent.optJSONObject("arguments"),
+                child.optJSONObject("arguments"));
+        if (arguments.length() > 0) merged.put("arguments", arguments);
+        return merged;
+    }
+
+    private static void appendLibraries(JSONArray output, java.util.Set<String> seen,
+                                        JSONArray libraries) throws Exception {
+        if (libraries == null) return;
+        for (int i = 0; i < libraries.length(); i++) {
+            JSONObject library = libraries.optJSONObject(i);
+            if (library == null) continue;
+            String name = library.optString("name", "");
+            String key = name.isEmpty() ? library.toString() : name;
+            if (seen.add(key)) output.put(library);
+        }
+    }
+
+    private static JSONObject mergeArguments(JSONObject parent, JSONObject child)
+            throws Exception {
+        JSONObject merged = parent == null ? new JSONObject() : new JSONObject(parent.toString());
+        if (child == null) return merged;
+        java.util.Iterator<String> keys = child.keys();
+        while (keys.hasNext()) {
+            String key = keys.next();
+            Object childValue = child.get(key);
+            Object parentValue = merged.opt(key);
+            if (childValue instanceof JSONArray) {
+                JSONArray combined = new JSONArray();
+                if (parentValue instanceof JSONArray) {
+                    JSONArray parentArray = (JSONArray) parentValue;
+                    for (int i = 0; i < parentArray.length(); i++) combined.put(parentArray.get(i));
+                }
+                JSONArray childArray = (JSONArray) childValue;
+                for (int i = 0; i < childArray.length(); i++) combined.put(childArray.get(i));
+                merged.put(key, combined);
+            } else {
+                merged.put(key, childValue);
+            }
+        }
+        return merged;
+    }
+
+    /** True when the official version metadata selects LWJGL 3. */
     private static boolean usesLwjgl3(JSONObject meta) {
         JSONArray libraries = meta.optJSONArray("libraries");
         if (libraries == null) return false;
@@ -728,9 +1287,198 @@ private static void installLibGl(Context context, File destDir) throws Exception
         return false;
     }
 
+    /** Minecraft 26.4 uses LWJGL's SDL backend rather than the legacy GLFW bridge. */
+    private static boolean usesSdl3(JSONObject meta) {
+        JSONArray libraries = meta.optJSONArray("libraries");
+        if (libraries == null) return false;
+        for (int i = 0; i < libraries.length(); i++) {
+            JSONObject lib = libraries.optJSONObject(i);
+            if (lib != null && lib.optString("name", "").startsWith("org.lwjgl:lwjgl-sdl:")) return true;
+        }
+        return false;
+    }
+
+    private static String metadataSdlVersion(JSONObject meta) {
+        JSONArray libraries = meta.optJSONArray("libraries");
+        if (libraries == null) return "not-found";
+        for (int i = 0; i < libraries.length(); i++) {
+            JSONObject library = libraries.optJSONObject(i);
+            String name = library == null ? "" : library.optString("name", "");
+            if (name.startsWith("org.lwjgl:lwjgl-sdl:")) {
+                return name.substring("org.lwjgl:lwjgl-sdl:".length());
+            }
+        }
+        return "not-found";
+    }
+
+    private static boolean isLwjgl343(String version) {
+        return version != null && (version.equals("3.4.3") || version.startsWith("3.4.3-"));
+    }
+
+    private static boolean isArm64Elf(byte[] data) {
+        return data != null && data.length >= 20
+                && data[0] == 0x7f && data[1] == 'E' && data[2] == 'L' && data[3] == 'F'
+                && data[4] == 2 && data[5] == 1
+                && (data[18] & 0xff) == 183 && data[19] == 0;
+    }
+
+    /**
+     * Streams one ZIP native entry to disk while validating its ELF64/ARM64 header.
+     * Never buffers an entire .so in the launcher heap; some packaged native modules
+     * are larger than the app's available Java heap on low-memory Android devices.
+     */
+    private static long copyArm64Elf(InputStream in, File target) throws java.io.IOException {
+        byte[] header = new byte[20];
+        int headerLength = 0;
+        while (headerLength < header.length) {
+            int count = in.read(header, headerLength, header.length - headerLength);
+            if (count < 0) break;
+            if (count == 0) continue;
+            headerLength += count;
+        }
+        if (headerLength != header.length || !isArm64Elf(header)) {
+            throw new java.io.IOException("المكتبة ليست ELF ARM64 صالحاً: " + target.getName());
+        }
+
+        long totalBytes = header.length;
+        boolean complete = false;
+        try {
+            try (OutputStream out = new FileOutputStream(target)) {
+                out.write(header);
+                byte[] buffer = new byte[32768];
+                int count;
+                while ((count = in.read(buffer)) != -1) {
+                    if (count == 0) continue;
+                    out.write(buffer, 0, count);
+                    totalBytes += count;
+                }
+            }
+            complete = true;
+            return totalBytes;
+        } finally {
+            if (!complete && target.exists()) {
+                // Do not leave a truncated native library that a later launch may load.
+                // A subsequent launch will report a clear install error if deletion fails.
+                target.delete();
+            }
+        }
+    }
+
+    /** Installs the matched Android ARM64 JNI modules for the SDL/LWJGL 3.4.3 runtime. */
+    private static String installSdl3LwjglNatives(Context context, File destDir) throws Exception {
+        final String assetRoot = "lwjgl3/3.4.3/natives";
+        String[] archives = context.getAssets().list(assetRoot);
+        if (archives == null || archives.length == 0) {
+            throw new IllegalStateException("أرشيفات LWJGL 3.4.3 ARM64 غير موجودة داخل APK");
+        }
+        if (!destDir.isDirectory() && !destDir.mkdirs()) {
+            throw new IllegalStateException("تعذر إنشاء مجلد مكتبات Java: " + destDir);
+        }
+        File[] existing = destDir.listFiles();
+        if (existing != null) {
+            for (File file : existing) {
+                String name = file.getName();
+                boolean staleLwjgl = name.startsWith("liblwjgl") && name.endsWith(".so");
+                boolean staleSdl3 = "libSDL3.so".equals(name);
+                boolean staleShaderc = "libshaderc.so".equals(name)
+                        || "libshaderc_shared.so".equals(name);
+                if (file.isFile() && (staleLwjgl || staleSdl3 || staleShaderc)
+                        && !file.delete()) {
+                    throw new java.io.IOException("تعذر إزالة مكتبة LWJGL/SDL3/Shaderc القديمة: " + file);
+                }
+            }
+        }
+        java.util.Set<String> copied = new java.util.HashSet<>();
+        for (String archive : archives) {
+            if (!archive.endsWith(".jar")) continue;
+            try (java.util.zip.ZipInputStream zip = new java.util.zip.ZipInputStream(
+                    context.getAssets().open(assetRoot + "/" + archive))) {
+                ZipEntry entry;
+                while ((entry = zip.getNextEntry()) != null) {
+                    if (entry.isDirectory() || !entry.getName().endsWith(".so")) continue;
+                    String entryName = entry.getName();
+                    String name = entryName.substring(entryName.lastIndexOf('/') + 1);
+                    // SDL3 is shared with Android's SDLActivity bridge. Do not extract
+                    // a second copy into javaHome/lib: duplicate copies have independent
+                    // SDL_MainIsReady state, so SDL_SetMainReady could target the wrong one.
+                    if ("libSDL3.so".equals(name)) {
+                        android.util.Log.i("LiteJavaLWJGL",
+                                "Using the single APK-packaged SDL3 library; skipped JRE duplicate.");
+                        continue;
+                    }
+                    if (!name.matches("lib[A-Za-z0-9_+-]+\\.so")) {
+                        throw new java.io.IOException("اسم مكتبة LWJGL غير صالح: " + entryName);
+                    }
+                    // The compatibility wrapper is the java.library.path entry
+                    // "libshaderc.so". Keep the unmodified Android implementation
+                    // under its SONAME so the wrapper can depend on it.
+                    String installedName = "libshaderc.so".equals(name)
+                            ? "libshaderc_shared.so" : name;
+                    if (copied.contains(name)) {
+                        throw new java.io.IOException("مكتبة native مكررة في أرشيفات LWJGL: " + name);
+                    }
+                    File nativeFile = new File(destDir, installedName);
+                    long payloadBytes = copyArm64Elf(zip, nativeFile);
+                    copied.add(name);
+                    android.util.Log.i("LiteJavaLWJGL", "Installed 3.4.3 native: " + name
+                            + (name.equals(installedName) ? "" : " -> " + installedName)
+                            + " (" + payloadBytes + " bytes; streamed to disk)");
+                }
+            }
+        }
+        String[] required = {"liblwjgl.so", "liblwjgl_opengl.so", "liblwjgl_stb.so",
+                "liblwjgl_vma.so", "libshaderc.so"};
+        for (String name : required) {
+            if (!copied.contains(name)) {
+                throw new IllegalStateException("حزمة LWJGL 3.4.3 ناقصة: " + name);
+            }
+        }
+
+        File shadercCompat = new File(context.getApplicationInfo().nativeLibraryDir,
+                "liblitejava_shaderc_compat.so");
+        if (!shadercCompat.isFile()) {
+            throw new IllegalStateException("طبقة توافق Shaderc غير موجودة داخل APK: "
+                    + shadercCompat);
+        }
+        try (InputStream in = new FileInputStream(shadercCompat);
+             OutputStream out = new FileOutputStream(new File(destDir, "libshaderc.so"))) {
+            byte[] buffer = new byte[32768];
+            int count;
+            while ((count = in.read(buffer)) != -1) out.write(buffer, 0, count);
+        }
+        android.util.Log.i("LiteJavaLWJGL",
+                "Installed shaderc ABI shim: libshaderc.so -> libshaderc_shared.so "
+                + "(default max ID bound 0x3FFFFF preserved).");
+
+        File shadercImplementation = new File(destDir, "libshaderc_shared.so");
+        if (!shadercImplementation.isFile() || shadercImplementation.length() == 0L) {
+            throw new IllegalStateException("مكتبة Shaderc الأصلية غير موجودة بعد تثبيت الحزمة");
+        }
+
+        File sdl3 = new File(context.getApplicationInfo().nativeLibraryDir, "libSDL3.so");
+        if (!sdl3.isFile()
+                || !sha1File(sdl3).equalsIgnoreCase("3d66e2d4d846eb88481e8c31ef430d19e026e9c8")) {
+            throw new IllegalStateException("مكتبة SDL3 3.4.22 المطابقة غير موجودة أو SHA-1 غير صحيح داخل APK");
+        }
+        File openal = new File(context.getApplicationInfo().nativeLibraryDir, "libopenal.so");
+        if (!openal.isFile()) {
+            throw new IllegalStateException("مكتبة OpenAL ARM64 غير موجودة داخل APK");
+        }
+        try (InputStream in = new FileInputStream(openal);
+             OutputStream out = new FileOutputStream(new File(destDir, "libopenal.so"))) {
+            byte[] buffer = new byte[32768];
+            int count;
+            while ((count = in.read(buffer)) != -1) out.write(buffer, 0, count);
+        }
+        return "LWJGL 3.4.3: تم تثبيت " + copied.size()
+                + " مكتبة native ARM64؛ Shaderc ABI shim مثبت مع التنفيذ الأصلي؛ "
+                + "SDL3 3.4.22 موحدة من APK، بالإضافة إلى libopenal.so.";
+    }
+
     /** Copies liblwjgl.so out of the APK into the runtime's lib directory, where the JVM can find it. */
     private static String installLwjgl(Context context, File destDir, JSONObject meta) throws Exception {
         boolean lwjgl3 = usesLwjgl3(meta);
+        if (usesSdl3(meta)) return installSdl3LwjglNatives(context, destDir);
 
         File target = new File(destDir, "liblwjgl.so");
         if (lwjgl3) {
@@ -819,52 +1567,143 @@ private static void installLibGl(Context context, File destDir) throws Exception
         return target;
     }
 
-    private static String buildClasspath(File gameDir, File versionDir, JSONObject meta, File bundledLwjgl)
-            throws Exception {
+    /**
+     * Installs a matched LWJGL 3.3.3 Java class set.
+     * The core lwjgl.jar must precede Minecraft's metadata libraries so the
+     * Java classes match the 3.3.3 ARM64 native libraries installed in javaHome/lib.
+     */
+    private static List<File> copyBundledLwjgl(Context context, File gameDir) throws Exception {
+        String assetRoot = "lwjgl3";
+        String[] assets = context.getAssets().list(assetRoot);
+        if (assets == null || assets.length == 0) {
+            throw new IllegalStateException("ملفات Java الخاصة بـ LWJGL 3 غير موجودة داخل APK");
+        }
+
+        java.util.Arrays.sort(assets);
+        List<String> ordered = new ArrayList<>();
+        if (java.util.Arrays.asList(assets).contains("lwjgl.jar")) {
+            ordered.add("lwjgl.jar"); // Core version must match liblwjgl.so.
+        }
+        if (java.util.Arrays.asList(assets).contains("lwjgl-3.3.3-merged-modules.jar")) {
+            ordered.add("lwjgl-3.3.3-merged-modules.jar");
+        } else {
+            throw new IllegalStateException("ملف LWJGL 3.3.3 merged-modules مفقود من APK");
+        }
+        for (String name : assets) {
+            if (!name.endsWith(".jar")
+                    || name.equals("lwjgl.jar")
+                    || name.equals("lwjgl-3.3.3-merged-modules.jar")
+                    || name.equals("lwjgl-lwjglx.jar")) {
+                continue;
+            }
+            ordered.add(name);
+        }
+        if (!ordered.contains("lwjgl.jar")) {
+            throw new IllegalStateException("ملف LWJGL core (lwjgl.jar) مفقود من APK");
+        }
+
+        File targetRoot = new File(new File(gameDir, "lwjgl3"), "3.3.3");
+        List<File> result = new ArrayList<>();
+        for (String name : ordered) {
+            File target = copyAssetJar(context, assetRoot + "/" + name,
+                    new File(targetRoot, name));
+            result.add(target);
+        }
+        return result;
+    }
+
+    private static boolean requiresNewerAndroidLwjglBundle(String version) {
+        if (version == null || version.isEmpty()) return false;
+        String[] parts = version.split("[.-]");
+        if (parts.length < 2) return false;
+        try {
+            int major = Integer.parseInt(parts[0]);
+            int minor = Integer.parseInt(parts[1]);
+            return major > 3 || (major == 3 && minor > 3);
+        } catch (NumberFormatException ignored) {
+            return false;
+        }
+    }
+
+    private static String metadataLwjglVersion(JSONObject meta) {
+        JSONArray libraries = meta.optJSONArray("libraries");
+        if (libraries == null) return "unknown";
+        for (int i = 0; i < libraries.length(); i++) {
+            JSONObject library = libraries.optJSONObject(i);
+            String name = library == null ? "" : library.optString("name", "");
+            if (name.startsWith("org.lwjgl:lwjgl:")) return name.substring("org.lwjgl:lwjgl:".length());
+        }
+        return "not-found";
+    }
+
+    private static String buildClasspath(File gameDir, File versionDir, File clientJar,
+                                         JSONObject meta, List<File> bundledLwjgl) throws Exception {
         StringBuilder cp = new StringBuilder();
-        cp.append(new File(versionDir, versionDir.getName() + ".jar").getAbsolutePath());
-        if (bundledLwjgl != null) {
-            cp.append(File.pathSeparator).append(bundledLwjgl.getAbsolutePath());
+        for (File jar : bundledLwjgl) {
+            if (cp.length() > 0) cp.append(File.pathSeparator);
+            cp.append(jar.getAbsolutePath());
+        }
+
+        boolean lwjgl3 = usesLwjgl3(meta);
+        if (lwjgl3) {
+            // The Android-compatible JNA jar is installed separately from Mojang metadata.
+            // Prefer it over desktop JNA artifacts for the LWJGL3 Android runtime only.
+            File androidJna = new File(new File(gameDir, "libraries"), JNA_ANDROID_PATH);
+            if (!androidJna.isFile() || androidJna.length() == 0L) {
+                throw new IllegalStateException("JNA Android 5.13.0 is missing: " + androidJna);
+            }
+            if (cp.length() > 0) cp.append(File.pathSeparator);
+            cp.append(androidJna.getAbsolutePath());
         }
 
         JSONArray libs = meta.optJSONArray("libraries");
-        if (libs == null) return cp.toString();
-
         File libsRoot = new File(gameDir, "libraries");
 
-        for (int i = 0; i < libs.length(); i++) {
-            JSONObject lib = libs.getJSONObject(i);
-            if (!allowedRule(lib.optJSONArray("rules"))) continue;
+        if (libs != null) {
+            for (int i = 0; i < libs.length(); i++) {
+                JSONObject lib = libs.getJSONObject(i);
+                String libraryName = lib.optString("name", "");
+                // Keep Mojang's JNA untouched for legacy LWJGL2 versions.
+                // LWJGL3 uses the Android-compatible JNA jar inserted above.
+                if (lwjgl3 && libraryName.startsWith("net.java.dev.jna:jna:")) continue;
+                if (!allowedRule(lib.optJSONArray("rules"))) continue;
 
-            LibraryResolver.Artifact artifact = LibraryResolver.resolve(lib);
-            if (artifact == null) continue;
+                LibraryResolver.Artifact artifact = LibraryResolver.resolve(lib);
+                if (artifact == null) continue;
 
-            String path = artifact.path;
-            File global = new File(libsRoot, path);
-            File own = new File(versionDir, "libs/" + path);
-            String sha = artifact.sha1;
-            File selected = null;
+                String path = artifact.path;
+                File global = new File(libsRoot, path);
+                File own = new File(versionDir, "libs/" + path);
+                String sha = artifact.sha1;
+                File selected = null;
 
-            if (sha == null || sha.isEmpty()) {
-                if (own.isFile()) selected = own;
-                else if (global.isFile()) selected = global;
-            } else {
-                if (own.isFile() && sha1File(own).equalsIgnoreCase(sha)) {
-                    selected = own;
-                } else if (global.isFile() && sha1File(global).equalsIgnoreCase(sha)) {
-                    selected = global;
+                if (sha == null || sha.isEmpty()) {
+                    if (own.isFile()) selected = own;
+                    else if (global.isFile()) selected = global;
+                } else {
+                    if (own.isFile() && sha1File(own).equalsIgnoreCase(sha)) {
+                        selected = own;
+                    } else if (global.isFile() && sha1File(global).equalsIgnoreCase(sha)) {
+                        selected = global;
+                    }
                 }
-            }
 
-            if (selected != null) {
-                File root = selected.equals(own) ? versionDir : libsRoot;
-                String rootPath = root.getCanonicalPath() + File.separator;
-                if (!selected.getCanonicalPath().startsWith(rootPath)) {
-                    throw new IllegalStateException("مسار مكتبة خارج مجلدها: " + path);
+                if (selected != null) {
+                    File root = selected.equals(own) ? versionDir : libsRoot;
+                    String rootPath = root.getCanonicalPath() + File.separator;
+                    if (!selected.getCanonicalPath().startsWith(rootPath)) {
+                        throw new IllegalStateException("مسار مكتبة خارج مجلدها: " + path);
+                    }
+                    if (cp.length() > 0) cp.append(File.pathSeparator);
+                    cp.append(selected.getAbsolutePath());
                 }
-                cp.append(File.pathSeparator).append(selected.getAbsolutePath());
             }
         }
+        if (clientJar == null || !clientJar.isFile()) {
+            throw new IllegalStateException("Minecraft client JAR غير موجود: " + clientJar);
+        }
+        if (cp.length() > 0) cp.append(File.pathSeparator);
+        cp.append(clientJar.getAbsolutePath());
         return cp.toString();
     }
 
@@ -884,25 +1723,37 @@ private static void installLibGl(Context context, File destDir) throws Exception
         return LibraryResolver.allowed(rules);
     }
 
-    private static String buildArgs(File gameDir, String versionId, JSONObject meta) throws Exception {
+    private static String buildArgs(File sharedGameDir, File profileGameDir, String versionId, JSONObject meta,
+                                    boolean lwjgl3, int surfaceWidth, int surfaceHeight,
+                                    String offlinePlayerName) throws Exception {
         JSONObject assetIndex = meta.optJSONObject("assetIndex");
         String assetsId = assetIndex == null ? "legacy" : assetIndex.optString("id", "legacy");
 
         java.util.Map<String, String> values = new java.util.HashMap<>();
-        values.put("auth_player_name", "LiteJava");
+        String playerName = offlinePlayerName != null && offlinePlayerName.matches("[A-Za-z0-9_]{3,16}")
+                ? offlinePlayerName : "Player";
+        String playerUuid = java.util.UUID.nameUUIDFromBytes(
+                ("OfflinePlayer:" + playerName).getBytes(java.nio.charset.StandardCharsets.UTF_8))
+                .toString().replace("-", "");
+        values.put("auth_player_name", playerName);
         values.put("version_name", versionId);
-        values.put("game_directory", gameDir.getAbsolutePath());
-        values.put("assets_root", new File(gameDir, "assets").getAbsolutePath());
+        values.put("game_directory", profileGameDir.getAbsolutePath());
+        values.put("assets_root", new File(sharedGameDir, "assets").getAbsolutePath());
         values.put("assets_index_name", assetsId);
-        values.put("auth_uuid", "00000000000000000000000000000000");
+        values.put("auth_uuid", playerUuid);
         values.put("auth_access_token", "0");
-        values.put("auth_session", "token:0:00000000000000000000000000000000");
+        values.put("auth_session", "token:0:" + playerUuid);
         values.put("clientid", "");
         values.put("auth_xuid", "");
         values.put("user_type", "legacy");
         values.put("version_type", meta.optString("type", "release"));
-        values.put("resolution_width", "854");
-        values.put("resolution_height", "480");
+        boolean useSurfaceSize = "1.12.2".equals(versionId) && !lwjgl3
+                && surfaceWidth >= 2 && surfaceWidth <= 8192
+                && surfaceHeight >= 2 && surfaceHeight <= 8192;
+        int launchWidth = useSurfaceSize ? surfaceWidth : 854;
+        int launchHeight = useSurfaceSize ? surfaceHeight : 480;
+        values.put("resolution_width", Integer.toString(launchWidth));
+        values.put("resolution_height", Integer.toString(launchHeight));
 
         List<String> result = new ArrayList<>();
 
@@ -939,6 +1790,13 @@ private static void installLibGl(Context context, File destDir) throws Exception
             }
         }
 
+        // Minecraft 1.12.2 defaults to an 854x480 window when these options are absent.
+        // Match its LWJGL2 Display dimensions to the actual Android Surface buffer instead.
+        if (useSurfaceSize) {
+            setOrAppendArgument(result, "--width", Integer.toString(launchWidth));
+            setOrAppendArgument(result, "--height", Integer.toString(launchHeight));
+        }
+
         StringBuilder out = new StringBuilder();
         for (String arg : result) {
             if (arg.indexOf('\n') >= 0 || arg.indexOf('\r') >= 0) {
@@ -948,6 +1806,23 @@ private static void installLibGl(Context context, File destDir) throws Exception
             out.append(arg);
         }
         return out.toString();
+    }
+
+    private static void setOrAppendArgument(List<String> args, String option, String value) {
+        for (int i = 0; i < args.size(); i++) {
+            String arg = args.get(i);
+            if (option.equals(arg)) {
+                if (i + 1 < args.size()) args.set(i + 1, value);
+                else args.add(value);
+                return;
+            }
+            if (arg.startsWith(option + "=")) {
+                args.set(i, option + "=" + value);
+                return;
+            }
+        }
+        args.add(option);
+        args.add(value);
     }
 
     private static String expandArgument(String arg, java.util.Map<String, String> values) {

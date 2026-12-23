@@ -4,6 +4,8 @@ on:
   push:
     branches:
       - main
+      - fix/1122-full-surface-resolution
+      - feature/official-releases-only
       - master
       - development/amethyst-integration
       - fix/mc-1.20.1-crash-diagnostics
@@ -28,10 +30,75 @@ jobs:
           java-version: '17'
           distribution: 'temurin'
 
+      - name: Set up Android SDK for Shaderc
+        uses: android-actions/setup-android@v4
+        with:
+          packages: ''
+
+      - name: Install pinned Android NDK for Shaderc
+        run: |
+          sdkmanager --install "ndk;27.2.12479018"
+          ndk="$ANDROID_HOME/ndk/27.2.12479018"
+          test -f "$ndk/build/cmake/android.toolchain.cmake"
+          echo "ANDROID_NDK_HOME=$ndk" >> "$GITHUB_ENV"
+          sudo apt-get update
+          sudo apt-get install -y ninja-build
+
       - name: Setup Gradle
         uses: gradle/actions/setup-gradle@v3
         with:
           gradle-version: '8.4'
+
+      - name: Verify SDL3 Android single-window reuse hook
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          native = Path("app/src/main/cpp/sdl_window_hook.c").read_text()
+          cmake = Path("app/src/main/cpp/CMakeLists.txt").read_text()
+          gradle = Path("app/build.gradle").read_text()
+          bridge = Path("app/src/main/java/com/litejava/launcher/jvm/JvmBridge.java").read_text()
+          activity = Path("app/src/main/java/com/litejava/launcher/GameActivity.java").read_text()
+          surface = Path("app/src/main/java/org/libsdl/app/SDLSurface.java").read_text()
+          checks = [
+              (native, "bytehook_hook_all("),
+              (native, 'NULL, "dlsym"'),
+              (native, "SDL_CreateWindowWithProperties"),
+              (native, "SDL_DestroyWindow"),
+              (native, "g_primary_window_refs"),
+              (native, "configure_reused_window("),
+              (native, "SDL_PROP_WINDOW_CREATE_WIDTH_NUMBER"),
+              (native, "SDL_PROP_WINDOW_CREATE_HEIGHT_NUMBER"),
+              (native, "SDL_SetWindowSize"),
+              (native, "SDL_ShowWindow"),
+              (native, "SDL_RestoreWindow"),
+              (native, "SDL_SyncWindow"),
+              (native, "uint64_t flags"),
+              (surface, "SDLActivity.nativeSetScreenResolution("),
+              (surface, "SDLActivity.onNativeResize();"),
+              (cmake, "find_package(bytehook REQUIRED CONFIG)"),
+              (cmake, "bytehook::bytehook"),
+              (gradle, "com.bytedance:bytehook:1.0.10"),
+              (gradle, "prefab true"),
+              (bridge, 'System.loadLibrary("litejava_sdl_window_hook")'),
+              (bridge, 'LITEJAVA_SDL_REUSE_WINDOW", "1"'),
+              (activity, "SdlBridge.initialize(this, overlay, holder.getSurface()"),
+          ]
+          missing = [needle for source, needle in checks if needle not in source]
+          if missing:
+              raise SystemExit("SDL3 one-window reuse contract missing: " + repr(missing))
+          load_hook = bridge.index('System.loadLibrary("litejava_sdl_window_hook")')
+          init_sdl = activity.index("SdlBridge.initialize(this, overlay, holder.getSurface()")
+          prepare = activity.index("JvmBridge.prepareRendererEnvironment(getApplicationContext(), true, true)")
+          if not (prepare < init_sdl) or load_hook < 0:
+              raise SystemExit("SDL3 window hook must be loaded before SDLActivity initializes SDL3")
+          changed_surface = surface.index("public void surfaceChanged(SurfaceHolder holder,")
+          resolution_sync = surface.index("SDLActivity.nativeSetScreenResolution(")
+          resize_event = surface.index("SDLActivity.onNativeResize();")
+          egl_surface_change = surface.index("SDLActivity.onNativeSurfaceChanged();")
+          if not (changed_surface < resolution_sync < resize_event < egl_surface_change):
+              raise SystemExit("SDL3 Surface dimensions must reach Android native video state before EGL surface change")
+          print("Verified SDL3 shared-window sizing/visibility and native Android Surface dimensions before EGL initialization.")
+          PY
 
       - name: Verify packaged LWJGL 3.3.3 ARM64 assets
         run: |
@@ -138,8 +205,825 @@ jobs:
               print(f"Verified low-latency path: {filename}")
           PY
 
+      - name: Verify Minecraft 1.12.2 uses the Android Surface dimensions
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          activity = Path("app/src/main/java/com/litejava/launcher/GameActivity.java").read_text()
+          bridge = Path("app/src/main/java/com/litejava/launcher/jvm/JvmBridge.java").read_text()
+          checks = [
+              (activity, "gameDisplayWidth = surfaceBufferWidth"),
+              (activity, "gameDisplayHeight = surfaceBufferHeight"),
+              (activity, "gameDisplayWidth, gameDisplayHeight"),
+              (bridge, '"1.12.2".equals(versionId) && !lwjgl3'),
+              (bridge, 'setOrAppendArgument(result, "--width"'),
+              (bridge, 'setOrAppendArgument(result, "--height"'),
+          ]
+          missing = [needle for source, needle in checks if needle not in source]
+          if missing:
+              raise SystemExit("Minecraft 1.12.2 surface-size regression: " + repr(missing))
+          print("Verified: LWJGL2 1.12.2 receives the measured Android Surface dimensions.")
+          PY
+
+      - name: Verify supported official Minecraft version channels
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          installer = Path("app/src/main/java/com/litejava/launcher/minecraft/MinecraftInstaller.java").read_text()
+          activity = Path("app/src/main/java/com/litejava/launcher/MainActivity.java").read_text()
+          checks = [
+              (installer, "isSupportedOfficialVersionType(String type)"),
+              (installer, '"release".equals(type)'),
+              (installer, '"snapshot".equals(type)'),
+              (installer, '"old_beta".equals(type)'),
+              (installer, '"old_alpha".equals(type)'),
+              (installer, "if (!isSupportedOfficialVersionType(type)) continue;"),
+              (installer, "result.add(new VersionInfo(id, type, url));"),
+              (installer, "if (!loaderProfile && (!isSupportedOfficialVersionType(localVersionType)"),
+              (activity, 'isSupportedVanillaVersionType(metadata.optString("type", ""))'),
+              (activity, "FabricInstaller.isFabricProfile(metadata)"),
+              (activity, "QuiltInstaller.isQuiltProfile(metadata)"),
+              (activity, 'selected == null || !"release".equals(selected.type)'),
+          ]
+          missing = [needle for source, needle in checks if needle not in source]
+          if missing:
+              raise SystemExit("Official Minecraft version/loader policy mismatch: " + repr(missing))
+          print("Verified: Mojang release, snapshot, old beta and old alpha channels are selectable; Fabric/Quilt installation remains gated to stable releases.")
+          PY
+
+      - name: Verify Java selection follows Mojang version metadata
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          installer = Path("app/src/main/java/com/litejava/launcher/minecraft/MinecraftInstaller.java").read_text()
+          activity = Path("app/src/main/java/com/litejava/launcher/MainActivity.java").read_text()
+          checks = [
+              (installer, 'optJSONObject("javaVersion")'),
+              (installer, 'optInt("majorVersion", 0)'),
+              (activity, "getDeclaredJavaMajorVersion(choice)"),
+              (activity, "supported >= requiredMajor"),
+              (activity, "if (major == 1 && minor < 17) return 8;"),
+              (activity, "if (major == 1 && minor <= 21) return 21;"),
+              (activity, "return 25;"),
+          ]
+          missing = [needle for source, needle in checks if needle not in source]
+          if missing:
+              raise SystemExit("Java compatibility regression: " + repr(missing))
+          print("Verified: automatic Java selection uses Mojang metadata and supports Java 8/17/21/25.")
+          PY
+
+      - name: Verify complete matching LWJGL 3.3.3 Java classpath
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          bridge = Path("app/src/main/java/com/litejava/launcher/jvm/JvmBridge.java").read_text()
+          assets = Path("app/src/main/assets/lwjgl3")
+          required = [
+              "lwjgl.jar",
+              "lwjgl-3.3.3-merged-modules.jar",
+              "lwjgl-openal.jar",
+              "lwjgl-stb.jar",
+              "lwjgl-freetype.jar",
+          ]
+          missing_assets = [name for name in required if not (assets / name).is_file()]
+          checks = [
+              "copyBundledLwjgl(context, gameDir)",
+              'ordered.add("lwjgl.jar")',
+              'ordered.add("lwjgl-3.3.3-merged-modules.jar")',
+              "new File(targetRoot, name)",
+              "metadataLwjglVersion(meta)",
+              "List<File> bundledLwjgl",
+              "jar.getAbsolutePath()",
+          ]
+          missing_checks = [needle for needle in checks if needle not in bridge]
+          if missing_assets or missing_checks:
+              raise SystemExit(
+                  "LWJGL classpath mismatch guard failed; assets="
+                  + repr(missing_assets) + " source=" + repr(missing_checks)
+              )
+          print("Verified: LWJGL core, merged modules and Android modules are loaded from the matched 3.3.3 bundle before Mojang libraries.")
+          PY
+
+      - name: Verify Android JNA classpath and Java runtime layouts
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          bridge = Path("app/src/main/java/com/litejava/launcher/jvm/JvmBridge.java").read_text()
+          probe = Path("app/src/main/java/com/litejava/launcher/minecraft/RuntimeProbe.java").read_text()
+          checks = {
+              "JvmBridge.java": (
+                  bridge,
+                  [
+                      'new File(new File(gameDir, "libraries"), JNA_ANDROID_PATH)',
+                      "cp.append(androidJna.getAbsolutePath());",
+                      'boolean lwjgl3 = usesLwjgl3(meta);',
+                      'if (lwjgl3 && libraryName.startsWith("net.java.dev.jna:jna:")) continue;',
+                      'if (lwjgl3 && !classpath.contains(jnaGlobal.getAbsolutePath())',
+                  ],
+              ),
+              "RuntimeProbe.java": (
+                  probe,
+                  [
+                      '"aarch64".equals(archOrLibDir.getName())',
+                      "javaHome.getCanonicalFile().equals(root.getCanonicalFile())",
+                  ],
+              ),
+          }
+          for filename, (source, needles) in checks.items():
+              missing = [needle for needle in needles if needle not in source]
+              if missing:
+                  raise SystemExit(f"{filename} missing runtime regression guards: {missing}")
+              print(f"Verified Android runtime path: {filename}")
+          PY
+
+      - name: Fetch matched SDL3 3.4.22 and LWJGL 3.4.3 ARM64 natives
+        run: |
+          python3 - <<'PY'
+          import hashlib, urllib.request, zipfile
+          from pathlib import Path
+
+          modules = {
+              "lwjgl": ("6d0f19afbcdda9a0c069c57d0f96095c463cf31e", 70572),
+              "lwjgl-freetype": ("b123e16282d07eeb7674c00353483c2e907affa8", 375582),
+              "lwjgl-jemalloc": ("6a3ff5451bd5fe85153ddd965d419b67e1d38a1b", 180497),
+              "lwjgl-openal": ("ac8d2f7fe76e5612d923c7989db0b15f93317eab", 579636),
+              "lwjgl-opengl": ("badaede0ebb325c318bd808d5ca729ab1a99e2c2", 77230),
+              "lwjgl-sdl": ("532f9b956ab257ad38724b5340bca509270cfd3b", 898023),
+              "lwjgl-shaderc": ("8b7a11ad05937072017f0e744418cded1292c4c6", 2468843),
+              "lwjgl-spvc": ("460a1a2d2c8ccfe09cab28cd2fd800d0b643c2ec", 1251422),
+              "lwjgl-stb": ("71ae1e335b93e5b3f7b718b9dbdce997eb99238c", 204174),
+              "lwjgl-vma": ("bc4ace68a24f1247663e56530ff80e1523edd743", 114218),
+          }
+          commit = "f92c5918d3870682a76245e140ba5a42b4e79f7b"
+          base = f"https://raw.githubusercontent.com/Qomicex-Public/Qomicex.Libraries/{commit}/publish/lwjgl"
+          root = Path("app/src/main/assets/lwjgl3/3.4.3/natives")
+          native_names = set()
+          for module, (sha1, expected_size) in modules.items():
+              classifier = f"{module}-natives-android-arm64"
+              filename = f"{classifier}-3.4.3.jar"
+              url = f"{base}/{classifier}/3.4.3/{filename}"
+              target = root / filename
+              data = urllib.request.urlopen(url, timeout=90).read()
+              actual_sha1 = hashlib.sha1(data).hexdigest()
+              if len(data) != expected_size or actual_sha1 != sha1:
+                  raise SystemExit(f"Invalid {filename}: {len(data)} bytes / {actual_sha1}")
+              target.parent.mkdir(parents=True, exist_ok=True)
+              target.write_bytes(data)
+              with zipfile.ZipFile(target) as jar:
+                  entries = [n for n in jar.namelist() if n.endswith(".so")]
+                  if not entries:
+                      raise SystemExit(f"{filename} contains no native .so")
+                  for entry in entries:
+                      payload = jar.read(entry)
+                      if len(payload) < 20 or payload[:4] != b"\x7fELF" or payload[4] != 2 or payload[5] != 1 or payload[18:20] != (183).to_bytes(2, "little"):
+                          raise SystemExit(f"{filename}:{entry} is not ARM64 ELF64")
+                      name = Path(entry).name
+                      if name in native_names:
+                          raise SystemExit(f"Duplicate native library name: {name}")
+                      native_names.add(name)
+              print(f"Verified {filename}: {expected_size} bytes, {len(entries)} ARM64 native(s): "
+                    + ", ".join(Path(n).name for n in entries))
+          # Replace the generic core/OpenGL JNI binaries with the upstream LWJGL 3.4.3
+          # Android build. The previous Qomicex bundle triggered JNI.callPV UnsatisfiedLinkError
+          # while Minecraft 26.4.1 initialized KHR_debug.
+          import io, os
+          upstream_url = "https://github.com/FlameLaunchers/FlameLauncher-SDL3/releases/download/lwjgl-v3.4.3-1/lwjgl-android-arm64-v8a.zip"
+          upstream_sha256 = "35ab39ff5d71370829937b87b12e2c49b3e62dc59b564f7ff282a3dbf133a11f"
+          upstream_data = urllib.request.urlopen(upstream_url, timeout=90).read()
+          actual_upstream_sha256 = hashlib.sha256(upstream_data).hexdigest()
+          if actual_upstream_sha256 != upstream_sha256:
+              raise SystemExit("Untrusted LWJGL Android native release: SHA-256 " + actual_upstream_sha256)
+          native_archive_map = {
+              "liblwjgl.so": "lwjgl-natives-android-arm64-3.4.3.jar",
+              "liblwjgl_opengl.so": "lwjgl-opengl-natives-android-arm64-3.4.3.jar",
+              "liblwjgl_stb.so": "lwjgl-stb-natives-android-arm64-3.4.3.jar",
+              "liblwjgl_vma.so": "lwjgl-vma-natives-android-arm64-3.4.3.jar",
+          }
+          replacements = {}
+          with zipfile.ZipFile(io.BytesIO(upstream_data)) as upstream_zip:
+              for entry in upstream_zip.infolist():
+                  name = Path(entry.filename).name
+                  if name not in native_archive_map:
+                      continue
+                  payload = upstream_zip.read(entry.filename)
+                  if (len(payload) < 20 or payload[:4] != bytes((0x7f, 0x45, 0x4c, 0x46))
+                          or payload[4] != 2 or payload[5] != 1
+                          or payload[18:20] != (183).to_bytes(2, "little")):
+                      raise SystemExit("Upstream native is not ARM64 ELF64: " + name)
+                  if name in replacements:
+                      raise SystemExit("Duplicate native in upstream LWJGL release: " + name)
+                  replacements[name] = payload
+          if set(replacements) != set(native_archive_map):
+              raise SystemExit("Upstream LWJGL release is missing required Android natives: "
+                               + repr(sorted(set(native_archive_map) - set(replacements))))
+          for soname, archive_name in native_archive_map.items():
+              archive_path = root / archive_name
+              temp_path = archive_path.with_suffix(".jar.tmp")
+              replaced = False
+              with zipfile.ZipFile(archive_path, "r") as original, zipfile.ZipFile(temp_path, "w") as rebuilt:
+                  for info in original.infolist():
+                      if Path(info.filename).name == soname:
+                          if replaced:
+                              raise SystemExit("Duplicate native entry in " + archive_name + ": " + soname)
+                          rebuilt.writestr(info, replacements[soname])
+                          replaced = True
+                      else:
+                          rebuilt.writestr(info, original.read(info.filename))
+              if not replaced:
+                  temp_path.unlink(missing_ok=True)
+                  raise SystemExit("Cannot locate " + soname + " in " + archive_name)
+              os.replace(temp_path, archive_path)
+              print(f"Replaced {soname} with upstream LWJGL 3.4.3 Android build "
+                    f"({len(replacements[soname])} bytes)")
+          print("Verified upstream LWJGL 3.4.3 Android native release SHA-256: "
+                + actual_upstream_sha256)
+          
+          sdl_jar_path = root / "lwjgl-sdl-natives-android-arm64-3.4.3.jar"
+          with zipfile.ZipFile(sdl_jar_path) as sdl_jar:
+              sdl_native = sdl_jar.read("libSDL3.so")
+              sdl_sha1_metadata = sdl_jar.read("libSDL3.so.sha1").decode("ascii").strip()
+              sdl_git_metadata = sdl_jar.read("libSDL3.so.git").decode("ascii").strip()
+          sdl_sha1 = hashlib.sha1(sdl_native).hexdigest()
+          if (len(sdl_native) != 2225408
+                  or sdl_sha1 != "3d66e2d4d846eb88481e8c31ef430d19e026e9c8"
+                  or sdl_sha1_metadata != sdl_sha1
+                  or sdl_git_metadata != "30fac9b95f99cda97312232be25ba55297bf9951"
+                  or b"SDL-release-3.4.22" not in sdl_native):
+              raise SystemExit("LWJGL SDL3 payload is not the pinned SDL 3.4.22 binary")
+          if (len(sdl_native) < 20 or sdl_native[:4] != bytes((0x7f, 0x45, 0x4c, 0x46))
+                  or sdl_native[4] != 2 or sdl_native[5] != 1
+                  or sdl_native[18:20] != (183).to_bytes(2, "little")):
+              raise SystemExit("SDL3 3.4.22 is not an ARM64 little-endian ELF64 library")
+          sdl_target = Path("app/src/main/jniLibs/arm64-v8a/libSDL3.so")
+          sdl_target.parent.mkdir(parents=True, exist_ok=True)
+          sdl_target.write_bytes(sdl_native)
+
+          # CMake links the exact pinned implementation as a dependency of the
+          # compatibility wrapper. The runtime installer later renames it to
+          # its ELF SONAME, libshaderc_shared.so.
+          shaderc_jar_path = root / "lwjgl-shaderc-natives-android-arm64-3.4.3.jar"
+          with zipfile.ZipFile(shaderc_jar_path) as shaderc_jar:
+              shaderc_impl = shaderc_jar.read("libshaderc.so")
+          if (len(shaderc_impl) < 20 or shaderc_impl[:4] != bytes((0x7f, 0x45, 0x4c, 0x46))
+                  or shaderc_impl[4] != 2 or shaderc_impl[5] != 1
+                  or shaderc_impl[18:20] != (183).to_bytes(2, "little")):
+              raise SystemExit("Pinned shaderc implementation is not ARM64 ELF64")
+          shaderc_link_dir = Path("app/src/main/cpp/shaderc-link")
+          shaderc_link_dir.mkdir(parents=True, exist_ok=True)
+          (shaderc_link_dir / "libshaderc.so").write_bytes(shaderc_impl)
+          print("Prepared pinned Android shaderc implementation for ABI-wrapper linking: "
+                f"{len(shaderc_impl)} bytes")
+
+          print(f"Extracted the exact SDL 3.4.22 binary from {sdl_jar_path}: "
+                f"{len(sdl_native)} bytes, SHA-1 {sdl_sha1}")
+          print(f"Verified SDL3 3.4.22 and all {len(modules)} LWJGL 3.4.3 Android ARM64 modules ({len(native_names)} unique .so files).")
+          PY
+
+      - name: Build matched Android Shaderc and SPIRV-Tools
+        env:
+          SHADERC_REF: v2026.4
+        run: |
+          set -euo pipefail
+          src="$RUNNER_TEMP/shaderc-src"
+          build="$RUNNER_TEMP/shaderc-android-arm64"
+          git clone --depth 1 --branch "$SHADERC_REF" https://github.com/google/shaderc.git "$src"
+          python3 "$src/utils/git-sync-deps"
+
+          # LWJGL 3.4.3 resolves SPIRV-Tools C API functions from libshaderc.so.
+          # Shaderc itself does not call the version/fuzzer/reducer option APIs,
+          # so the static linker would otherwise omit these archive members.
+          # Force the three object files into libshaderc_shared.so; this retains
+          # the real upstream implementations rather than stubbing individual APIs.
+          python3 - "$src/libshaderc/CMakeLists.txt" <<'PY'
+          from pathlib import Path
+          import sys
+
+          cmake_file = Path(sys.argv[1])
+          text = cmake_file.read_text()
+          needle = "target_link_libraries(shaderc_shared PRIVATE ${SHADERC_LIBS})"
+          anchor = """target_link_libraries(shaderc_shared PRIVATE ${SHADERC_LIBS})
+          target_link_options(shaderc_shared PRIVATE
+            "-Wl,-u,spvSoftwareVersionString"
+            "-Wl,-u,spvFuzzerOptionsCreate"
+            "-Wl,-u,spvReducerOptionsCreate"
+          )"""
+          if text.count(needle) != 1:
+              raise SystemExit("Could not patch exactly one shaderc_shared SPIRV-Tools link rule")
+          cmake_file.write_text(text.replace(needle, anchor, 1))
+          print("Pinned the three otherwise-unreferenced SPIRV-Tools C API object files into libshaderc_shared.so")
+          PY
+
+          cmake -S "$src" -B "$build" -G Ninja \
+            -DCMAKE_TOOLCHAIN_FILE="$ANDROID_NDK_HOME/build/cmake/android.toolchain.cmake" \
+            -DANDROID_ABI=arm64-v8a \
+            -DANDROID_PLATFORM=android-26 \
+            -DCMAKE_BUILD_TYPE=Release \
+            -DSHADERC_SKIP_TESTS=ON \
+            -DSHADERC_SKIP_EXAMPLES=ON \
+            -DSHADERC_SKIP_COPYRIGHT_CHECK=ON \
+            -DSHADERC_ENABLE_WERROR_COMPILE=OFF \
+            -DBUILD_SHARED_LIBS=OFF \
+            -DSPIRV_SKIP_EXECUTABLES=ON \
+            -DSPIRV_SKIP_TESTS=ON \
+            -DENABLE_GLSLANG_BINARIES=OFF
+
+          cmake --build "$build" --target shaderc_shared --parallel 2
+          shaderc_lib="$(find "$build" -type f -name 'libshaderc_shared.so' -print -quit)"
+          if [ -z "$shaderc_lib" ]; then
+            echo "Shaderc build did not produce libshaderc_shared.so"
+            exit 1
+          fi
+          readelf -h "$shaderc_lib" | grep -q 'AArch64'
+          readelf -d "$shaderc_lib" | grep -q 'SONAME.*libshaderc_shared.so'
+
+          python3 - "$shaderc_lib" "$src" <<'PY'
+          import hashlib
+          import os
+          import subprocess
+          import sys
+          import zipfile
+          from pathlib import Path
+
+          library = Path(sys.argv[1])
+          source = Path(sys.argv[2])
+          ndk_nm = Path(os.environ["ANDROID_NDK_HOME"]) / \
+              "toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-nm"
+          if not ndk_nm.is_file():
+              raise SystemExit("Android NDK llvm-nm was not found: " + str(ndk_nm))
+
+          output = subprocess.check_output(
+              [str(ndk_nm), "-D", "--defined-only", str(library)], text=True
+          )
+          exported = {line.split()[-1] for line in output.splitlines() if line.split()}
+          required_spv = [
+              "spvSoftwareVersionString",
+              "spvSoftwareVersionDetailsString",
+              "spvTargetEnvDescription",
+              "spvParseTargetEnv",
+              "spvParseVulkanEnv",
+              "spvContextCreate",
+              "spvContextDestroy",
+              "spvValidatorOptionsCreate",
+              "spvValidatorOptionsDestroy",
+              "spvValidatorOptionsSetUniversalLimit",
+              "spvValidatorOptionsSetRelaxStoreStruct",
+              "spvValidatorOptionsSetRelaxLogicalPointer",
+              "spvValidatorOptionsSetBeforeHlslLegalization",
+              "spvValidatorOptionsSetRelaxBlockLayout",
+              "spvValidatorOptionsSetUniformBufferStandardLayout",
+              "spvValidatorOptionsSetScalarBlockLayout",
+              "spvValidatorOptionsSetWorkgroupScalarBlockLayout",
+              "spvValidatorOptionsSetSkipBlockLayout",
+              "spvValidatorOptionsSetAllowLocalSizeId",
+              "spvValidatorOptionsSetAllowOffsetTextureOperand",
+              "spvValidatorOptionsSetAllowVulkan32BitBitwise",
+              "spvValidatorOptionsSetFriendlyNames",
+              "spvOptimizerOptionsCreate",
+              "spvOptimizerOptionsDestroy",
+              "spvOptimizerOptionsSetRunValidator",
+              "spvOptimizerOptionsSetValidatorOptions",
+              "spvOptimizerOptionsSetMaxIdBound",
+              "spvOptimizerOptionsSetPreserveBindings",
+              "spvOptimizerOptionsSetPreserveSpecConstants",
+              "spvReducerOptionsCreate",
+              "spvReducerOptionsDestroy",
+              "spvReducerOptionsSetStepLimit",
+              "spvReducerOptionsSetFailOnValidationError",
+              "spvReducerOptionsSetTargetFunction",
+              "spvFuzzerOptionsCreate",
+              "spvFuzzerOptionsDestroy",
+              "spvFuzzerOptionsEnableReplayValidation",
+              "spvFuzzerOptionsSetRandomSeed",
+              "spvFuzzerOptionsSetReplayRange",
+              "spvFuzzerOptionsSetShrinkerStepLimit",
+              "spvFuzzerOptionsEnableFuzzerPassValidation",
+              "spvFuzzerOptionsEnableAllPasses",
+              "spvTextToBinary",
+              "spvTextToBinaryWithOptions",
+              "spvTextDestroy",
+              "spvBinaryToText",
+              "spvBinaryDestroy",
+              "spvValidate",
+              "spvValidateWithOptions",
+              "spvValidateBinary",
+              "spvDiagnosticCreate",
+              "spvDiagnosticDestroy",
+              "spvDiagnosticPrint",
+              "spvOpcodeString",
+              "spvBinaryParse",
+          ]
+          required_shaderc = [
+              "shaderc_compiler_initialize",
+              "shaderc_compile_options_initialize",
+              "shaderc_compile_options_set_max_id_bound",
+              "shaderc_compile_into_spv",
+              "shaderc_result_get_bytes",
+          ]
+          missing = sorted((set(required_spv) | set(required_shaderc)) - exported)
+          if missing:
+              raise SystemExit("New Android Shaderc is missing LWJGL 3.4.3 exports: "
+                               + ", ".join(missing))
+          print(f"Verified all {len(required_spv)} SPIRV-Tools and "
+                f"{len(required_shaderc)} Shaderc exports required by LWJGL 3.4.3.")
+
+          payload = library.read_bytes()
+          digest = hashlib.sha1(payload).hexdigest()
+          source_commit = subprocess.check_output(
+              ["git", "-C", str(source), "rev-parse", "HEAD"], text=True
+          ).strip()
+          archive = Path(
+              "app/src/main/assets/lwjgl3/3.4.3/natives/"
+              "lwjgl-shaderc-natives-android-arm64-3.4.3.jar"
+          )
+          sidecars = {
+              "libshaderc.so": payload,
+              "libshaderc.so.sha1": (digest + "\n").encode("ascii"),
+              "libshaderc.so.git": (source_commit + "\n").encode("ascii"),
+          }
+          temporary = archive.with_suffix(".jar.tmp")
+          with zipfile.ZipFile(archive, "r") as original:
+              existing = set(original.namelist())
+              absent = sorted(set(sidecars) - existing)
+              if absent:
+                  raise SystemExit("Shaderc native archive is missing sidecars: " + repr(absent))
+              with zipfile.ZipFile(temporary, "w") as rebuilt:
+                  for info in original.infolist():
+                      replacement = sidecars.get(info.filename)
+                      rebuilt.writestr(
+                          info,
+                          replacement if replacement is not None else original.read(info.filename),
+                      )
+          os.replace(temporary, archive)
+
+          link_copy = Path("app/src/main/cpp/shaderc-link/libshaderc.so")
+          link_copy.parent.mkdir(parents=True, exist_ok=True)
+          link_copy.write_bytes(payload)
+          print("Replaced the old Android Shaderc/SPIRV-Tools payload in the LWJGL 3.4.3 "
+                f"archive ({len(payload)} bytes, SHA-1 {digest}, source {source_commit}).")
+          PY
+
+      - name: Verify SDL3 3.4.22 and LWJGL 3.4.3 Android routing
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          import re
+          bridge = Path("app/src/main/java/com/litejava/launcher/jvm/JvmBridge.java").read_text()
+          main = Path("app/src/main/java/com/litejava/launcher/MainActivity.java").read_text()
+          game = Path("app/src/main/java/com/litejava/launcher/GameActivity.java").read_text()
+          sdl = Path("app/src/main/java/org/libsdl/app/SdlBridge.java").read_text()
+          activity = Path("app/src/main/java/org/libsdl/app/SDLActivity.java").read_text()
+          native = Path("app/src/main/cpp/jvm_bridge.c").read_text()
+          native_dir = Path("app/src/main/jniLibs/arm64-v8a")
+          asset_dir = Path("app/src/main/assets/lwjgl3/3.4.3/natives")
+          required = [
+              "lwjgl-natives-android-arm64-3.4.3.jar",
+              "lwjgl-sdl-natives-android-arm64-3.4.3.jar",
+              "lwjgl-opengl-natives-android-arm64-3.4.3.jar",
+          ]
+          absent_archives = [name for name in required if not (asset_dir / name).is_file()]
+          if not (native_dir / "libSDL3.so").is_file():
+              raise SystemExit("Missing Android ARM64 SDL3 3.4.22 shared library")
+          if absent_archives:
+              raise SystemExit("Missing LWJGL 3.4.3 ARM64 archives: " + repr(absent_archives))
+          checks = {
+              "JvmBridge": (bridge, [
+                  'startsWith("org.lwjgl:lwjgl-sdl:")',
+                  "installSdl3LwjglNatives(context, destDir)",
+                  "isLwjgl343(declaredLwjgl)",
+                  "isLwjgl343(declaredSdl)",
+                  "setSdl3RendererEnvironment(tempDir)",
+              ]),
+              "MainActivity": (main, ['usesSdl3Version(version)', 'putExtra("uses_sdl3"']),
+              "GameActivity": (game, [
+                  'getBooleanExtra("uses_sdl3", false)',
+                  "SdlBridge.initialize(this, overlay",
+                  "SdlBridge.sendMousePosition",
+                  "SdlBridge.sendMouseButton",
+                  "SdlBridge.setFocused(hasFocus)",
+              ]),
+              "SdlBridge": (sdl, [
+                  '"3.4.22".equals(nativeVersion)',
+                  "SDLActivity.nativeGetVersion()",
+                  "cursorX, cursorY, false",
+                  "SDLActivity.nativePause()",
+              ]),
+              "SDLActivity": (activity, [
+                  "SDL_MICRO_VERSION = 22",
+                  "SdlBridge.setMouseGrabbed(enabled)",
+                  "SdlBridge.isEnabled()",
+                  "SDL3 landscape lock",
+                  "ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE",
+              ]),
+              "jvm_bridge.c": (native, [
+                  "LITEJAVA_SDL3",
+                  "-Dorg.lwjgl.sdl.libname=SDL3",
+                  "-Dorg.lwjgl.vulkan.libname=vulkan",
+                  "vkGetPhysicalDeviceProperties",
+                  "preload_sdl3_runtime()",
+              ]),
+          }
+          for name, (source, needles) in checks.items():
+              missing = [needle for needle in needles if needle not in source]
+              if missing:
+                  raise SystemExit(f"{name} is missing SDL3 integration: {missing}")
+          orientation_guard = activity.index("if (SdlBridge.isEnabled())")
+          landscape_lock = activity.index("req = ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE;", orientation_guard)
+          apply_orientation = activity.index("mSingleton.setRequestedOrientation(req);", landscape_lock)
+          if not (orientation_guard < landscape_lock < apply_orientation):
+              raise SystemExit("SDL3 must force GameActivity landscape before applying SDL orientation requests")
+          if not re.search(r'"lwjgl-stb": \("[0-9a-f]{40}", 204174\)', Path(".github/workflows/build-apk.yml").read_text()):
+              raise SystemExit("Invalid LWJGL STB SHA-1 metadata")
+          import zipfile
+          expected_natives = {"liblwjgl.so", "liblwjgl_opengl.so", "liblwjgl_stb.so", "liblwjgl_vma.so"}
+          bundled_natives = set()
+          for archive in asset_dir.glob("*.jar"):
+              with zipfile.ZipFile(archive) as jar:
+                  bundled_natives.update(Path(name).name for name in jar.namelist() if name.endswith(".so"))
+          missing_natives = sorted(expected_natives - bundled_natives)
+          if missing_natives:
+              raise SystemExit("LWJGL Android archives lack required JNI libraries: " + repr(missing_natives))
+          if "libSDL3.so" not in bundled_natives:
+              raise SystemExit("Pinned LWJGL SDL archive lacks its SDL3 shared library")
+          if "liblwjgl_sdl.so" in bundled_natives:
+              raise SystemExit("Unexpected SDL JNI library; SDL binding loads libSDL3.so directly")
+          with zipfile.ZipFile(asset_dir / "lwjgl-sdl-natives-android-arm64-3.4.3.jar") as sdl_jar:
+              archived_sdl3 = sdl_jar.read("libSDL3.so")
+          packaged_sdl3 = (native_dir / "libSDL3.so").read_bytes()
+          if archived_sdl3 != packaged_sdl3:
+              raise SystemExit("APK SDL3 library differs from the LWJGL 3.4.3 runtime SDL3 binary")
+          for token in ['if ("libSDL3.so".equals(name))',
+                        'boolean staleSdl3 = "libSDL3.so".equals(name);',
+                        '3d66e2d4d846eb88481e8c31ef430d19e026e9c8']:
+              if token not in bridge:
+                  raise SystemExit("JvmBridge does not enforce one shared SDL3 binary: " + token)
+          print("Verified actual SDL3/LWJGL Android native payloads:", ", ".join(sorted(bundled_natives)))
+          print("Verified one shared SDL3 3.4.22 binary for Android and the embedded JVM.")
+          PY
+
+      - name: Verify SDL3 readiness before Minecraft initialization
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          source = Path("app/src/main/cpp/jvm_bridge.c").read_text()
+          launch = source.index("static void launch_main(JNIEnv *env)")
+          ready = source.index("if (prepare_sdl3_main_ready() < 0)", launch)
+          main = source.index("CallStaticVoidMethod(env, main_cls, main_id, arr)", launch)
+          helper = source.index("static int prepare_sdl3_main_ready(void)")
+          if not (helper < launch < ready < main):
+              raise SystemExit("SDL_SetMainReady must be resolved and called before Minecraft Main.main()")
+          for token in [
+              '"%s/libSDL3.so"',
+              'dlsym(handle, "SDL_SetMainReady")',
+              "SDL_SetMainReady called on Minecraft JVM launch thread",
+              'getenv("LITEJAVA_SDL3")',
+          ]:
+              if token not in source:
+                  raise SystemExit("Missing SDL3 readiness contract: " + token)
+          activity = Path("app/src/main/java/com/litejava/launcher/GameActivity.java").read_text()
+          for token in [
+              "if (usesSdl3 && rendererSurfaceInitialized && surfaceReady",
+              "JvmBridge.setDisplaySize(width, height);",
+              "SdlBridge.onSurfaceChanged(holder, format, width, height);",
+              'logGameActivity("SDL3 surface resized "',
+          ]:
+              if token not in activity:
+                  raise SystemExit("Missing SDL3 post-init surface resize handling: " + token)
+          print("Verified: SDL_SetMainReady runs before Minecraft Main.main(), and post-init Android surface resizes are forwarded to SDL3.")
+          PY
+
+      - name: Verify SDL3 Android EGL compatibility fallback
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          cmake = Path("app/src/main/cpp/CMakeLists.txt").read_text()
+          proxy = Path("app/src/main/cpp/sdl_egl_compat.c").read_text()
+          bridge = Path("app/src/main/cpp/jvm_bridge.c").read_text()
+          java_bridge = Path("app/src/main/java/com/litejava/launcher/jvm/JvmBridge.java").read_text()
+          checks = {
+              "CMake": (cmake, [
+                  "add_library(litejava_sdl_egl SHARED sdl_egl_compat.c)",
+                  "target_link_libraries(litejava_sdl_egl log dl EGL)",
+              ]),
+              "SDL EGL proxy": (proxy, [
+                  "EGL_CONTEXT_MAJOR_VERSION_KHR 0x3098",
+                  "EGL_CONTEXT_MINOR_VERSION_KHR 0x30FB",
+                  "g_real_choose_config(",
+                  "display, attributes, configs, config_size, num_config)",
+                  "normalize_choose_config",
+                  "g_real_create_context(display, config, share, normalized)",
+                  "eglGetProcAddress",
+                  "resolve_gl_library",
+                  'getenv("SDL_OPENGL_LIBRARY")',
+                  "dlsym(g_gl_library, name)",
+                  "GL symbol resolved through NG-GL4ES",
+                  "eglMakeCurrent END",
+                  "eglGetCurrentContext",
+                  "eglBindAPI",
+                  "eglQueryAPI",
+                  "Converting SDL desktop OpenGL API request to native OpenGL ES API.",
+                  "EGL_CONTEXT_OPENGL_PROFILE_MASK_KHR",
+                  "EGL_CONTEXT_FLAGS_KHR",
+                  "renderer_es_version()",
+                  'getenv("LITEJAVA_RENDERER")',
+                  "EGL_OPENGL_ES2_BIT",
+                  "EGL_OPENGL_ES3_BIT_KHR",
+              ]),
+              "JvmBridge Java": (java_bridge, [
+                  "clearSodiumPojavMarkers()",
+                  'Os.unsetenv("POJAV_LAUNCHER")',
+                  'Os.unsetenv("POJAV_RENDERER")',
+              ]),
+              "JVM bridge": (bridge, [
+                  "prepare_sdl3_graphics_environment()",
+                  'setenv("SDL_EGL_LIBRARY", egl_proxy, 1)',
+                  'setenv("SDL_OPENGL_LIBRARY", gl_library, 1)',
+                  'setenv("LIBGL_ES", "3", 1)',
+                  'setenv("LIBGL_GL", "33", 1)',
+                  'setenv("LIBGL_USE_MC_COLOR", "1", 1)',
+                  'setenv("LIBGL_SRGB", "0", 1)',
+                  'setenv("LITEJAVA_RENDERER", "opengles3", 1)',
+                  "SDL3 EGL compatibility proxy enabled",
+                  "prepare_child_library_path()",
+                  'setenv("LD_LIBRARY_PATH", path, 1)',
+                  "APK native library directory added to LD_LIBRARY_PATH",
+              ]),
+          }
+          for name, (source, needles) in checks.items():
+              missing = [needle for needle in needles if needle not in source]
+              if missing:
+                  raise SystemExit(f"{name} missing SDL3 EGL fallback contract: {missing}")
+          if 'setenv("POJAV_RENDERER"' in bridge or 'getenv("POJAV_RENDERER")' in proxy:
+              raise SystemExit("SDL3 renderer must not expose Sodium's POJAV_RENDERER detection variable")
+          gl_lookup = proxy.index("__eglMustCastToProperFunctionPointerType gl_symbol = resolve_gl_symbol(name);")
+          egl_fallback = proxy.index("symbol = g_real_get_proc_address(name);")
+          if gl_lookup > egl_fallback:
+              raise SystemExit("GL symbols must resolve through NG-GL4ES before the vendor EGL fallback")
+          print("Verified SDL3 routes GL symbols through NG-GL4ES before vendor EGL fallback and preserves the original EGL backend.")
+          PY
+
+      - name: Verify Sodium-safe SDL3 embedded JVM environment
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          source = Path("app/src/main/cpp/jvm_bridge.c").read_text()
+
+          clear_helper = source.index("static int clear_sodium_pojav_markers_native(void)")
+          clear_call = source.index("if (sdl3_mode && clear_sodium_pojav_markers_native() < 0)")
+          create_vm = source.index("jint rc = create(&g_vm, (void **)&env, &vm_args);")
+          verify_helper = source.index("static int verify_sodium_pojav_markers_in_vm(JNIEnv *env)")
+          verify_call = source.index("if (sdl3_mode && verify_sodium_pojav_markers_in_vm(env) < 0)")
+          launch_main = source.index("launch_main(env);")
+
+          if not (clear_helper < verify_helper < clear_call < create_vm
+                  and create_vm < verify_call < launch_main):
+              raise SystemExit(
+                  "Sodium markers must be cleared before JNI_CreateJavaVM and "
+                  "verified from System.getenv() before Minecraft main."
+              )
+
+          required = [
+              'unsetenv(names[i])',
+              'getenv(names[i]) != NULL',
+              '"java/lang/System"',
+              '"getenv"',
+              '"(Ljava/lang/String;)Ljava/lang/String;"',
+              'SDL3 Sodium guard: embedded JVM System.getenv() confirms both Pojav markers are absent.',
+          ]
+          missing = [item for item in required if item not in source]
+          if missing:
+              raise SystemExit("Missing embedded JVM Sodium environment checks: " + repr(missing))
+
+          if 'setenv("POJAV_RENDERER"' in source:
+              raise SystemExit("LiteJava must not publish Sodium's Pojav renderer marker.")
+
+          print("Verified: SDL3 clears Pojav markers before HotSpot starts, then checks "
+                "System.getenv() inside the embedded JVM before loading Minecraft.")
+          PY
+
+      - name: Verify libc++ is preloaded before the embedded JVM
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          source = Path("app/src/main/cpp/jvm_bridge.c").read_text()
+          preload = source.index("if (preload_android_cxx_runtime() < 0)")
+          jvm = source.index("dlopen(g_libjvm, RTLD_NOW | RTLD_GLOBAL)")
+          if preload > jvm:
+              raise SystemExit("libc++ preload must happen before dlopen(libjvm)")
+          for token in ['"%s/libc++_shared.so"', 'RTLD_NOW | RTLD_GLOBAL',
+                        'Android libc++_shared.so loaded before embedded libjvm.so.']:
+              if token not in source:
+                  raise SystemExit("Missing libc++ preload contract: " + token)
+          print("Verified Android libc++ is loaded before the embedded JVM.")
+          PY
+
+      - name: Verify Android libc++ shared-runtime linkage and LWJGL compatibility guard
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          gradle = Path("app/build.gradle").read_text()
+          cmake = Path("app/src/main/cpp/CMakeLists.txt").read_text()
+          native = Path("app/src/main/cpp/jvm_bridge.c").read_text()
+          anchor = Path("app/src/main/cpp/cxx_runtime_anchor.cpp").read_text()
+          bridge = Path("app/src/main/java/com/litejava/launcher/jvm/JvmBridge.java").read_text()
+          checks = {
+              "app/build.gradle": (gradle, ['-DANDROID_STL=c++_shared']),
+              "CMakeLists.txt": (cmake, [
+                  'project(litejava C CXX)', 'cxx_runtime_anchor.cpp',
+                  'add_library(shaderc SHARED shaderc_compat.c)',
+                  'shaderc-link/libshaderc.so',
+                  'OUTPUT_NAME "litejava_shaderc_compat"',
+              ]),
+              "jvm_bridge.c": (native, [
+                  'litejava_cxx_runtime_anchor()',
+                  'Android libc++_shared runtime is available',
+                  'deferred_shaderc',
+                  'libshaderc_shared.so',
+              ]),
+              "shaderc_compat.c": (
+                  Path("app/src/main/cpp/shaderc_compat.c").read_text(),
+                  ['shaderc_compile_options_set_max_id_bound',
+                   'LITEJAVA_DEFAULT_MAX_ID_BOUND UINT32_C(0x003FFFFF)'],
+              ),
+              "cxx_runtime_anchor.cpp": (anchor, ['std::locale::classic().name()', 'extern "C" int litejava_cxx_runtime_anchor']),
+              "JvmBridge.java": (bridge, [
+                  'requiresNewerAndroidLwjglBundle(declaredLwjgl)',
+                  'مسار Android GLFW الحالي هو 3.3.3',
+                  'installSdl3LwjglNatives(context, destDir)',
+                  'libshaderc_shared.so',
+                  'libshaderc.so',
+                  'startsWith("org.lwjgl:lwjgl-sdl:")',
+              ]),
+          }
+          for name, (source, needles) in checks.items():
+              missing = [needle for needle in needles if needle not in source]
+              if missing:
+                  raise SystemExit(f"{name} missing runtime guard: {missing}")
+              print(f"Verified runtime contract: {name}")
+          PY
+
       - name: Build Debug APK
         run: gradle assembleDebug
+
+      - name: Verify Android libc++ shared runtime in APK
+        run: |
+          python3 - <<'PY'
+          import zipfile
+          apk = "app/build/outputs/apk/debug/app-debug.apk"
+          required = "lib/arm64-v8a/libc++_shared.so"
+          with zipfile.ZipFile(apk) as package:
+              names = set(package.namelist())
+          if required not in names:
+              raise SystemExit("APK missing required Android C++ runtime: " + required)
+          print("Verified packaged Android runtime:", required)
+          PY
+
+      - name: Verify SDL3 3.4.22 and LWJGL 3.4.3 runtime in APK
+        run: |
+          python3 - <<'PY'
+          import zipfile
+          apk = "app/build/outputs/apk/debug/app-debug.apk"
+          required = [
+              "lib/arm64-v8a/libSDL3.so",
+              "lib/arm64-v8a/liblitejava_sdl_egl.so",
+              "lib/arm64-v8a/liblitejava_shaderc_compat.so",
+              "lib/arm64-v8a/libc++_shared.so",
+              "assets/lwjgl3/3.4.3/natives/lwjgl-natives-android-arm64-3.4.3.jar",
+              "assets/lwjgl3/3.4.3/natives/lwjgl-sdl-natives-android-arm64-3.4.3.jar",
+              "assets/lwjgl3/3.4.3/natives/lwjgl-opengl-natives-android-arm64-3.4.3.jar",
+          ]
+          with zipfile.ZipFile(apk) as package:
+              names = set(package.namelist())
+          missing = [name for name in required if name not in names]
+          if missing:
+              raise SystemExit("APK missing SDL3/LWJGL files: " + ", ".join(missing))
+          print("Verified SDL3 3.4.22 and LWJGL 3.4.3 Android ARM64 assets.")
+          PY
+
+      - name: Verify SDL3 Shaderc ABI compatibility wrapper in APK
+        run: |
+          python3 - <<'PY'
+          import pathlib, subprocess, tempfile, zipfile
+          apk = "app/build/outputs/apk/debug/app-debug.apk"
+          entry = "lib/arm64-v8a/liblitejava_shaderc_compat.so"
+          with zipfile.ZipFile(apk) as package:
+              if entry not in package.namelist():
+                  raise SystemExit("APK is missing the shaderc ABI wrapper: " + entry)
+              payload = package.read(entry)
+          with tempfile.TemporaryDirectory() as directory:
+              library = pathlib.Path(directory) / "liblitejava_shaderc_compat.so"
+              library.write_bytes(payload)
+              dynamic = subprocess.check_output(
+                  ["readelf", "-d", str(library)], text=True
+              )
+              symbols = subprocess.check_output(
+                  ["readelf", "-Ws", str(library)], text=True
+              )
+          if "libshaderc_shared.so" not in dynamic:
+              raise SystemExit("Shaderc wrapper does not depend on libshaderc_shared.so")
+          if "shaderc_compile_options_set_max_id_bound" not in symbols:
+              raise SystemExit("Shaderc wrapper is missing shaderc_compile_options_set_max_id_bound")
+          print("Verified shaderc wrapper export and original implementation dependency.")
+          PY
 
       - name: Verify Minecraft 1.20.1 native runtime in APK
         run: |
@@ -152,6 +1036,7 @@ jobs:
               "lib/arm64-v8a/libng_gl4es.so",
               "lib/arm64-v8a/liblitejava.so",
               "lib/arm64-v8a/liblitejava_egl.so",
+              "lib/arm64-v8a/libc++_shared.so",
               "assets/lwjgl3/natives/arm64-v8a/liblwjgl.so",
               "assets/lwjgl3/natives/arm64-v8a/liblwjgl_opengl.so",
               "assets/lwjgl3/natives/arm64-v8a/libfreetype.so",

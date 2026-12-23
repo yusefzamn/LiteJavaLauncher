@@ -1,5 +1,6 @@
 #include <dirent.h>
 #include <dlfcn.h>
+#include <stdint.h>
 #include <fcntl.h>
 #include <jni.h>
 #include <pthread.h>
@@ -34,11 +35,14 @@ static char g_game_dir[1024];
 static char g_native_lib_dir[1024];
 static char g_result[600];
 
+static void report(const char *msg);
+
 static void preload_dir(const char *dir) {
     DIR *d = opendir(dir);
     if (d == NULL) return;
     struct dirent *e;
     char path[1280];
+    char deferred_shaderc[1280] = {0};
     while ((e = readdir(d)) != NULL) {
         /* GL4ES renderers must load only after the EGL context is current. */
         /* These libraries must be loaded by their owning JVM/class loader.
@@ -48,16 +52,148 @@ static void preload_dir(const char *dir) {
         if (strcmp(e->d_name, "libGL.so") == 0 ||
             strcmp(e->d_name, "libng_gl4es.so") == 0 ||
             strcmp(e->d_name, "libpojavexec.so") == 0) continue;
+        // SDL/LWJGL 3.4.3 JNI modules are loaded by LWJGL from the embedded JVM.
+        if (getenv("LITEJAVA_SDL3") != NULL &&
+            strncmp(e->d_name, "liblwjgl", 8) == 0) continue;
+        /* The shaderc wrapper depends on libshaderc_shared.so in this folder.
+         * Load the implementation first so Android's linker can satisfy the
+         * wrapper's DT_NEEDED entry deterministically. */
+        if (getenv("LITEJAVA_SDL3") != NULL &&
+            strcmp(e->d_name, "libshaderc.so") == 0) {
+            snprintf(deferred_shaderc, sizeof deferred_shaderc, "%s/%s", dir, e->d_name);
+            continue;
+        }
         size_t n = strlen(e->d_name);
         if (n < 4 || strcmp(e->d_name + n - 3, ".so") != 0) continue;
         snprintf(path, sizeof path, "%s/%s", dir, e->d_name);
         dlopen(path, RTLD_NOW | RTLD_GLOBAL);
     }
     closedir(d);
+
+    if (deferred_shaderc[0] != '\0') {
+        dlerror();
+        void *shaderc = dlopen(deferred_shaderc, RTLD_NOW | RTLD_GLOBAL);
+        if (shaderc == NULL) {
+            const char *error = dlerror();
+            char message[1800];
+            snprintf(message, sizeof message,
+                    "SDL3 Shaderc compatibility shim preload failed: %s",
+                    error != NULL ? error : "unknown");
+            report(message);
+        } else {
+            report("SDL3 Shaderc compatibility shim loaded after libshaderc_shared.so.");
+        }
+    }
+}
+
+/* libjvm.so in custom Android JREs may depend on libc++_shared.so.
+ * Load the APK-packaged ARM64 C++ runtime into the app linker namespace
+ * before dlopen(libjvm.so), rather than assuming the JRE ships its own copy. */
+static int preload_android_cxx_runtime(void) {
+    char path[1400];
+    snprintf(path, sizeof path, "%s/libc++_shared.so", g_native_lib_dir);
+    dlerror();
+    void *handle = dlopen(path, RTLD_NOW | RTLD_GLOBAL);
+    if (handle == NULL) {
+        const char *error = dlerror();
+        char message[1800];
+        snprintf(message, sizeof message,
+                 "Android libc++ preload failed for %s: %s",
+                 path, error != NULL ? error : "unknown");
+        report(message);
+        return -1;
+    }
+    report("Android libc++_shared.so loaded before embedded libjvm.so.");
+    return 0;
 }
 
 static void clear_exception(JNIEnv *env) {
     if ((*env)->ExceptionCheck(env)) (*env)->ExceptionClear(env);
+}
+
+/*
+ * Sodium checks POJAV_RENDERER through System.getenv() during renderer startup.
+ * Android Os.unsetenv() runs in the launcher ART VM; clear the process environment
+ * again here, immediately before JNI_CreateJavaVM, so the embedded HotSpot VM
+ * takes its initial environment snapshot without inherited Pojav markers.
+ *
+ * This is deliberately limited to the SDL3 route. The legacy GLFW route loads
+ * PojavExec and must retain its own renderer-identification behavior.
+ */
+static int clear_sodium_pojav_markers_native(void) {
+    const char *names[] = {"POJAV_RENDERER", "POJAV_LAUNCHER"};
+    int removed = 0;
+
+    for (size_t i = 0; i < sizeof(names) / sizeof(names[0]); i++) {
+        if (getenv(names[i]) != NULL) removed++;
+        if (unsetenv(names[i]) != 0 || getenv(names[i]) != NULL) {
+            char message[256];
+            snprintf(message, sizeof(message),
+                     "SDL3 Sodium guard: could not clear process environment variable %s",
+                     names[i]);
+            report(message);
+            return -1;
+        }
+    }
+
+    report(removed
+            ? "SDL3 Sodium guard: inherited Pojav markers cleared natively before JVM creation."
+            : "SDL3 Sodium guard: Pojav markers already absent natively before JVM creation.");
+    return 0;
+}
+
+/* Verify the environment as the game JVM itself sees it, not through Android ART. */
+static int verify_sodium_pojav_markers_in_vm(JNIEnv *env) {
+    jclass system_class = (*env)->FindClass(env, "java/lang/System");
+    if (system_class == NULL || (*env)->ExceptionCheck(env)) {
+        clear_exception(env);
+        report("SDL3 Sodium guard: cannot resolve java.lang.System in embedded JVM.");
+        return -1;
+    }
+
+    jmethodID getenv_method = (*env)->GetStaticMethodID(
+            env, system_class, "getenv",
+            "(Ljava/lang/String;)Ljava/lang/String;");
+    if (getenv_method == NULL || (*env)->ExceptionCheck(env)) {
+        clear_exception(env);
+        (*env)->DeleteLocalRef(env, system_class);
+        report("SDL3 Sodium guard: cannot resolve System.getenv(String) in embedded JVM.");
+        return -1;
+    }
+
+    const char *names[] = {"POJAV_RENDERER", "POJAV_LAUNCHER"};
+    for (size_t i = 0; i < sizeof(names) / sizeof(names[0]); i++) {
+        jstring key = (*env)->NewStringUTF(env, names[i]);
+        if (key == NULL || (*env)->ExceptionCheck(env)) {
+            clear_exception(env);
+            (*env)->DeleteLocalRef(env, system_class);
+            report("SDL3 Sodium guard: could not allocate a marker name in embedded JVM.");
+            return -1;
+        }
+
+        jobject value = (*env)->CallStaticObjectMethod(env, system_class, getenv_method, key);
+        (*env)->DeleteLocalRef(env, key);
+        if ((*env)->ExceptionCheck(env)) {
+            clear_exception(env);
+            (*env)->DeleteLocalRef(env, system_class);
+            report("SDL3 Sodium guard: System.getenv() failed inside embedded JVM.");
+            return -1;
+        }
+        if (value != NULL) {
+            char message[256];
+            snprintf(message, sizeof(message),
+                     "SDL3 Sodium guard: embedded JVM still sees %s; refusing to start Minecraft.",
+                     names[i]);
+            report(message);
+            (*env)->DeleteLocalRef(env, value);
+            (*env)->DeleteLocalRef(env, system_class);
+            return -1;
+        }
+    }
+
+    (*env)->DeleteLocalRef(env, system_class);
+    report("SDL3 Sodium guard: embedded JVM System.getenv() confirms both Pojav markers are absent.");
+    return 0;
 }
 
 static void report(const char *msg) {
@@ -314,6 +450,44 @@ static void *jvm_watchdog_thread(void *unused) {
     return NULL;
 }
 
+/* SDL3 refuses SDL_Init until SDL_SetMainReady has been called.
+ * The Minecraft client is started by the embedded JVM rather than SDLActivity's
+ * nativeRunMain(), so perform the equivalent readiness step on the JVM launch
+ * thread immediately before invoking Minecraft's Java main(). */
+static int prepare_sdl3_main_ready(void) {
+    if (getenv("LITEJAVA_SDL3") == NULL) return 0;
+
+    char path[1400];
+    snprintf(path, sizeof path, "%s/libSDL3.so", g_native_lib_dir);
+    dlerror();
+    void *handle = dlopen(path, RTLD_NOW | RTLD_GLOBAL);
+    if (handle == NULL) {
+        const char *error = dlerror();
+        char message[1800];
+        snprintf(message, sizeof message, "SDL3 main readiness: dlopen failed for %s: %s",
+                 path, error != NULL ? error : "unknown");
+        report(message);
+        return -1;
+    }
+
+    typedef void (*SDL_SetMainReady_fn)(void);
+    dlerror();
+    SDL_SetMainReady_fn set_main_ready =
+            (SDL_SetMainReady_fn)dlsym(handle, "SDL_SetMainReady");
+    const char *error = dlerror();
+    if (error != NULL || set_main_ready == NULL) {
+        char message[1200];
+        snprintf(message, sizeof message, "SDL3 main readiness: SDL_SetMainReady unavailable: %s",
+                 error != NULL ? error : "symbol not found");
+        report(message);
+        return -1;
+    }
+
+    set_main_ready();
+    report("SDL3: SDL_SetMainReady called on Minecraft JVM launch thread before SDL_Init.");
+    return 0;
+}
+
 static void launch_main(JNIEnv *env) {
     char internal[256];
     snprintf(internal, sizeof internal, "%s", g_main);
@@ -382,6 +556,10 @@ static void launch_main(JNIEnv *env) {
         if (nl != NULL) *nl = '\0';
         (*env)->SetObjectArrayElement(env, arr, i, (*env)->NewStringUTF(env, tok));
         if (nl != NULL) tok = nl + 1;
+    }
+    if (prepare_sdl3_main_ready() < 0) {
+        report("SDL3: refusing to invoke Minecraft before SDL main readiness is established.");
+        return;
     }
     report("بدء main");
     (*env)->CallStaticVoidMethod(env, main_cls, main_id, arr);
@@ -540,6 +718,253 @@ static int preload_jdk_native_dependencies(void) {
     return status;
 }
 
+typedef int32_t LiteVkResult;
+typedef struct LiteVkApplicationInfo {
+    uint32_t sType;
+    const void *pNext;
+    const char *pApplicationName;
+    uint32_t applicationVersion;
+    const char *pEngineName;
+    uint32_t engineVersion;
+    uint32_t apiVersion;
+} LiteVkApplicationInfo;
+typedef struct LiteVkInstanceCreateInfo {
+    uint32_t sType;
+    const void *pNext;
+    uint32_t flags;
+    const LiteVkApplicationInfo *pApplicationInfo;
+    uint32_t enabledLayerCount;
+    const char *const *ppEnabledLayerNames;
+    uint32_t enabledExtensionCount;
+    const char *const *ppEnabledExtensionNames;
+} LiteVkInstanceCreateInfo;
+
+static void log_vulkan_support(void) {
+    if (getenv("LITEJAVA_SDL3") == NULL) return;
+    void *loader = dlopen("libvulkan.so", RTLD_NOW | RTLD_LOCAL);
+    if (loader == NULL) {
+        const char *error = dlerror();
+        char message[320];
+        snprintf(message, sizeof message, "VULKAN: Android loader unavailable: %s",
+                 error != NULL ? error : "unknown");
+        report(message);
+        return;
+    }
+
+    LiteVkResult (*enumerate_version)(uint32_t *) =
+            (LiteVkResult (*)(uint32_t *))dlsym(loader, "vkEnumerateInstanceVersion");
+    LiteVkResult (*create_instance)(const LiteVkInstanceCreateInfo *, const void *, void **) =
+            (LiteVkResult (*)(const LiteVkInstanceCreateInfo *, const void *, void **))
+                    dlsym(loader, "vkCreateInstance");
+    LiteVkResult (*enumerate_devices)(void *, uint32_t *, void **) =
+            (LiteVkResult (*)(void *, uint32_t *, void **))
+                    dlsym(loader, "vkEnumeratePhysicalDevices");
+    void (*get_properties)(void *, void *) =
+            (void (*)(void *, void *))dlsym(loader, "vkGetPhysicalDeviceProperties");
+    void (*destroy_instance)(void *, const void *) =
+            (void (*)(void *, const void *))dlsym(loader, "vkDestroyInstance");
+
+    uint32_t instance_version = (1U << 22);
+    if (enumerate_version != NULL && enumerate_version(&instance_version) != 0) {
+        instance_version = (1U << 22);
+    }
+    char version_message[192];
+    snprintf(version_message, sizeof version_message, "VULKAN: loader API=%u.%u.%u",
+             instance_version >> 22, (instance_version >> 12) & 0x3ffU,
+             instance_version & 0xfffU);
+    report(version_message);
+
+    if (create_instance == NULL || enumerate_devices == NULL ||
+            get_properties == NULL || destroy_instance == NULL) {
+        report("VULKAN: loader is missing required instance/device query functions");
+        dlclose(loader);
+        return;
+    }
+
+    LiteVkApplicationInfo app_info;
+    memset(&app_info, 0, sizeof app_info);
+    app_info.sType = 0; /* VK_STRUCTURE_TYPE_APPLICATION_INFO */
+    app_info.pApplicationName = "LiteJavaLauncher";
+    app_info.applicationVersion = 1;
+    app_info.pEngineName = "LiteJavaLauncher";
+    app_info.engineVersion = 1;
+    app_info.apiVersion = (1U << 22);
+
+    LiteVkInstanceCreateInfo create_info;
+    memset(&create_info, 0, sizeof create_info);
+    create_info.sType = 1; /* VK_STRUCTURE_TYPE_INSTANCE_CREATE_INFO */
+    create_info.pApplicationInfo = &app_info;
+
+    void *instance = NULL;
+    LiteVkResult result = create_instance(&create_info, NULL, &instance);
+    if (result != 0 || instance == NULL) {
+        char message[160];
+        snprintf(message, sizeof message, "VULKAN: vkCreateInstance failed with VkResult=%d",
+                 (int)result);
+        report(message);
+        dlclose(loader);
+        return;
+    }
+
+    uint32_t device_count = 0;
+    result = enumerate_devices(instance, &device_count, NULL);
+    if (result != 0 || device_count == 0 || device_count > 32) {
+        char message[160];
+        snprintf(message, sizeof message,
+                 "VULKAN: no physical device returned (VkResult=%d count=%u)",
+                 (int)result, device_count);
+        report(message);
+    } else {
+        void **devices = (void **)calloc(device_count, sizeof(void *));
+        if (devices != NULL && enumerate_devices(instance, &device_count, devices) == 0) {
+            for (uint32_t i = 0; i < device_count; i++) {
+                uint64_t properties[256];
+                memset(properties, 0, sizeof properties);
+                get_properties(devices[i], properties);
+                uint32_t api = (uint32_t)properties[0];
+                const char *name = (const char *)properties + 20;
+                char message[420];
+                snprintf(message, sizeof message, "VULKAN: device=%s API=%u.%u.%u",
+                         name[0] != '\0' ? name : "unknown",
+                         api >> 22, (api >> 12) & 0x3ffU, api & 0xfffU);
+                report(message);
+                if (api < ((1U << 22) | (2U << 12))) {
+                    report("VULKAN_WARNING: physical device API is below 1.2; Minecraft 26.4 should use its OpenGL fallback.");
+                } else {
+                    report("VULKAN: physical device meets Minecraft 26.4's Vulkan 1.2 minimum.");
+                }
+            }
+        }
+        free(devices);
+    }
+
+    destroy_instance(instance, NULL);
+    dlclose(loader);
+}
+
+static int preload_sdl3_runtime(void) {
+    if (getenv("LITEJAVA_SDL3") == NULL) return 0;
+    char path[1400];
+    snprintf(path, sizeof path, "%s/libSDL3.so", g_native_lib_dir);
+    dlerror();
+    void *handle = dlopen(path, RTLD_NOW | RTLD_GLOBAL);
+    if (handle == NULL) {
+        const char *error = dlerror();
+        char message[1800];
+        snprintf(message, sizeof message, "SDL3 preload failed for %s: %s",
+                 path, error != NULL ? error : "unknown");
+        report(message);
+        return -1;
+    }
+    report("SDL3: libSDL3.so is visible to the embedded JVM linker namespace.");
+    return 0;
+}
+
+static void *g_sdl3_egl_proxy_handle = NULL;
+
+/* Route SDL3's EGL loading through the compatibility proxy while keeping
+ * libEGL as the owner of every real display, config, surface and context. */
+static int prepare_sdl3_graphics_environment(void) {
+    if (getenv("LITEJAVA_SDL3") == NULL) return 0;
+
+    char egl_proxy[1400];
+    char gl_library[1400];
+    snprintf(egl_proxy, sizeof egl_proxy, "%s/liblitejava_sdl_egl.so", g_native_lib_dir);
+    snprintf(gl_library, sizeof gl_library, "%s/liblitejava_gl.so", g_native_lib_dir);
+
+    if (access(egl_proxy, R_OK) != 0) {
+        report("SDL3 EGL proxy is missing from the APK native library directory.");
+        return -1;
+    }
+
+    g_sdl3_egl_proxy_handle = dlopen(egl_proxy, RTLD_NOW | RTLD_GLOBAL);
+    if (g_sdl3_egl_proxy_handle == NULL) {
+        const char *error = dlerror();
+        char message[1800];
+        snprintf(message, sizeof message, "SDL3 EGL proxy load failed: %s",
+                 error != NULL ? error : "unknown");
+        report(message);
+        return -1;
+    }
+
+    if (dlsym(g_sdl3_egl_proxy_handle, "eglChooseConfig") == NULL ||
+        dlsym(g_sdl3_egl_proxy_handle, "eglCreateContext") == NULL ||
+        dlsym(g_sdl3_egl_proxy_handle, "eglGetProcAddress") == NULL) {
+        report("SDL3 EGL proxy is missing required EGL exports.");
+        return -1;
+    }
+
+    if (setenv("SDL_EGL_LIBRARY", egl_proxy, 1) != 0) {
+        report("SDL3 EGL proxy path could not be applied to SDL_EGL_LIBRARY.");
+        return -1;
+    }
+    /* Minecraft 26.4.1 creates sampler objects during renderer startup.
+     * NG-GL4ES defaults to advertising desktop GL 3.1 on this Qualcomm device,
+     * which hides glGenSamplers from LWJGL even though its GLES3 backend exports
+     * the GLES 3.0 implementation. Force the supported 3.3 compatibility level
+     * before the translator is loaded. */
+    if (setenv("LIBGL_ES", "3", 1) != 0 ||
+        setenv("LIBGL_GL", "33", 1) != 0 ||
+        setenv("LIBGL_USE_MC_COLOR", "1", 1) != 0 ||
+        setenv("LIBGL_SRGB", "0", 1) != 0 ||
+        setenv("LITEJAVA_RENDERER", "opengles3", 1) != 0) {
+        report("SDL3 NG-GL4ES environment setup failed.");
+        return -1;
+    }
+
+    if (access(gl_library, R_OK) == 0) {
+        /* Load globally before SDL/LWJGL. NG-GL4ES resolves several GL entry
+         * points through RTLD_DEFAULT, so a local SDL dlopen is insufficient. */
+        dlerror();
+        void *gl_handle = dlopen(gl_library, RTLD_NOW | RTLD_GLOBAL);
+        if (gl_handle == NULL) {
+            const char *error = dlerror();
+            char message[1800];
+            snprintf(message, sizeof message, "SDL3 NG-GL4ES preload failed: %s",
+                     error != NULL ? error : "unknown");
+            report(message);
+            return -1;
+        }
+        if (dlsym(gl_handle, "glGenSamplers") == NULL) {
+            report("SDL3 NG-GL4ES is missing the required glGenSamplers entry point.");
+            return -1;
+        }
+        if (setenv("SDL_OPENGL_LIBRARY", gl_library, 1) != 0) {
+            report("SDL3 OpenGL library path could not be applied.");
+            return -1;
+        }
+        report("SDL3 NG-GL4ES preloaded RTLD_GLOBAL; LIBGL_ES=3 LIBGL_GL=33 LIBGL_USE_MC_COLOR=1 LIBGL_SRGB=0; glGenSamplers export verified.");
+    } else {
+        report("SDL3 NG-GL4ES library is unavailable; SDL will use its default OpenGL library.");
+    }
+
+    report("SDL3 EGL compatibility proxy enabled: GLES3 config/context retries are active.");
+    return 0;
+}
+
+/* Child processes such as the JDK's jspawnhelper are exec'd separately
+ * and do not inherit libraries already dlopen'd by the launcher process.
+ * Expose the APK native directory so their linker can resolve libc++_shared.so. */
+static void prepare_child_library_path(void) {
+    const char *current = getenv("LD_LIBRARY_PATH");
+    if (current != NULL && strstr(current, g_native_lib_dir) != NULL) return;
+
+    char path[4096];
+    int written = snprintf(path, sizeof(path), "%s%s%s",
+            g_native_lib_dir,
+            (current != NULL && current[0] != '\0') ? ":" : "",
+            current != NULL ? current : "");
+    if (written < 0 || (size_t) written >= sizeof(path)) {
+        report("Child LD_LIBRARY_PATH could not be extended; jspawnhelper may miss libc++_shared.so.");
+        return;
+    }
+    if (setenv("LD_LIBRARY_PATH", path, 1) != 0) {
+        report("Failed to expose APK native libraries to child processes.");
+        return;
+    }
+    report("APK native library directory added to LD_LIBRARY_PATH for JDK child processes.");
+}
+
 static void *jvm_thread(void *unused) {
     (void)unused;
     char dir_server[1100], dir_lib[1100], dir_arch[1100];
@@ -548,9 +973,22 @@ static void *jvm_thread(void *unused) {
     snprintf(dir_server, sizeof dir_server, "%s/lib/aarch64/server", g_home);
     snprintf(dir_lib, sizeof dir_lib, "%s/lib", g_home);
     snprintf(dir_arch, sizeof dir_arch, "%s/lib/aarch64", g_home);
+    prepare_child_library_path();
+    int sdl3_mode = getenv("LITEJAVA_SDL3") != NULL;
+    if (sdl3_mode && prepare_sdl3_graphics_environment() < 0) {
+        report("SDL3 graphics proxy setup failed; continuing with the platform EGL defaults.");
+    }
+    /* The APK native library directory contains libc++_shared.so.
+     * It must be loaded before libjvm on Android 12's linker namespace. */
+    if (preload_android_cxx_runtime() < 0) {
+        report("Embedded JVM may fail to load if its native dependencies require libc++_shared.so.");
+    }
     for (int pass = 0; pass < 3; pass++) {
         preload_dir(dir_lib);
         preload_dir(dir_server);
+    }
+    if (preload_sdl3_runtime() < 0) {
+        report("SDL3: preload failed; LWJGL will retry through java.library.path.");
     }
 
     void *handle = dlopen(g_libjvm, RTLD_NOW | RTLD_GLOBAL);
@@ -581,7 +1019,7 @@ static void *jvm_thread(void *unused) {
     if (xms_mb < 128) xms_mb = 128;
     if (xms_mb > 512) xms_mb = 512;
 
-    JavaVMOption opts[19];
+    JavaVMOption opts[25];
     opts[0].optionString = home_opt;
     opts[0].extraInfo = NULL;
     opts[1].optionString = cp_opt;
@@ -610,7 +1048,9 @@ static void *jvm_thread(void *unused) {
     opts[6].extraInfo = NULL;
     opts[7].optionString = "-Dorg.lwjgl.system.allocator=system";
     opts[7].extraInfo = NULL;
-    opts[8].optionString = "-Dorg.lwjgl.opengl.libname=libng_gl4es.so";
+    opts[8].optionString = sdl3_mode
+        ? "-Dorg.lwjgl.opengl.libname=liblitejava_gl.so"
+        : "-Dorg.lwjgl.opengl.libname=libng_gl4es.so";
     opts[8].extraInfo = NULL;
     opts[9].optionString = "-Dorg.lwjgl.freetype.libname=libfreetype.so";
     opts[9].extraInfo = NULL;
@@ -637,20 +1077,61 @@ static void *jvm_thread(void *unused) {
     opts[18].optionString = glfw_height_opt;
     opts[18].extraInfo = NULL;
 
+    char sdl_library_opt[96];
+    char vulkan_library_opt[96];
+    snprintf(sdl_library_opt, sizeof sdl_library_opt, "-Dorg.lwjgl.sdl.libname=SDL3");
+    snprintf(vulkan_library_opt, sizeof vulkan_library_opt, "-Dorg.lwjgl.vulkan.libname=vulkan");
+    opts[19].optionString = sdl_library_opt;
+    opts[19].extraInfo = NULL;
+    opts[20].optionString = vulkan_library_opt;
+    opts[20].extraInfo = NULL;
+
+    /* Keep SDL3 diagnostics actionable: reveal exact LWJGL native paths and
+     * hash/version checks when Mojang-patched Java jars load Android natives. */
+    opts[21].optionString = "-Dorg.lwjgl.util.Debug=true";
+    opts[21].extraInfo = NULL;
+    opts[22].optionString = "-Dorg.lwjgl.util.DebugLoader=true";
+    opts[22].extraInfo = NULL;
+    /* Log every GL function LWJGL fails to resolve (e.g. glVertexAttribDivisor). */
+    opts[23].optionString = "-Dorg.lwjgl.util.DebugFunctions=true";
+    opts[23].extraInfo = NULL;
+
+    /* Fabric Loader's standard client profile supplies this JVM property. */
+    char fabric_emu_opt[] = "-DFabricMcEmu= net.minecraft.client.main.Main ";
+    if (sdl3_mode) {
+        opts[24].optionString = fabric_emu_opt;
+        opts[24].extraInfo = NULL;
+    } else {
+        opts[19].optionString = fabric_emu_opt;
+        opts[19].extraInfo = NULL;
+    }
+
     char tuning_msg[240];
     snprintf(tuning_msg, sizeof tuning_msg,
              "JVM performance: Xms=%dMB Xmx=%dMB G1GC, GC workers=%d+1, CPUs=%ld",
              xms_mb, g_xmx_mb, gc_threads, online_cpus);
-    report("Pojav resolution scale: GLFW window properties match the scaled Surface.");
+    if (sdl3_mode) {
+        report("SDL3 route: GLFW properties are not used; Vulkan is preferred and OpenGL fallback is available.");
+    } else {
+        report("Pojav resolution scale: GLFW window properties match the scaled Surface.");
+    }
     report(tuning_msg);
 
     JavaVMInitArgs vm_args;
     vm_args.version = JNI_VERSION_1_6;
-    vm_args.nOptions = 19;
+    vm_args.nOptions = sdl3_mode ? 25 : 20;
     vm_args.options = opts;
     vm_args.ignoreUnrecognized = JNI_TRUE;
 
     JNIEnv *env = NULL;
+    /* Clear immediately before VM creation so HotSpot snapshots a clean environment. */
+    if (sdl3_mode && clear_sodium_pojav_markers_native() < 0) {
+        snprintf(g_result, sizeof g_result,
+                 "تعذر تنظيف متغيرات Pojav قبل إنشاء JVM الخاص بمسار SDL3");
+        report(g_result);
+        sem_post(&g_done);
+        return NULL;
+    }
     jint rc = create(&g_vm, (void **)&env, &vm_args);
     if (rc != JNI_OK || env == NULL) {
         snprintf(g_result, sizeof g_result, "JNI_CreateJavaVM أعاد الرمز %d", (int)rc);
@@ -661,11 +1142,24 @@ static void *jvm_thread(void *unused) {
 
     litejava_crash_install();   /* HotSpot has just installed its own handlers; chain on top of them */
 
+    /* Validate Sodium's actual view of the environment before any game classes load. */
+    if (sdl3_mode && verify_sodium_pojav_markers_in_vm(env) < 0) {
+        snprintf(g_result, sizeof g_result,
+                 "تم إيقاف التشغيل: JVM ما زال يرى متغيرات كشف Pojav الخاصة بـ Sodium");
+        report(g_result);
+        sem_post(&g_done);
+        (*g_vm)->DetachCurrentThread(g_vm);
+        return NULL;
+    }
+
     /* Register the embedded HotSpot VM with PojavExec before GLFW initializes.
      * Do not rely on Android ART's earlier System.loadLibrary call: each VM
      * must load the bridge through its own owning class loader.
      */
-    int pojavexec_status = load_pojavexec_for_game_vm(env);
+    int pojavexec_status = sdl3_mode ? 1 : load_pojavexec_for_game_vm(env);
+    if (sdl3_mode) {
+        report("SDL3 route: PojavExec and GLFW native initialization skipped.");
+    }
     if (pojavexec_status < 0) {
         snprintf(g_result, sizeof g_result,
                  "JVM أُنشئ لكن تعذر تحميل PojavExec داخل JVM اللعبة");
@@ -746,6 +1240,9 @@ static const char *start_once(const char *home, const char *libjvm, const char *
         dup2(fd, 1);
         dup2(fd, 2);
         close(fd);
+    }
+    if (getenv("LITEJAVA_SDL3") != NULL) {
+        log_vulkan_support();
     }
     snprintf(g_result, sizeof g_result, "لم يكتمل بعد");
     if (sem_init(&g_done, 0, 0) != 0) return "تعذر تهيئة semaphore";
@@ -856,8 +1353,17 @@ Java_com_litejava_launcher_jvm_JvmBridge_clearSurface(JNIEnv *env, jclass cls) {
 touch_queue_t g_touch = { PTHREAD_MUTEX_INITIALIZER, 0, 0, {{0, 0, 0, 0, 0}}, 427, 240, 0, 0, 0, 0 };
 
 extern jint JNICALL lwjgl_common_OnLoad(JavaVM *vm, void *reserved);
+extern int litejava_cxx_runtime_anchor(void);
 
 JNIEXPORT jint JNI_OnLoad(JavaVM *vm, void *reserved) {
+    // Force-load and validate libc++_shared before an embedded JDK (notably Java 25)
+    // attempts to dlopen libjvm.so with the same Android linker namespace.
+    if (litejava_cxx_runtime_anchor() != 1) {
+        report("Android libc++_shared runtime initialization failed");
+        return JNI_ERR;
+    }
+    report("Android libc++_shared runtime is available in the app linker namespace");
+
     char buf[32];
     snprintf(buf, sizeof buf, "%p", (void *)&g_touch);
     setenv("LITEJAVA_TOUCH", buf, 1);

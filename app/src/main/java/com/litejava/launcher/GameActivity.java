@@ -36,6 +36,7 @@ import android.widget.SeekBar;
 import android.widget.TextView;
 import android.widget.Toast;
 import com.litejava.launcher.jvm.JvmBridge;
+import org.libsdl.app.SdlBridge;
 import org.lwjgl.glfw.CallbackBridge;
 import net.kdt.pojavlaunch.utils.JREUtils;
 import com.zhayi.qookix.tauri.TauriBridge;
@@ -97,8 +98,11 @@ public class GameActivity extends Activity implements SurfaceHolder.Callback {
     private int scaleFactorPercent = SCALE_DEFAULT_PERCENT;
     private float resolutionScaleFactor = SCALE_DEFAULT_PERCENT / 100.0f;
     private String versionId = "";
+    private String instanceId = "default";
+    private String offlinePlayerName = "Player";
     private int javaVersion = 17;
     private boolean usesLwjgl3 = true;
+    private boolean usesSdl3;
     private int ramMb = 256;
     private int renderWidth;
     private int renderHeight;
@@ -108,6 +112,9 @@ public class GameActivity extends Activity implements SurfaceHolder.Callback {
     private float density;
     private float screenWdp;
     private float screenHdp;
+
+    private float hudControlScale = 1.0f;
+    private float hudControlOpacity = 1.0f;
 
     private boolean longFired;
     private boolean moved;
@@ -128,13 +135,18 @@ public class GameActivity extends Activity implements SurfaceHolder.Callback {
     };
 
     private boolean isMouseGrabbed() {
+        if (usesSdl3) return SdlBridge.isGrabbed();
         return usesLwjgl3 ? CallbackBridge.isGrabbing() : JvmBridge.isGrabbed();
     }
 
     private void setKey(int x11, boolean down) {
         if (usesLwjgl3) {
             int index = KeyTable.indexOfX11(x11);
-            if (index >= 0) CallbackBridge.sendKeycode(KeyTable.GLFW[index], down);
+            if (index >= 0) {
+                int key = KeyTable.GLFW[index];
+                if (usesSdl3) SdlBridge.sendKey(key, down);
+                else CallbackBridge.sendKeycode(key, down);
+            }
         } else {
             JvmBridge.pushKeyCode(x11, down);
         }
@@ -151,11 +163,14 @@ public class GameActivity extends Activity implements SurfaceHolder.Callback {
         else if (x11Button == 3) glfwButton = 1;
         else if (x11Button == 2) glfwButton = 2;
         else return;
-        CallbackBridge.sendMouseButton(glfwButton, down);
+        if (usesSdl3) SdlBridge.sendMouseButton(glfwButton, down);
+        else CallbackBridge.sendMouseButton(glfwButton, down);
     }
 
     private void moveCursorBy(float dx, float dy) {
-        if (usesLwjgl3) {
+        if (usesSdl3) {
+            SdlBridge.sendMouseMove(Math.round(dx), Math.round(dy));
+        } else if (usesLwjgl3) {
             CallbackBridge.moveCursorBy(dx, dy);
         } else {
             JvmBridge.pushMouseMove(Math.round(dx), Math.round(dy));
@@ -177,7 +192,8 @@ public class GameActivity extends Activity implements SurfaceHolder.Callback {
                 // The first game touch may arrive after Android's initial focus callback,
                 // so refresh GLFW focus once a real game window is already visible.
                 try {
-                    if (usesLwjgl3) CallbackBridge.setWindowFocused(true);
+                    if (usesSdl3) SdlBridge.setFocused(true);
+                    else if (usesLwjgl3) CallbackBridge.setWindowFocused(true);
                     else JvmBridge.pushFocusIn();
                 } catch (Throwable error) {
                     logGameActivity("PojavExec touch-focus refresh failed", error);
@@ -273,6 +289,7 @@ public class GameActivity extends Activity implements SurfaceHolder.Callback {
 
                 if (x >= left && x < left + joystick.getWidth()
                         && y >= top && y < top + joystick.getHeight()) {
+                    performHudHaptic(joystick);
                     joystickPointerId = e.getPointerId(index);
                     joystick.beginCentralTouch(
                             joystickPointerId, x - left, y - top);
@@ -394,8 +411,20 @@ public class GameActivity extends Activity implements SurfaceHolder.Callback {
         screenWdp = getResources().getDisplayMetrics().widthPixels / density;
         screenHdp = getResources().getDisplayMetrics().heightPixels / density;
         versionId = getIntent().getStringExtra("version_id");
+        instanceId = getIntent().getStringExtra("instance_id");
+        offlinePlayerName = getIntent().getStringExtra("offline_player_name");
+        if (offlinePlayerName == null || !offlinePlayerName.matches("[A-Za-z0-9_]{3,16}")) {
+            offlinePlayerName = "Player";
+        }
+        if (instanceId == null || !instanceId.matches("[A-Za-z0-9][A-Za-z0-9._-]{0,63}")) {
+            instanceId = "default";
+        }
         javaVersion = getIntent().getIntExtra("java_version", 17);
         usesLwjgl3 = getIntent().getBooleanExtra("uses_lwjgl3", true);
+        usesSdl3 = getIntent().getBooleanExtra("uses_sdl3", false);
+        if (usesSdl3 && !usesLwjgl3) {
+            throw new IllegalStateException("SDL3 versions must use LWJGL3.");
+        }
         ramMb = getIntent().getIntExtra("ram_mb", 512);
         scaleFactorPercent = Math.max(SCALE_MIN_PERCENT, Math.min(SCALE_MAX_PERCENT,
                 getIntent().getIntExtra("scale_factor_percent", SCALE_DEFAULT_PERCENT)));
@@ -407,6 +436,7 @@ public class GameActivity extends Activity implements SurfaceHolder.Callback {
         GameLog.start(versionId, getApplicationContext());
         prefs = getSharedPreferences(PREFS, MODE_PRIVATE);
         loadLayout();
+        applyHudPreferences();
         logGameActivity("onCreate-layout-ready", null);
 
         FrameLayout root = new FrameLayout(this);
@@ -507,23 +537,36 @@ public class GameActivity extends Activity implements SurfaceHolder.Callback {
             logGameActivity("Scaled logical/input size=" + surfaceBufferWidth + "x" + surfaceBufferHeight
                     + "; framebuffer=" + surfaceBufferWidth + "x" + surfaceBufferHeight
                     + "; factor=" + resolutionScaleFactor, null);
-            logGameActivity("before-prepare-PojavExec-renderer", null);
-            JvmBridge.prepareRendererEnvironment(getApplicationContext(), usesLwjgl3);
-            logGameActivity("after-prepare-renderer lwjgl3=" + usesLwjgl3, null);
+            if (usesSdl3) {
+                logGameActivity("before-SDL3-surface-init", null);
+                JvmBridge.prepareRendererEnvironment(getApplicationContext(), true, true);
+                if (!SdlBridge.isEnabled()) {
+                    SdlBridge.initialize(this, overlay, holder.getSurface(),
+                            surfaceBufferWidth, surfaceBufferHeight);
+                } else {
+                    SdlBridge.onSurfaceCreated(holder.getSurface());
+                    SdlBridge.onSurfaceChanged(holder, 0, surfaceBufferWidth, surfaceBufferHeight);
+                }
+                logGameActivity("SDL3 surface ready " + surfaceBufferWidth + "x" + surfaceBufferHeight, null);
+            } else {
+                logGameActivity("before-prepare-PojavExec-renderer", null);
+                JvmBridge.prepareRendererEnvironment(getApplicationContext(), usesLwjgl3);
+                logGameActivity("after-prepare-renderer lwjgl3=" + usesLwjgl3, null);
 
-            if (usesLwjgl3) {
-                logGameActivity("before-PojavExec-setWindow", null);
-                TauriBridge.nativeSetupBridgeWindow(holder.getSurface());
-                logGameActivity("after-PojavExec-setWindow", null);
-            }
+                if (usesLwjgl3) {
+                    logGameActivity("before-PojavExec-setWindow", null);
+                    TauriBridge.nativeSetupBridgeWindow(holder.getSurface());
+                    logGameActivity("after-PojavExec-setWindow", null);
+                }
 
-            logGameActivity("before-JvmBridge-setSurface", null);
-            JvmBridge.setSurface(holder.getSurface());
-            logGameActivity("after-setSurface", null);
-            if (usesLwjgl3) {
-                CallbackBridge.sendScreenSize(surfaceBufferWidth, surfaceBufferHeight);
-                logGameActivity("PojavExec logical/input size set to "
-                        + surfaceBufferWidth + "x" + surfaceBufferHeight, null);
+                logGameActivity("before-JvmBridge-setSurface", null);
+                JvmBridge.setSurface(holder.getSurface());
+                logGameActivity("after-setSurface", null);
+                if (usesLwjgl3) {
+                    CallbackBridge.sendScreenSize(surfaceBufferWidth, surfaceBufferHeight);
+                    logGameActivity("PojavExec logical/input size set to "
+                            + surfaceBufferWidth + "x" + surfaceBufferHeight, null);
+                }
             }
             surfaceReady = true;
             ensureInventoryFrame();
@@ -531,15 +574,22 @@ public class GameActivity extends Activity implements SurfaceHolder.Callback {
             rendererSurfaceInitialized = false;
             surfaceReady = false;
             logGameActivity("FAIL-renderer-surface-initialization", error);
-            if (usesLwjgl3) {
-                try { JREUtils.releaseBridgeWindow(); }
+            if (usesSdl3) {
+                try { SdlBridge.onSurfaceDestroyed(null); }
                 catch (Throwable cleanupError) {
-                    logGameActivity("FAIL-release-PojavExec-window-after-init-error", cleanupError);
+                    logGameActivity("FAIL-release-SDL3-surface-after-init-error", cleanupError);
                 }
-            }
-            try { JvmBridge.clearSurface(); }
-            catch (Throwable cleanupError) {
-                logGameActivity("FAIL-clear-LiteJava-window-after-init-error", cleanupError);
+            } else {
+                if (usesLwjgl3) {
+                    try { JREUtils.releaseBridgeWindow(); }
+                    catch (Throwable cleanupError) {
+                        logGameActivity("FAIL-release-PojavExec-window-after-init-error", cleanupError);
+                    }
+                }
+                try { JvmBridge.clearSurface(); }
+                catch (Throwable cleanupError) {
+                    logGameActivity("FAIL-clear-LiteJava-window-after-init-error", cleanupError);
+                }
             }
             showGameActivityFailure(
                     "فشل تهيئة مكتبات اللعبة: " + error.getClass().getSimpleName());
@@ -552,10 +602,14 @@ public class GameActivity extends Activity implements SurfaceHolder.Callback {
             final String v = versionId == null ? "" : versionId;
             final int j = javaVersion;
             final int r = ramMb;
-            logGameActivity("before-startFromRuntime-thread", null);
+            final int gameDisplayWidth = surfaceBufferWidth;
+            final int gameDisplayHeight = surfaceBufferHeight;
+            logGameActivity("before-startFromRuntime-thread display="
+                    + gameDisplayWidth + "x" + gameDisplayHeight, null);
             new Thread(() -> {
                 try {
-                    String result = JvmBridge.startFromRuntime(app, j, v, r);
+                    String result = JvmBridge.startFromRuntime(
+                            app, j, v, r, gameDisplayWidth, gameDisplayHeight, instanceId, offlinePlayerName);
                     logGameActivity("startFromRuntime-returned: " + result, null);
                 } catch (Throwable error) {
                     logGameActivity("FAIL-startFromRuntime", error);
@@ -591,7 +645,28 @@ public class GameActivity extends Activity implements SurfaceHolder.Callback {
                 + " scale=" + resolutionScaleFactor
                 + " expectedBuffer=" + renderWidth + "x" + renderHeight
                 + " matched=" + matchesScaledBuffer, null);
-        if (matchesScaledBuffer) initializeRendererSurface(holder);
+        if (matchesScaledBuffer) {
+            /*
+             * SDL3 keeps its own native window dimensions after first initialization.
+             * Android can resize the same Surface without calling surfaceDestroyed(),
+             * so forward every confirmed post-init size change to SDL instead of
+             * letting RenderPearl keep using a stale/minimized 1x1 surface.
+             */
+            if (usesSdl3 && rendererSurfaceInitialized && surfaceReady
+                    && SdlBridge.isEnabled()) {
+                try {
+                    JvmBridge.setDisplaySize(width, height);
+                    SdlBridge.onSurfaceChanged(holder, format, width, height);
+                    logGameActivity("SDL3 surface resized " + width + "x" + height, null);
+                } catch (Throwable error) {
+                    logGameActivity("FAIL-SDL3-surface-resize", error);
+                    showGameActivityFailure(
+                            "فشل تحديث سطح SDL3: " + error.getClass().getSimpleName());
+                }
+            } else {
+                initializeRendererSurface(holder);
+            }
+        }
     }
 
     @Override
@@ -602,25 +677,35 @@ public class GameActivity extends Activity implements SurfaceHolder.Callback {
         surfaceBufferWidth = 0;
         surfaceBufferHeight = 0;
         ensureInventoryFrame();
-        if (usesLwjgl3) {
+        if (usesSdl3) {
             try {
-                JREUtils.releaseBridgeWindow();
-                logGameActivity("surfaceDestroyed-release-PojavExec-window-complete", null);
+                SdlBridge.onSurfaceDestroyed(holder);
+                logGameActivity("surfaceDestroyed-release-SDL3-surface-complete", null);
             } catch (Throwable error) {
-                logGameActivity("FAIL-surfaceDestroyed-release-PojavExec-window", error);
+                logGameActivity("FAIL-surfaceDestroyed-release-SDL3-surface", error);
             }
-        }
-        try {
-            JvmBridge.clearSurface();
-            logGameActivity("surfaceDestroyed-clearSurface-complete", null);
-        } catch (Throwable error) {
-            logGameActivity("FAIL-surfaceDestroyed-clearSurface", error);
+        } else {
+            if (usesLwjgl3) {
+                try {
+                    JREUtils.releaseBridgeWindow();
+                    logGameActivity("surfaceDestroyed-release-PojavExec-window-complete", null);
+                } catch (Throwable error) {
+                    logGameActivity("FAIL-surfaceDestroyed-release-PojavExec-window", error);
+                }
+            }
+            try {
+                JvmBridge.clearSurface();
+                logGameActivity("surfaceDestroyed-clearSurface-complete", null);
+            } catch (Throwable error) {
+                logGameActivity("FAIL-surfaceDestroyed-clearSurface", error);
+            }
         }
     }
 
     @Override
     protected void onResume() {
         super.onResume();
+        if (usesSdl3) SdlBridge.onResume();
         logGameActivity("onResume", null);
     }
 
@@ -633,6 +718,7 @@ public class GameActivity extends Activity implements SurfaceHolder.Callback {
         } catch (Throwable error) {
             logGameActivity("FAIL-onPause-releaseAll", error);
         }
+        if (usesSdl3) SdlBridge.onPause();
         super.onPause();
         logGameActivity("onPause-exit", null);
     }
@@ -656,7 +742,8 @@ public class GameActivity extends Activity implements SurfaceHolder.Callback {
     public void onWindowFocusChanged(boolean hasFocus) {
         super.onWindowFocusChanged(hasFocus);
         try {
-            if (usesLwjgl3) CallbackBridge.setWindowFocused(hasFocus);
+            if (usesSdl3) SdlBridge.setFocused(hasFocus);
+            else if (usesLwjgl3) CallbackBridge.setWindowFocused(hasFocus);
             else if (hasFocus) JvmBridge.pushFocusIn();
         } catch (Throwable error) {
             logGameActivity("Game input focus bridge failed", error);
@@ -666,7 +753,10 @@ public class GameActivity extends Activity implements SurfaceHolder.Callback {
 
     @Override
     public void onBackPressed() {
-        if (usesLwjgl3) {
+        if (usesSdl3) {
+            SdlBridge.sendKey(256, true);
+            SdlBridge.sendKey(256, false);
+        } else if (usesLwjgl3) {
             CallbackBridge.sendKeycode(256, true);
             CallbackBridge.sendKeycode(256, false);
         } else {
@@ -717,15 +807,14 @@ public class GameActivity extends Activity implements SurfaceHolder.Callback {
         lastCameraGameX = gx;
         lastCameraGameY = gy;
         if (cameraGestureInGame) {
-            // LWJGL2 must anchor this finger before the first drag delta is applied.
-            // pushTouch(kind=1) updates tx/ty without moving the grabbed virtual cursor
-            // or pressing a mouse button, preventing a jump from a stale touch position.
             if (!usesLwjgl3) JvmBridge.pushTouch(1, gx, gy);
+        } else if (usesSdl3) {
+            SdlBridge.sendMousePosition(gx, gy);
+            SdlBridge.sendMouseButton(0, true);
         } else if (usesLwjgl3) {
             CallbackBridge.sendCursorPos(gx, gy);
             CallbackBridge.sendMouseButton(0, true);
         } else {
-            // LWJGL2 consumes X11-style pointer events from LiteJava's native event queue.
             JvmBridge.pushTouch(1, gx, gy);
         }
         longFired = false;
@@ -745,13 +834,16 @@ public class GameActivity extends Activity implements SurfaceHolder.Callback {
         int gx = gameX(v, x);
         int gy = gameY(v, y);
         if (cameraGestureInGame) {
-            if (!usesLwjgl3) JvmBridge.pushTouch(2, gx, gy);
+            if (!usesLwjgl3 && !usesSdl3) JvmBridge.pushTouch(2, gx, gy);
             if (longFired) {
                 sendMouseButton(1, false);
             } else if (allowTap && !moved && actionsEnabled) {
                 sendMouseButton(3, true);
                 sendMouseButton(3, false);
             }
+        } else if (usesSdl3) {
+            SdlBridge.sendMousePosition(gx, gy);
+            SdlBridge.sendMouseButton(0, false);
         } else if (usesLwjgl3) {
             CallbackBridge.sendCursorPos(gx, gy);
             CallbackBridge.sendMouseButton(0, false);
@@ -796,9 +888,15 @@ public class GameActivity extends Activity implements SurfaceHolder.Callback {
                     // Android may deliver repeated stationary MOVE events while a finger is held.
                     // Avoid flooding the native input queue with identical cursor updates.
                     if (gx != lastCameraGameX || gy != lastCameraGameY) {
-                        if (usesLwjgl3) {
+                        if (usesSdl3) {
                             if (cameraGestureInGame) {
-                                moveCursorBy(gx - lastCameraGameX, gy - lastCameraGameY);
+                                SdlBridge.sendMouseMove(gx - lastCameraGameX, gy - lastCameraGameY);
+                            } else {
+                                SdlBridge.sendMousePosition(gx, gy);
+                            }
+                        } else if (usesLwjgl3) {
+                            if (cameraGestureInGame) {
+                                CallbackBridge.moveCursorBy(gx - lastCameraGameX, gy - lastCameraGameY);
                             } else {
                                 CallbackBridge.sendCursorPos(gx, gy);
                             }
@@ -838,7 +936,8 @@ public class GameActivity extends Activity implements SurfaceHolder.Callback {
                     sendMouseButton(1, false);
                 }
                 if (!cameraGestureInGame) {
-                    if (usesLwjgl3) CallbackBridge.sendMouseButton(0, false);
+                    if (usesSdl3) SdlBridge.sendMouseButton(0, false);
+                    else if (usesLwjgl3) CallbackBridge.sendMouseButton(0, false);
                     else JvmBridge.pushTouch(2, lastCameraGameX, lastCameraGameY);
                 }
                 longFired = false;
@@ -879,6 +978,37 @@ public class GameActivity extends Activity implements SurfaceHolder.Callback {
     }
 
     // ---------- Layout persistence ----------
+
+    private void applyHudPreferences() {
+        if (prefs == null) return;
+        int scalePercent = Math.max(50, Math.min(150,
+                prefs.getInt("hud_control_scale_percent", 100)));
+        int opacityPercent = Math.max(10, Math.min(100,
+                prefs.getInt("hud_control_opacity_percent", 100)));
+        hudControlScale = scalePercent / 100.0f;
+        hudControlOpacity = opacityPercent / 100.0f;
+        logGameActivity("HUD preferences applied: size=" + scalePercent
+                + "% opacity=" + opacityPercent + "% vibration="
+                + prefs.getBoolean("hud_vibration_enabled", true), null);
+    }
+
+    private int controlWidthDp(Control control) {
+        int base = control.type == Control.TYPE_JOYSTICK
+                ? control.sizeDp : control.widthDp;
+        return Math.max(20, Math.min(1000, Math.round(base * hudControlScale)));
+    }
+
+    private int controlHeightDp(Control control) {
+        int base = control.type == Control.TYPE_JOYSTICK
+                ? control.sizeDp : control.heightDp;
+        return Math.max(20, Math.min(1000, Math.round(base * hudControlScale)));
+    }
+
+    private void performHudHaptic(View target) {
+        if (target == null || prefs == null
+                || !prefs.getBoolean("hud_vibration_enabled", true)) return;
+        target.performHapticFeedback(android.view.HapticFeedbackConstants.VIRTUAL_KEY);
+    }
 
     private void loadLayout() {
         controls.clear();
@@ -1003,11 +1133,10 @@ public class GameActivity extends Activity implements SurfaceHolder.Callback {
                 applyButtonIcon(b, c);
                 v = b;
             }
-            v.setAlpha(Math.max(0.10f, Math.min(1.0f, c.opacity)));
+            v.setAlpha(Math.max(0.10f, Math.min(1.0f, c.opacity * hudControlOpacity)));
             v.setOnTouchListener((vv, e) -> onControlTouch(c, vv, e));
             overlay.addView(v, new FrameLayout.LayoutParams(
-                    dp(c.type == Control.TYPE_JOYSTICK ? c.sizeDp : c.widthDp),
-                    dp(c.type == Control.TYPE_JOYSTICK ? c.sizeDp : c.heightDp)));
+                    dp(controlWidthDp(c)), dp(controlHeightDp(c))));
             views.put(c.id, v);
         }
 
@@ -1056,8 +1185,8 @@ public class GameActivity extends Activity implements SurfaceHolder.Callback {
         for (Control c : controls) {
             View v = views.get(c.id);
             if (v == null) continue;
-            int width = dp(c.type == Control.TYPE_JOYSTICK ? c.sizeDp : c.widthDp);
-            int height = dp(c.type == Control.TYPE_JOYSTICK ? c.sizeDp : c.heightDp);
+            int width = dp(controlWidthDp(c));
+            int height = dp(controlHeightDp(c));
             v.setX(c.xFrac * Math.max(0, w - width));
             v.setY(c.yFrac * Math.max(0, h - height));
         }
@@ -1103,6 +1232,7 @@ public class GameActivity extends Activity implements SurfaceHolder.Callback {
 
     private boolean onControlTouch(Control c, View v, MotionEvent e) {
         if (editMode) return onEditTouch(c, v, e);
+        if (e.getActionMasked() == MotionEvent.ACTION_DOWN) performHudHaptic(v);
         if ("settings".equals(c.id)) {
             if (e.getActionMasked() == MotionEvent.ACTION_UP) {
                 selectedControlId = c.id;

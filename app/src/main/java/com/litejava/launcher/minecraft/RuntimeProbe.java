@@ -47,8 +47,13 @@ public final class RuntimeProbe {
                 return;
             }
 
-            File javaHome = libjvm.getParentFile().getParentFile()
-                    .getParentFile().getParentFile();
+            // Java 8 may use lib/aarch64/server/libjvm.so, while Java 17+
+            // commonly uses lib/server/libjvm.so. Resolve both layouts explicitly.
+            File serverDir = libjvm.getParentFile();
+            File archOrLibDir = serverDir == null ? null : serverDir.getParentFile();
+            File libDir = archOrLibDir != null && "aarch64".equals(archOrLibDir.getName())
+                    ? archOrLibDir.getParentFile() : archOrLibDir;
+            File javaHome = libDir == null ? null : libDir.getParentFile();
             if (javaHome == null || !javaHome.isDirectory()
                     || !javaHome.getCanonicalFile().equals(root.getCanonicalFile())) {
                 log.line("تحذير: بنية مجلد libjvm.so غير مطابقة لبنية runtime المتوقعة.");

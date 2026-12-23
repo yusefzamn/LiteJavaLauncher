@@ -6,6 +6,7 @@
 #include <android/native_window.h>
 
 #include "litejava_egl.h"
+#include "liteperf.h"
 
 extern ANativeWindow *litejava_acquire_window(void);
 extern void litejava_release_window(ANativeWindow *window);
@@ -263,6 +264,8 @@ void litejava_egl_swap_buffers(void) {
 
     if (!eglSwapBuffers(g_dpy, g_surf))
         fail("eglSwapBuffers failed");
+    else
+        lp_frame_tick();
 }
 
 int litejava_egl_is_current(void) {

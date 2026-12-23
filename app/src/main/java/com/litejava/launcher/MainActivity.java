@@ -1,5 +1,9 @@
 package com.litejava.launcher;
 
+import com.litejava.launcher.minecraft.FabricInstaller;
+import com.litejava.launcher.minecraft.QuiltInstaller;
+import com.litejava.launcher.content.ModrinthClient;
+
 import android.Manifest;
 import android.app.Activity;
 import android.app.ActivityManager;
@@ -13,18 +17,28 @@ import android.os.Build;
 import android.os.Bundle;
 import android.provider.OpenableColumns;
 import android.view.View;
+import android.view.Gravity;
+import android.graphics.drawable.Drawable;
 import android.widget.ArrayAdapter;
 import android.widget.AdapterView;
 import android.widget.AutoCompleteTextView;
 import android.widget.Button;
 import android.widget.CheckBox;
 import android.widget.EditText;
+import android.widget.LinearLayout;
+import android.widget.ImageView;
 import android.widget.ProgressBar;
+import android.widget.ScrollView;
 import android.widget.SeekBar;
 import android.widget.Spinner;
 import android.widget.TextView;
 import android.widget.Toast;
+import android.text.Editable;
+import android.text.TextWatcher;
 import com.litejava.launcher.core.PathManager;
+import com.litejava.launcher.core.InstanceManager;
+import com.litejava.launcher.core.ProfileArchiveManager;
+import com.litejava.launcher.core.CosmeticLibraryManager;
 import com.litejava.launcher.minecraft.AutoRuntimeInstaller;
 import com.litejava.launcher.minecraft.MinecraftInstaller;
 import com.litejava.launcher.minecraft.RuntimeProbe;
@@ -35,6 +49,7 @@ import org.json.JSONObject;
 import java.io.File;
 import java.io.BufferedReader;
 import java.io.InputStreamReader;
+import java.io.InputStream;
 import java.io.FileInputStream;
 import java.io.FileOutputStream;
 import java.io.FileWriter;
@@ -46,13 +61,30 @@ import java.util.Date;
 import java.util.List;
 import java.util.Locale;
 import java.util.Properties;
+import java.util.zip.ZipFile;
+import java.util.zip.ZipInputStream;
+import java.util.zip.ZipEntry;
+import java.util.HashSet;
+import java.util.Set;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
-/** Single scrolling page: Java, Minecraft version, performance, account and logs. */
+/** LiteJava V2 dashboard and launcher controls. */
 public class MainActivity extends Activity {
     private static final int REQ_EXPORT_LOG = 104;
     private static final int REQ_STORAGE_PERMISSION = 705;
+    private static final int REQ_EXPORT_PROFILE = 707;
+    private static final int REQ_IMPORT_PROFILE = 708;
+    private static final int REQ_EXPORT_PROFILE_JSON = 711;
+    private static final int REQ_ADD_CONTENT = 709;
+    private String pendingContentType;
+    private String pendingContentProfileId;
+    private String pendingContentLoader;
+    private String pendingLogExportProfileId;
+    private String pendingCosmeticType;
+    private CosmeticLibraryManager cosmeticLibraryManager;
+    private String pendingProfileExportId;
+    private String pendingProfileJsonExportId;
     private static final String PREFS = "launcher_prefs";
     private static final String PREF_JAVA_SELECTION = "java_runtime_selection";
     private static final String PREF_MINECRAFT_VERSION = "minecraft_version_selection";
@@ -63,16 +95,51 @@ public class MainActivity extends Activity {
     private static final int SCALE_DEFAULT_PERCENT = 60;
     private static final String PREF_FPS_LIMIT = "fps_limit";
     private static final String PREF_FPS_VSYNC = "fps_vsync";
+    private static final String PREF_GRAPHICS_API = "graphics_api_preference";
+    private static final String PREF_HUD_CONTROL_SCALE = "hud_control_scale_percent";
+    private static final String PREF_HUD_CONTROL_OPACITY = "hud_control_opacity_percent";
+    private static final String PREF_HUD_VIBRATION = "hud_vibration_enabled";
+    private static final String PREF_HUD_TOUCH_FEEDBACK = "hud_touch_feedback";
     private static final String PREF_ACCOUNT = "account_mode";
     private static final String PREF_PLAYER = "offline_player_name";
     private static final int RAM_STEP_MB = 64;
     private static final int RAM_MIN_MB = 512;
+    private static final String CONTENT_RESERVATION_MARKER =
+            "LITEJAVA_CONTENT_TARGET_RESERVATION_V1\\n";
+    private static final String WORLD_RESERVATION_MAGIC = "LITEJAVA_WORLD_RESERVATION_V1\\n";
 
     private TextView tvDeviceInfo, tvJavaStatus, tvPlayStatus, tvRamValue, tvConfigSummary, tvLogs;
+    private TextView tvDashboardProfile, tvDashboardVersion, tvDashboardRam, tvDashboardJava;
+    private LinearLayout pageHome, pageProfiles, pageContent, pageSettings, pageLibrary;
+    private LinearLayout profileScreenContent, contentScreenContent, libraryScreenContent;
+    private TextView tvProfilesPageTitle, tvProfilesPageSubtitle;
+    private TextView tvContentPageTitle, tvContentPageSubtitle;
+    private TextView tvLibraryPageTitle, tvLibraryPageSubtitle;
+    private static final int PAGE_HOME = 0;
+    private static final int PAGE_PROFILES = 1;
+    private static final int PAGE_CONTENT = 2;
+    private static final int PAGE_SETTINGS = 3;
+    private static final int PAGE_LIBRARY = 4;
+    private static final int REQ_ADD_COSMETIC = 710;
+    private int currentPage = PAGE_HOME;
+    private String openProfileActionsId = "";
+    private String openContentCategory = "";
+    private String openModrinthCategory = "";
+    private boolean modrinthVersionsOpen = false;
+    private String modrinthActiveQuery = "";
+    private int modrinthRequestSequence = 0;
+    private boolean contentDownloadBusy = false;
+    private String modrinthBrowserProfileId = "";
     private ProgressBar javaProgress, playProgress;
     private AutoCompleteTextView versionPicker;
-    private Button btnPlay, btnRefresh, btnDiagnostics, btnExportLogs, btnClearLogs, btnShareCrashReport;
+    private Button btnPlay, btnRefresh, btnDiagnostics, btnExportLogs, btnClearLogs, btnShareCrashReport, btnSimulateCrash;
     private Button btnInstallJava, btnCheckJava;
+    private Button btnInstallFabric, btnInstallQuilt, btnManageMods, btnContentHub;
+    private ScrollView mainScroll;
+    private TextView navHome, navContent, navSettings;
+    private LinearLayout profileDock;
+    private TextView tvDockProfile, tvDockAccount;
+    private Button btnAddProfile, btnDockProfilePicker, btnDockProfileDetails;
     private Spinner javaVersionPicker;
     private TextView tvJavaVersions;
     private SeekBar seekScale;
@@ -80,44 +147,140 @@ public class MainActivity extends Activity {
     private TextView tvFpsValue;
     private SeekBar seekFps;
     private CheckBox checkVsync;
+    private Spinner graphicsApiPicker;
+    private TextView tvGraphicsApiHint;
+    private SeekBar seekHudScale, seekHudOpacity;
+    private TextView tvHudScaleValue, tvHudOpacityValue;
+    private CheckBox checkHudVibration, checkHudTouchFeedback;
     private SeekBar seekRam;
     private Spinner accountModePicker;
+    private Spinner offlineAccountsPicker;
     private EditText offlinePlayerName;
+    private final List<String> offlineAccounts = new ArrayList<>();
+    private boolean bindingOfflineAccount = false;
+    private static final String PREF_OFFLINE_ACCOUNTS = "offline_accounts_json";
+    private static final String PREF_SELECTED_OFFLINE_ACCOUNT = "offline_selected_account";
 
     private SharedPreferences prefs;
     private PathManager pathManager;
+    private InstanceManager instanceManager;
+    private static final String PREF_INSTANCE_ID = "selected_instance_id";
     private WeakDeviceConfig currentConfig;
     private int totalRamMb;
     private boolean busy;
+    private boolean versionsLoading;
     private final ExecutorService executor = Executors.newSingleThreadExecutor();
     private final ExecutorService versionExecutor = Executors.newSingleThreadExecutor();
     private final List<MinecraftInstaller.VersionInfo> versions = new ArrayList<>();
+    private volatile boolean activityDestroyed;
+
+    /** Drops asynchronous UI work once this Activity has been destroyed. */
+    private void postToUi(Runnable action) {
+        if (action == null || activityDestroyed) return;
+        runOnUiThread(() -> {
+            if (!activityDestroyed) action.run();
+        });
+    }
 
     @Override protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
         setContentView(R.layout.activity_main);
         bindViews();
 
+        // V2 profile and cosmetic roots live in shared external storage.
+        // Request the legacy storage permission before constructing their managers.
+        if (!ensureStoragePermissions()) {
+            if (tvPlayStatus != null) {
+                tvPlayStatus.setText("اسمح بصلاحية الملفات علشان نجهز بروفايلات Minecraft.");
+            }
+            return;
+        }
+
         prefs = getSharedPreferences(PREFS, MODE_PRIVATE);
         pathManager = new PathManager(getFilesDir());
         pathManager.ensureDirectoriesExist();
         totalRamMb = totalRamMb();
-
+        try {
+            instanceManager = new InstanceManager(new File(
+                    android.os.Environment.getExternalStorageDirectory(), "LiteJavaLauncher"));
+            ensureSelectedInstance();
+            cosmeticLibraryManager = new CosmeticLibraryManager(new File(
+                    android.os.Environment.getExternalStorageDirectory(), "LiteJavaLauncher"));
+        } catch (Exception error) {
+            throw new IllegalStateException("تعذر تجهيز ملفات البروفايلات: " + error.getMessage(), error);
+        }
         tvDeviceInfo.setText("Android " + Build.VERSION.RELEASE + " • " + Build.MANUFACTURER + " "
-                + Build.MODEL + "\nRAM الإجمالي: " + totalRamMb + " MB");
+                + Build.MODEL + "\nRAM الإجمالي: " + totalRamMb + " MB"
+                + "\nاضغط مطولاً هنا لإدارة البروفايلات");
+        tvDeviceInfo.setOnLongClickListener(v -> {
+            showProfileQuickPicker();
+            return true;
+        });
         setupRam();
         setupScaleFactor();
         setupFpsLimit();
+        setupGraphicsApi();
+        setupHudControlsSettings();
         setupPresets();
         setupAccount();
         setupActions();
         setupJavaManager();
+        applySelectedProfileSettingsToUi();
 
         // Restore the last selected version immediately; the online manifest may still be loading.
-        String savedVersion = prefs.getString(PREF_MINECRAFT_VERSION, "");
+        String savedVersion = profileString("minecraftVersion", "");
         if (!savedVersion.isEmpty()) versionPicker.setText(savedVersion, false);
+        refreshDashboardSummary();
+        versionPicker.addTextChangedListener(new TextWatcher() {
+            @Override public void beforeTextChanged(CharSequence s, int start, int count, int after) { }
+            @Override public void onTextChanged(CharSequence s, int start, int before, int count) {
+                if (tvDashboardVersion != null) {
+                    String value = s == null ? "" : s.toString().trim();
+                    tvDashboardVersion.setText(value.isEmpty() ? "اختار إصدار" : value);
+                }
+                refreshLoaderInstallButtons();
+                refreshDashboardSummary();
+            }
+            @Override public void afterTextChanged(Editable editable) { }
+        });
 
         appendLog("INFO", "تم تشغيل LiteJava Launcher.");
+        setBusy(true);
+        executor.execute(() -> {
+            int cleaned = 0;
+            String cleanupError = null;
+            try {
+                cleaned = instanceManager.cleanupInterruptedOperations();
+                for (String profileId : instanceManager.listInstanceIds()) {
+                    String[] contentTypes = {"mods", "resourcepacks", "shaderpacks", "saves"};
+                    for (String type : contentTypes) {
+                        try {
+                            File contentDirectory = instanceManager.getContentDirectory(profileId, type);
+                            cleaned += ModrinthClient.cleanupInterruptedInstalls(contentDirectory);
+                            cleaned += cleanupInterruptedManualImports(contentDirectory);
+                        } catch (Exception unsafeContentPath) {
+                            String warning = "Skipped interrupted content cleanup for " + type + ": "
+                                    + unsafeContentPath.getMessage();
+                            postToUi(() -> appendLogToProfile("WARN", warning, profileId));
+                        }
+                    }
+                }
+            } catch (Exception error) {
+                cleanupError = error.getMessage();
+            }
+            final int cleanedCount = cleaned;
+            final String failure = cleanupError;
+            postToUi(() -> {
+                setBusy(false);
+                if (cleanedCount > 0) {
+                    appendLog("INFO", "تم تنظيف " + cleanedCount
+                            + " عنصر مؤقت متبقي من عملية سابقة.");
+                }
+                if (failure != null) {
+                    appendLog("WARN", "تعذر تنظيف كل ملفات التجهيز المؤقتة: " + failure);
+                }
+            });
+        });
         loadVersions();
     }
 
@@ -144,12 +307,13 @@ public class MainActivity extends Activity {
         super.onRequestPermissionsResult(requestCode, permissions, grantResults);
         if (requestCode == REQ_STORAGE_PERMISSION) {
             if (hasStoragePermissions()) {
-                appendLog("INFO", "تم منح صلاحية قراءة وكتابة الملفات.");
-                loadVersions();
+                // Re-run the complete startup now that profile storage is accessible.
+                recreate();
             } else {
                 Toast.makeText(this,
-                        "يحتاج المشغّل صلاحية الملفات لتنزيل وتشغيل إصدارات Minecraft.",
+                        "لازم تسمح بصلاحية الملفات علشان المشغّل يفتح البروفايلات.",
                         Toast.LENGTH_LONG).show();
+                finish();
             }
         }
     }
@@ -175,6 +339,14 @@ public class MainActivity extends Activity {
         tvFpsValue = findViewById(R.id.tvFpsValue);
         seekFps = findViewById(R.id.seekFps);
         checkVsync = findViewById(R.id.checkVsync);
+        graphicsApiPicker = findViewById(R.id.graphicsApiPicker);
+        tvGraphicsApiHint = findViewById(R.id.tvGraphicsApiHint);
+        seekHudScale = findViewById(R.id.seekHudScale);
+        seekHudOpacity = findViewById(R.id.seekHudOpacity);
+        tvHudScaleValue = findViewById(R.id.tvHudScaleValue);
+        tvHudOpacityValue = findViewById(R.id.tvHudOpacityValue);
+        checkHudVibration = findViewById(R.id.checkHudVibration);
+        checkHudTouchFeedback = findViewById(R.id.checkHudTouchFeedback);
         accountModePicker = findViewById(R.id.accountModePicker);
         offlinePlayerName = findViewById(R.id.offlinePlayerName);
         tvLogs = findViewById(R.id.tvLogs);
@@ -182,6 +354,44 @@ public class MainActivity extends Activity {
         btnExportLogs = findViewById(R.id.btnExportLogs);
         btnClearLogs = findViewById(R.id.btnClearLogs);
         btnShareCrashReport = findViewById(R.id.btnShareCrashReport);
+        btnSimulateCrash = findViewById(R.id.btnSimulateCrash);
+        btnInstallFabric = findViewById(R.id.btnInstallFabric);
+        btnInstallQuilt = findViewById(R.id.btnInstallQuilt);
+        btnManageMods = findViewById(R.id.btnManageMods);
+        btnContentHub = findViewById(R.id.btnContentHub);
+        mainScroll = findViewById(R.id.mainScroll);
+        navHome = findViewById(R.id.navHome);
+        navContent = findViewById(R.id.navContent);
+        navSettings = findViewById(R.id.navSettings);
+        profileDock = findViewById(R.id.profileDock);
+        tvDockProfile = findViewById(R.id.tvDockProfile);
+        tvDockAccount = findViewById(R.id.tvDockAccount);
+        btnAddProfile = findViewById(R.id.btnAddProfile);
+        btnDockProfilePicker = findViewById(R.id.btnDockProfilePicker);
+        btnDockProfileDetails = findViewById(R.id.btnDockProfileDetails);
+        tvDashboardProfile = findViewById(R.id.tvDashboardProfile);
+        tvDashboardVersion = findViewById(R.id.tvDashboardVersion);
+        tvDashboardRam = findViewById(R.id.tvDashboardRam);
+        tvDashboardJava = findViewById(R.id.tvDashboardJava);
+        if (tvDashboardRam != null && tvDashboardRam.getParent() instanceof View
+                && tvDashboardRam.getParent().getParent() instanceof View) {
+            // Keep the memory value in the fixed profile dock; remove the old two-tile row.
+            ((View) tvDashboardRam.getParent().getParent()).setVisibility(View.GONE);
+        }
+        pageHome = findViewById(R.id.pageHome);
+        pageProfiles = findViewById(R.id.pageProfiles);
+        pageContent = findViewById(R.id.pageContent);
+        pageSettings = findViewById(R.id.pageSettings);
+        pageLibrary = findViewById(R.id.pageLibrary);
+        profileScreenContent = findViewById(R.id.profileScreenContent);
+        contentScreenContent = findViewById(R.id.contentScreenContent);
+        libraryScreenContent = findViewById(R.id.libraryScreenContent);
+        tvProfilesPageTitle = findViewById(R.id.tvProfilesPageTitle);
+        tvProfilesPageSubtitle = findViewById(R.id.tvProfilesPageSubtitle);
+        tvContentPageTitle = findViewById(R.id.tvContentPageTitle);
+        tvContentPageSubtitle = findViewById(R.id.tvContentPageSubtitle);
+        tvLibraryPageTitle = findViewById(R.id.tvLibraryPageTitle);
+        tvLibraryPageSubtitle = findViewById(R.id.tvLibraryPageSubtitle);
     }
 
     // ---------- Performance ----------
@@ -204,7 +414,7 @@ public class MainActivity extends Activity {
     private void setupRam() {
         int max = ramMaxMb();
         seekRam.setMax((max - RAM_MIN_MB) / RAM_STEP_MB);
-        int saved = prefs.getInt(PREF_RAM, 0);
+        int saved = selectedProfileRamMb();
         if (saved < 512) {
             saved = Math.min(recommendedRamMb(), max);
         }
@@ -217,12 +427,12 @@ public class MainActivity extends Activity {
             @Override public void onProgressChanged(SeekBar s, int p, boolean fromUser) {
                 int mb = RAM_MIN_MB + p * RAM_STEP_MB;
                 showRam(mb);
-                if (fromUser) prefs.edit().putInt(PREF_RAM, mb).apply();
+                // Persist once when the user releases the slider.
             }
             @Override public void onStartTrackingTouch(SeekBar s) { }
             @Override public void onStopTrackingTouch(SeekBar s) {
                 int mb = RAM_MIN_MB + s.getProgress() * RAM_STEP_MB;
-                prefs.edit().putInt(PREF_RAM, mb).apply();
+                saveProfileSetting("ramMb", mb);
                 appendLog("INFO", "تم حفظ حد الذاكرة: " + mb + " MB.");
             }
         });
@@ -230,11 +440,11 @@ public class MainActivity extends Activity {
 
     /** Continuous Pojav-style factor applied to the measured full-screen SurfaceView. */
     private void setupScaleFactor() {
-        int saved = prefs.getInt(PREF_SCALE_FACTOR,
-                prefs.getInt("render_scale_percent", SCALE_DEFAULT_PERCENT));
+        int saved = profileInt("resolutionScalePercent", SCALE_DEFAULT_PERCENT);
         saved = Math.max(SCALE_MIN_PERCENT, Math.min(SCALE_MAX_PERCENT, saved));
         // One-time migration from the former discrete resolution selector.
         prefs.edit().putInt(PREF_SCALE_FACTOR, saved).remove("render_scale_percent").apply();
+        saveProfileSetting("resolutionScalePercent", saved);
         seekScale.setMax(SCALE_MAX_PERCENT - SCALE_MIN_PERCENT);
         seekScale.setProgress(saved - SCALE_MIN_PERCENT);
         updateScaleFactorValue(saved);
@@ -242,13 +452,13 @@ public class MainActivity extends Activity {
             @Override public void onProgressChanged(SeekBar bar, int progress, boolean fromUser) {
                 int percent = SCALE_MIN_PERCENT + progress;
                 updateScaleFactorValue(percent);
-                if (fromUser) prefs.edit().putInt(PREF_SCALE_FACTOR, percent).apply();
+                // Persist once when the user releases the slider.
             }
             @Override public void onStartTrackingTouch(SeekBar bar) { }
             @Override public void onStopTrackingTouch(SeekBar bar) {
                 int percent = SCALE_MIN_PERCENT + bar.getProgress();
-                prefs.edit().putInt(PREF_SCALE_FACTOR, percent).apply();
-                appendLog("INFO", "تم حفظ Scale Factor: " + percent + "% ("
+                saveProfileSetting("resolutionScalePercent", percent);
+                appendLog("INFO", "تم حفظ عامل التحجيم: " + percent + "% ("
                         + String.format(Locale.US, "%.2fx", percent / 100.0f) + ").");
             }
         });
@@ -257,13 +467,14 @@ public class MainActivity extends Activity {
     private void updateScaleFactorValue(int percent) {
         tvScaleValue.setText(String.format(Locale.US,
                 "عامل تحجيم العرض: %d%% (%.2fx)", percent, percent / 100.0f));
+        seekScale.setContentDescription("عامل تحجيم العرض: " + percent + " بالمئة");
     }
 
     private static final int[] FPS_LIMITS = {30, 45, 60, 90, 120, 260};
 
     private void setupFpsLimit() {
         seekFps.setMax(FPS_LIMITS.length - 1);
-        int savedFps = prefs.getInt(PREF_FPS_LIMIT, 45);
+        int savedFps = profileInt("fpsLimit", 45);
         int selected = 1;
         for (int i = 0; i < FPS_LIMITS.length; i++) {
             if (FPS_LIMITS[i] == savedFps) {
@@ -272,7 +483,7 @@ public class MainActivity extends Activity {
             }
         }
         seekFps.setProgress(selected);
-        checkVsync.setChecked(prefs.getBoolean(PREF_FPS_VSYNC, false));
+        checkVsync.setChecked(profileBoolean("fpsVsync", false));
         updateFpsSummary();
 
         seekFps.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
@@ -281,7 +492,7 @@ public class MainActivity extends Activity {
                 int index = Math.max(0, Math.min(FPS_LIMITS.length - 1, progress));
                 int fps = FPS_LIMITS[index];
                 updateFpsSummary();
-                if (fromUser) prefs.edit().putInt(PREF_FPS_LIMIT, fps).apply();
+                // Persist once when the user releases the slider.
             }
 
             @Override public void onStartTrackingTouch(SeekBar seekBar) { }
@@ -289,19 +500,89 @@ public class MainActivity extends Activity {
             @Override public void onStopTrackingTouch(SeekBar seekBar) {
                 int fps = FPS_LIMITS[Math.max(0,
                         Math.min(FPS_LIMITS.length - 1, seekBar.getProgress()))];
-                prefs.edit().putInt(PREF_FPS_LIMIT, fps).apply();
+                saveProfileSetting("fpsLimit", fps);
                 appendLog("INFO", "تم حفظ حد الإطارات: "
-                        + (fps == 260 ? "Unlimited" : fps + " FPS") + ".");
+                        + (fps == 260 ? "مفتوح" : fps + " FPS") + ".");
             }
         });
 
         checkVsync.setOnCheckedChangeListener((button, checked) -> {
-            prefs.edit().putBoolean(PREF_FPS_VSYNC, checked).apply();
+            saveProfileSetting("fpsVsync", checked);
             updateFpsSummary();
             appendLog("INFO", checked
                     ? "تم تفعيل VSync؛ معدل العرض سيتبع تحديث الشاشة."
                     : "تم إيقاف VSync؛ سيُستخدم حد FPS المختار.");
         });
+    }
+
+    private static final String[] GRAPHICS_API_VALUES = {"auto", "opengl", "vulkan"};
+
+    private void setupGraphicsApi() {
+        String[] labels = {
+                "تلقائي (موصى به)",
+                "يفضّل OpenGL",
+                "يفضّل Vulkan"
+        };
+        ArrayAdapter<String> adapter = new ArrayAdapter<>(
+                this, android.R.layout.simple_spinner_item, labels);
+        adapter.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item);
+        graphicsApiPicker.setAdapter(adapter);
+        graphicsApiPicker.setContentDescription(
+                "اختيار واجهة الرسوميات المفضلة للعبة: تلقائي أو OpenGL أو Vulkan.");
+
+        String saved = profileString("graphicsApi", "auto");
+        int selected = 0;
+        for (int i = 0; i < GRAPHICS_API_VALUES.length; i++) {
+            if (GRAPHICS_API_VALUES[i].equals(saved)) {
+                selected = i;
+                break;
+            }
+        }
+        graphicsApiPicker.setSelection(selected);
+        updateGraphicsApiHint(selected);
+
+        graphicsApiPicker.setOnItemSelectedListener(new AdapterView.OnItemSelectedListener() {
+            @Override public void onItemSelected(AdapterView<?> parent, View view,
+                                                 int position, long id) {
+                int index = Math.max(0, Math.min(GRAPHICS_API_VALUES.length - 1, position));
+                String value = GRAPHICS_API_VALUES[index];
+                saveProfileSetting("graphicsApi", value);
+                updateGraphicsApiHint(index);
+                appendLog("INFO", "تم حفظ تفضيل واجهة الرسوميات: " + value
+                        + " (يُطبّق عند تشغيل Minecraft).");
+            }
+
+            @Override public void onNothingSelected(AdapterView<?> parent) { }
+        });
+    }
+
+    private void updateGraphicsApiHint(int position) {
+        int vulkanVersion = 0;
+        android.content.pm.FeatureInfo[] features = getPackageManager().getSystemAvailableFeatures();
+        if (features != null) {
+            for (android.content.pm.FeatureInfo feature : features) {
+                if ("android.hardware.vulkan.version".equals(feature.name)) {
+                    vulkanVersion = feature.version;
+                    break;
+                }
+            }
+        }
+        int vulkan12 = (1 << 22) | (2 << 12);
+        boolean supportsVulkan12 = vulkanVersion >= vulkan12;
+
+        if (position == 1) {
+            tvGraphicsApiHint.setText("يفضّل OpenGL. قد تجرب اللعبة Vulkan كبديل إذا تعذّر إنشاء جهاز الرسوميات. يتطلب إعادة تشغيل اللعبة.");
+        } else if (position == 2) {
+            tvGraphicsApiHint.setText(supportsVulkan12
+                    ? "يفضّل Vulkan. قد تجرب اللعبة OpenGL كبديل إذا تعذّر إنشاء جهاز الرسوميات. يتطلب إعادة تشغيل اللعبة."
+                    : "تحذير: الجهاز لا يعلن دعم Vulkan 1.2 المطلوب لـ Minecraft 26.4 (الإصدار المكتشف 0x"
+                            + Integer.toHexString(vulkanVersion)
+                            + "). قد يفشل هذا الاختيار؛ يُفضّل تلقائي أو OpenGL.");
+        } else {
+            tvGraphicsApiHint.setText(supportsVulkan12
+                    ? "تلقائي: يستخدم تفضيل Minecraft الافتراضي (Vulkan) على هذا الجهاز، مع السماح بالواجهة البديلة عند الفشل. يتطلب إعادة تشغيل اللعبة."
+                    : "تلقائي: جهازك لا يعلن دعم Vulkan 1.2؛ سيُفضّل اللانشر OpenGL بدل بدء Vulkan. قد تجرب اللعبة الواجهة البديلة إذا تعذّر إنشاء جهاز الرسوميات. يتطلب إعادة التشغيل.");
+        }
     }
 
     private void updateFpsSummary() {
@@ -311,15 +592,66 @@ public class MainActivity extends Activity {
         if (vsync) {
             tvFpsValue.setText("مزامنة الشاشة مفعّلة — الحد يتبع معدل تحديث الشاشة.");
         } else if (fps == 260) {
-            tvFpsValue.setText("حد الإطارات: مفتوح (Unlimited)");
+            tvFpsValue.setText("حد الإطارات: مفتوح");
         } else {
             tvFpsValue.setText("حد الإطارات: " + fps + " FPS");
         }
-        seekFps.setEnabled(!vsync);
+        seekFps.setEnabled(!vsync && !busy);
+        seekFps.setContentDescription(vsync
+                ? "محدد الإطارات متوقف لأن مزامنة الشاشة مفعّلة."
+                : "محدد الإطارات، " + (fps == 260 ? "مفتوح" : fps + " إطار في الثانية"));
     }
 
     private void showRam(int mb) {
         tvRamValue.setText("حد الذاكرة للعبة: " + mb + " MB");
+        seekRam.setContentDescription("الرام المخصصة للعبة: " + mb + " ميجابايت");
+    }
+
+    private void setupHudControlsSettings() {
+        if (seekHudScale == null || seekHudOpacity == null
+                || tvHudScaleValue == null || tvHudOpacityValue == null
+                || checkHudVibration == null || checkHudTouchFeedback == null) return;
+
+        int savedScale = Math.max(50, Math.min(150,
+                prefs.getInt(PREF_HUD_CONTROL_SCALE, 100)));
+        seekHudScale.setMax(100);
+        seekHudScale.setProgress(savedScale - 50);
+        tvHudScaleValue.setText("حجم الأزرار: " + savedScale + "%");
+        seekHudScale.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
+            @Override public void onProgressChanged(SeekBar bar, int progress, boolean fromUser) {
+                int value = 50 + progress;
+                tvHudScaleValue.setText("حجم الأزرار: " + value + "%");
+                if (fromUser) prefs.edit().putInt(PREF_HUD_CONTROL_SCALE, value).apply();
+            }
+            @Override public void onStartTrackingTouch(SeekBar bar) { }
+            @Override public void onStopTrackingTouch(SeekBar bar) { }
+        });
+
+        int savedOpacity = Math.max(10, Math.min(100,
+                prefs.getInt(PREF_HUD_CONTROL_OPACITY, 100)));
+        seekHudOpacity.setMax(90);
+        seekHudOpacity.setProgress(savedOpacity - 10);
+        tvHudOpacityValue.setText("شفافية الأزرار: " + savedOpacity + "%");
+        seekHudOpacity.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
+            @Override public void onProgressChanged(SeekBar bar, int progress, boolean fromUser) {
+                int value = 10 + progress;
+                tvHudOpacityValue.setText("شفافية الأزرار: " + value + "%");
+                if (fromUser) prefs.edit().putInt(PREF_HUD_CONTROL_OPACITY, value).apply();
+            }
+            @Override public void onStartTrackingTouch(SeekBar bar) { }
+            @Override public void onStopTrackingTouch(SeekBar bar) { }
+        });
+
+        checkHudVibration.setChecked(prefs.getBoolean(PREF_HUD_VIBRATION, true));
+        checkHudVibration.setOnCheckedChangeListener((button, checked) -> {
+            prefs.edit().putBoolean(PREF_HUD_VIBRATION, checked).apply();
+            appendLog("INFO", checked ? "تم تفعيل اهتزاز أزرار اللمس." : "تم إيقاف اهتزاز أزرار اللمس.");
+        });
+        checkHudTouchFeedback.setChecked(prefs.getBoolean(PREF_HUD_TOUCH_FEEDBACK, false));
+        checkHudTouchFeedback.setOnCheckedChangeListener((button, checked) -> {
+            prefs.edit().putBoolean(PREF_HUD_TOUCH_FEEDBACK, checked).apply();
+            appendLog("INFO", checked ? "تم تفعيل التأثير البصري عند الضغط." : "تم إيقاف التأثير البصري عند الضغط.");
+        });
     }
 
     private void setupPresets() {
@@ -353,30 +685,235 @@ public class MainActivity extends Activity {
     // ---------- Account ----------
 
     private void setupAccount() {
-        ArrayAdapter<String> adapter = new ArrayAdapter<>(this,
+        ArrayAdapter<String> modeAdapter = new ArrayAdapter<>(this,
                 android.R.layout.simple_spinner_item,
-                new String[] {"لاعب محلي (Offline)", "تسجيل Microsoft"});
-        adapter.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item);
-        accountModePicker.setAdapter(adapter);
-        accountModePicker.setSelection(prefs.getInt(PREF_ACCOUNT, 0));
-        offlinePlayerName.setText(prefs.getString(PREF_PLAYER, ""));
+                new String[] {"لاعب محلي (Offline)"});
+        modeAdapter.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item);
+        accountModePicker.setAdapter(modeAdapter);
+        accountModePicker.setSelection(0);
+        accountModePicker.setContentDescription(
+                "طريقة حساب اللعبة. الوضع المتاح حاليًا هو لاعب محلي Offline.");
+        offlinePlayerName.setContentDescription(
+                "اسم لاعب Offline، من 3 إلى 16 حرفًا إنجليزيًا أو رقمًا أو شرطة سفلية.");
+        prefs.edit().putInt(PREF_ACCOUNT, 0).apply();
+        loadOfflineAccounts();
+
+        TextView accountModeHint = new TextView(this);
+        accountModeHint.setText("تسجيل Microsoft لسه مش متاح. تقدر تستخدم أكتر من حساب Offline وتبدّل بينهم.");
+        accountModeHint.setTextColor(0xFF91AA99);
+        accountModeHint.setTextSize(11);
+        accountModeHint.setPadding(0, uiDp(6), 0, uiDp(2));
+        ((LinearLayout) offlinePlayerName.getParent()).addView(accountModeHint,
+                ((LinearLayout) offlinePlayerName.getParent()).indexOfChild(offlinePlayerName) + 1);
+
+        LinearLayout accountCard = (LinearLayout) offlinePlayerName.getParent();
+        TextView accountLabel = new TextView(this);
+        accountLabel.setText("الحسابات المحفوظة");
+        accountLabel.setTextColor(android.graphics.Color.rgb(138, 233, 173));
+        accountLabel.setTextSize(13);
+        accountLabel.setPadding(0, uiDp(14), 0, uiDp(5));
+        accountCard.addView(accountLabel);
+
+        offlineAccountsPicker = new Spinner(this);
+        offlineAccountsPicker.setBackgroundResource(R.drawable.bg_input_minecraft);
+        offlineAccountsPicker.setPadding(uiDp(10), 0, uiDp(10), 0);
+        offlineAccountsPicker.setContentDescription("اختيار حساب Offline محفوظ.");
+        accountCard.addView(offlineAccountsPicker, new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, uiDp(48)));
+
+        LinearLayout accountActions = new LinearLayout(this);
+        accountActions.setOrientation(LinearLayout.HORIZONTAL);
+        accountActions.setPadding(0, uiDp(8), 0, 0);
+        Button addAccount = createScreenButton("＋ إضافة حساب", true, v -> showAddOfflineAccountDialog());
+        Button deleteAccount = createScreenButton("حذف الحساب", false, v -> confirmDeleteOfflineAccount());
+        LinearLayout.LayoutParams actionParams = new LinearLayout.LayoutParams(0, uiDp(44), 1f);
+        actionParams.rightMargin = uiDp(5);
+        accountActions.addView(addAccount, actionParams);
+        LinearLayout.LayoutParams deleteParams = new LinearLayout.LayoutParams(0, uiDp(44), 1f);
+        deleteParams.leftMargin = uiDp(5);
+        accountActions.addView(deleteAccount, deleteParams);
+        accountCard.addView(accountActions);
+
+        refreshOfflineAccountPicker();
+        offlinePlayerName.setText(prefs.getString(PREF_SELECTED_OFFLINE_ACCOUNT,
+                offlineAccounts.get(0)));
         offlinePlayerName.setEnabled(accountModePicker.getSelectedItemPosition() == 0);
+        offlineAccountsPicker.setEnabled(accountModePicker.getSelectedItemPosition() == 0);
+        addAccount.setEnabled(accountModePicker.getSelectedItemPosition() == 0);
+        deleteAccount.setEnabled(accountModePicker.getSelectedItemPosition() == 0);
         accountModePicker.setOnItemSelectedListener(new AdapterView.OnItemSelectedListener() {
             @Override public void onItemSelected(AdapterView<?> parent, View view, int pos, long id) {
                 prefs.edit().putInt(PREF_ACCOUNT, pos).apply();
-                offlinePlayerName.setEnabled(pos == 0);
+                boolean offline = pos == 0;
+                offlinePlayerName.setEnabled(offline);
+                offlineAccountsPicker.setEnabled(offline);
+                addAccount.setEnabled(offline);
+                deleteAccount.setEnabled(offline);
+            }
+            @Override public void onNothingSelected(AdapterView<?> parent) { }
+        });
+        offlineAccountsPicker.setOnItemSelectedListener(new AdapterView.OnItemSelectedListener() {
+            @Override public void onItemSelected(AdapterView<?> parent, View view, int position, long id) {
+                if (bindingOfflineAccount || position < 0 || position >= offlineAccounts.size()) return;
+                saveOfflinePlayerName();
+                String selected = offlineAccounts.get(position);
+                prefs.edit().putString(PREF_SELECTED_OFFLINE_ACCOUNT, selected)
+                        .putString(PREF_PLAYER, selected).apply();
+                bindingOfflineAccount = true;
+                offlinePlayerName.setText(selected);
+                bindingOfflineAccount = false;
+                updateProfileDockSummary();
             }
             @Override public void onNothingSelected(AdapterView<?> parent) { }
         });
         offlinePlayerName.setOnFocusChangeListener((v, hasFocus) -> {
-            if (!hasFocus) saveOfflinePlayerName();
+            if (!hasFocus && !bindingOfflineAccount) saveOfflinePlayerName();
         });
     }
 
+    private void loadOfflineAccounts() {
+        offlineAccounts.clear();
+        String raw = prefs.getString(PREF_OFFLINE_ACCOUNTS, "");
+        if (!raw.isEmpty()) {
+            try {
+                JSONArray saved = new JSONArray(raw);
+                for (int i = 0; i < saved.length(); i++) {
+                    String name = saved.optString(i, "").trim();
+                    if (isValidOfflineName(name) && !offlineAccounts.contains(name)) offlineAccounts.add(name);
+                }
+            } catch (Exception ignored) { }
+        }
+        String legacy = prefs.getString(PREF_PLAYER, "").trim();
+        if (offlineAccounts.isEmpty() && isValidOfflineName(legacy)) offlineAccounts.add(legacy);
+        if (offlineAccounts.isEmpty()) offlineAccounts.add("Player");
+        String selected = prefs.getString(PREF_SELECTED_OFFLINE_ACCOUNT, legacy);
+        if (!offlineAccounts.contains(selected)) selected = offlineAccounts.get(0);
+        prefs.edit().putString(PREF_SELECTED_OFFLINE_ACCOUNT, selected)
+                .putString(PREF_PLAYER, selected).apply();
+        persistOfflineAccounts();
+    }
+
+    private boolean isValidOfflineName(String name) {
+        return name != null && name.matches("[A-Za-z0-9_]{3,16}");
+    }
+
+    private static boolean containsControlCharacters(String value) {
+        if (value == null) return true;
+        for (int i = 0; i < value.length(); i++) {
+            if (Character.isISOControl(value.charAt(i))) return true;
+        }
+        return false;
+    }
+
+    private void persistOfflineAccounts() {
+        JSONArray saved = new JSONArray();
+        for (String name : offlineAccounts) saved.put(name);
+        prefs.edit().putString(PREF_OFFLINE_ACCOUNTS, saved.toString()).apply();
+    }
+
+    private void refreshOfflineAccountPicker() {
+        if (offlineAccountsPicker == null) return;
+        ArrayAdapter<String> adapter = new ArrayAdapter<>(this,
+                android.R.layout.simple_spinner_item, new ArrayList<>(offlineAccounts));
+        adapter.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item);
+        bindingOfflineAccount = true;
+        offlineAccountsPicker.setAdapter(adapter);
+        String selected = prefs.getString(PREF_SELECTED_OFFLINE_ACCOUNT, offlineAccounts.get(0));
+        int index = offlineAccounts.indexOf(selected);
+        offlineAccountsPicker.setSelection(Math.max(0, index));
+        bindingOfflineAccount = false;
+    }
+
+    private void showAddOfflineAccountDialog() {
+        EditText nameInput = new EditText(this);
+        nameInput.setSingleLine(true);
+        nameInput.setMaxLines(1);
+        nameInput.setFilters(new android.text.InputFilter[] {
+                new android.text.InputFilter.LengthFilter(16)
+        });
+        nameInput.setHint("مثال: Steve_2026");
+        nameInput.setInputType(android.text.InputType.TYPE_CLASS_TEXT
+                | android.text.InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS);
+        nameInput.setTextColor(android.graphics.Color.WHITE);
+        nameInput.setHintTextColor(android.graphics.Color.GRAY);
+        int pad = uiDp(18);
+        nameInput.setPadding(pad, uiDp(12), pad, uiDp(12));
+        new AlertDialog.Builder(this)
+                .setTitle("إضافة حساب Offline")
+                .setMessage("اكتب اسم من 3 إلى 16 حرف إنجليزي أو رقم أو _")
+                .setView(nameInput)
+                .setNegativeButton("إلغاء", null)
+                .setPositiveButton("إضافة", (dialog, which) -> {
+                    String name = nameInput.getText().toString().trim();
+                    if (!isValidOfflineName(name)) {
+                        Toast.makeText(this, "الاسم لازم يكون من 3 إلى 16 حرف إنجليزي أو رقم أو _", Toast.LENGTH_LONG).show();
+                        return;
+                    }
+                    if (offlineAccounts.contains(name)) {
+                        Toast.makeText(this, "الحساب ده موجود بالفعل.", Toast.LENGTH_SHORT).show();
+                        return;
+                    }
+                    offlineAccounts.add(name);
+                    prefs.edit().putString(PREF_SELECTED_OFFLINE_ACCOUNT, name)
+                            .putString(PREF_PLAYER, name).apply();
+                    persistOfflineAccounts();
+                    refreshOfflineAccountPicker();
+                    offlinePlayerName.setText(name);
+                    updateProfileDockSummary();
+                    appendLog("INFO", "تمت إضافة حساب Offline: " + name);
+                }).show();
+    }
+
+    private void confirmDeleteOfflineAccount() {
+        String selected = prefs.getString(PREF_SELECTED_OFFLINE_ACCOUNT, "");
+        if (offlineAccounts.size() <= 1) {
+            Toast.makeText(this, "لازم تسيب حساب Offline واحد على الأقل.", Toast.LENGTH_SHORT).show();
+            return;
+        }
+        new AlertDialog.Builder(this)
+                .setTitle("حذف حساب Offline")
+                .setMessage("متأكد إنك عايز تحذف الحساب " + selected + " من قائمة اللانشر؟")
+                .setNegativeButton("إلغاء", null)
+                .setPositiveButton("حذف", (dialog, which) -> {
+                    offlineAccounts.remove(selected);
+                    String next = offlineAccounts.get(0);
+                    prefs.edit().putString(PREF_SELECTED_OFFLINE_ACCOUNT, next)
+                            .putString(PREF_PLAYER, next).apply();
+                    persistOfflineAccounts();
+                    refreshOfflineAccountPicker();
+                    offlinePlayerName.setText(next);
+                    updateProfileDockSummary();
+                    appendLog("INFO", "تم حذف حساب Offline من القائمة: " + selected);
+                }).show();
+    }
+
     private void saveOfflinePlayerName() {
+        if (bindingOfflineAccount || offlineAccounts.isEmpty()) return;
         String name = offlinePlayerName.getText().toString().trim();
-        if (name.length() > 16) name = name.substring(0, 16);
-        prefs.edit().putString(PREF_PLAYER, name).apply();
+        String selected = prefs.getString(PREF_SELECTED_OFFLINE_ACCOUNT, offlineAccounts.get(0));
+        if (!isValidOfflineName(name)) {
+            bindingOfflineAccount = true;
+            offlinePlayerName.setText(selected);
+            bindingOfflineAccount = false;
+            return;
+        }
+        int index = offlineAccounts.indexOf(selected);
+        if (index >= 0 && !selected.equals(name)) {
+            if (offlineAccounts.contains(name)) {
+                Toast.makeText(this, "الاسم ده مستخدم في حساب تاني.", Toast.LENGTH_SHORT).show();
+                offlinePlayerName.setText(selected);
+                return;
+            }
+            offlineAccounts.set(index, name);
+            prefs.edit().putString(PREF_SELECTED_OFFLINE_ACCOUNT, name)
+                    .putString(PREF_PLAYER, name).apply();
+            persistOfflineAccounts();
+            refreshOfflineAccountPicker();
+            updateProfileDockSummary();
+            appendLog("INFO", "تم تحديث اسم حساب Offline إلى " + name);
+        } else {
+            prefs.edit().putString(PREF_PLAYER, selected).apply();
+        }
     }
 
     // ---------- Actions ----------
@@ -384,21 +921,2359 @@ public class MainActivity extends Activity {
     private void setupActions() {
         btnRefresh.setOnClickListener(v -> loadVersions());
         btnPlay.setOnClickListener(v -> playSelected());
+        btnInstallFabric.setOnClickListener(v -> installFabricForSelectedVersion());
+        btnInstallQuilt.setOnClickListener(v -> installQuiltForSelectedVersion());
+        btnManageMods.setOnClickListener(v -> {
+            showLauncherPage(PAGE_CONTENT);
+            showContentCategory("mods");
+        });
+        navHome.setOnClickListener(v -> showLauncherPage(PAGE_HOME));
+        navContent.setOnClickListener(v -> {
+            showLauncherPage(PAGE_CONTENT);
+            showContentHub();
+        });
+        navSettings.setOnClickListener(v -> showLauncherPage(PAGE_SETTINGS));
+        btnContentHub.setOnClickListener(v -> {
+            showLauncherPage(PAGE_CONTENT);
+            showContentHub();
+        });
+        if (btnAddProfile != null) btnAddProfile.setOnClickListener(v -> showCreateProfileDialog());
+        if (btnDockProfilePicker != null) btnDockProfilePicker.setOnClickListener(v -> showProfileQuickPicker());
+        if (btnDockProfileDetails != null) btnDockProfileDetails.setOnClickListener(v -> showProfileIsolationDetails());
+        selectNavigation(navHome);
         btnDiagnostics.setOnClickListener(v -> runDiagnostics());
         btnInstallJava.setOnClickListener(v -> installSelectedJava());
         btnCheckJava.setOnClickListener(v -> runDiagnostics());
         btnExportLogs.setOnClickListener(v -> chooseLogExport());
-        btnClearLogs.setOnClickListener(v -> clearLogs());
+        btnClearLogs.setOnClickListener(v -> confirmClearLogs());
         btnShareCrashReport.setOnClickListener(v -> confirmShareCrashReport());
+        if (btnSimulateCrash != null) btnSimulateCrash.setOnClickListener(v -> simulateCrashForLogs());
+    }
+
+
+    private int profileAccentColor() {
+        String loader = "vanilla";
+        try {
+            JSONObject metadata = instanceManager.getMetadata(
+                    prefs.getString(PREF_INSTANCE_ID, "default"));
+            loader = metadata.optString("loader", "vanilla").toLowerCase(Locale.ROOT);
+        } catch (Exception ignored) { }
+        switch (loader) {
+            case "fabric": return 0xFF36E69A;
+            case "forge": return 0xFF37C7FF;
+            case "neoforge": return 0xFFFF963D;
+            case "quilt": return 0xFFB78CFF;
+            default: return 0xFF9DB8A5;
+        }
+    }
+
+    private void updateProfileDockSummary() {
+        if (tvDockProfile == null || tvDockAccount == null || prefs == null) return;
+        tvDockProfile.setText(currentProfileDisplayName());
+        String account = prefs.getString(PREF_SELECTED_OFFLINE_ACCOUNT, "Player");
+        tvDockAccount.setText("Offline: " + account + "  •  "
+                + selectedProfileRamMb() + " MB RAM");
+        tvDockAccount.setTextColor(profileAccentColor());
+    }
+
+    private void applyLoaderAccent() {
+        int accent = profileAccentColor();
+        if (btnPlay != null) {
+            android.graphics.drawable.GradientDrawable playBackground =
+                    new android.graphics.drawable.GradientDrawable(
+                            android.graphics.drawable.GradientDrawable.Orientation.LEFT_RIGHT,
+                            new int[] {accent, accent});
+            playBackground.setCornerRadius(uiDp(17));
+            playBackground.setStroke(uiDp(1), 0x66FFFFFF);
+            btnPlay.setBackground(playBackground);
+            btnPlay.setTextColor(0xFF07150D);
+            String version = versionPicker == null ? "" : versionPicker.getText().toString().trim();
+            if (version.isEmpty()) version = "اختار إصدار";
+            String loader = "Vanilla";
+            try {
+                String raw = instanceManager.getMetadata(
+                        prefs.getString(PREF_INSTANCE_ID, "default"))
+                        .optString("loader", "vanilla");
+                loader = raw.substring(0, 1).toUpperCase(Locale.ROOT) + raw.substring(1);
+            } catch (Exception ignored) { }
+            btnPlay.setText("▶  شغّل اللعبة\nMinecraft " + version + "  •  " + loader);
+        }
+        if (btnAddProfile != null) {
+            android.graphics.drawable.GradientDrawable addBackground =
+                    new android.graphics.drawable.GradientDrawable();
+            addBackground.setColor(accent);
+            addBackground.setCornerRadius(uiDp(13));
+            btnAddProfile.setBackground(addBackground);
+            btnAddProfile.setTextColor(0xFF07150D);
+        }
+        if (btnDockProfilePicker != null) btnDockProfilePicker.setTextColor(accent);
+        if (btnDockProfileDetails != null) btnDockProfileDetails.setTextColor(accent);
+        TextView activeTab = currentPage == PAGE_SETTINGS ? navSettings
+                : currentPage == PAGE_CONTENT || currentPage == PAGE_LIBRARY ? navContent : navHome;
+        if (activeTab != null) selectNavigation(activeTab);
+    }
+
+    private void showProfileQuickPicker() {
+        if (instanceManager == null) return;
+        try {
+            List<String> ids = instanceManager.listInstanceIds();
+            if (ids.isEmpty()) {
+                Toast.makeText(this, "لسه مفيش بروفايلات محفوظة.", Toast.LENGTH_SHORT).show();
+                return;
+            }
+            String[] labels = new String[ids.size()];
+            String selected = prefs.getString(PREF_INSTANCE_ID, "default");
+            for (int i = 0; i < ids.size(); i++) {
+                String id = ids.get(i);
+                JSONObject metadata = instanceManager.getMetadata(id);
+                String name = metadata.optString("name", id);
+                String version = metadata.optString("minecraftVersion", "بدون إصدار");
+                String loader = metadata.optString("loader", "vanilla");
+                labels[i] = (id.equals(selected) ? "✓  " : "") + name
+                        + "  •  " + version + "  •  " + loader;
+            }
+            new AlertDialog.Builder(this)
+                    .setTitle("اختار بروفايل")
+                    .setItems(labels, (dialog, which) -> {
+                        String id = ids.get(which);
+                        prefs.edit().putString(PREF_INSTANCE_ID, id).apply();
+                        applySelectedProfileSettingsToUi();
+                        if (currentPage == PAGE_CONTENT) showContentHub();
+                        else if (currentPage == PAGE_LIBRARY) {
+                            showCosmeticLibrary(CosmeticLibraryManager.SKINS);
+                        }
+                        appendLog("INFO", "تم اختيار البروفايل: " + id);
+                    })
+                    .setPositiveButton("استيراد ZIP", (dialog, which) -> chooseProfileImport())
+                    .setNeutralButton("＋ بروفايل جديد", (dialog, which) -> showCreateProfileDialog())
+                    .setNegativeButton("إغلاق", null)
+                    .show();
+        } catch (Exception error) {
+            Toast.makeText(this, "تعذر عرض البروفايلات: " + error.getMessage(),
+                    Toast.LENGTH_LONG).show();
+        }
+    }
+
+    private void showCreateProfileDialog() {
+        if (instanceManager == null) return;
+        LinearLayout form = new LinearLayout(this);
+        form.setOrientation(LinearLayout.VERTICAL);
+        int pad = uiDp(18);
+        form.setPadding(pad, uiDp(6), pad, 0);
+
+        EditText name = new EditText(this);
+        name.setSingleLine(true);
+        name.setHint("اسم البروفايل");
+        name.setTextColor(0xFFFFFFFF);
+        name.setHintTextColor(0xFF829989);
+        form.addView(name, new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, uiDp(48)));
+
+        EditText version = new EditText(this);
+        version.setSingleLine(true);
+        version.setHint("إصدار Minecraft — مثال 1.20.1");
+        version.setText(versionPicker == null ? "" : versionPicker.getText().toString().trim());
+        version.setTextDirection(View.TEXT_DIRECTION_LTR);
+        version.setTextColor(0xFFFFFFFF);
+        version.setHintTextColor(0xFF829989);
+        form.addView(version, new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, uiDp(48)));
+
+        TextView loaderTitle = new TextView(this);
+        loaderTitle.setText("نوع الـ Modloader");
+        loaderTitle.setTextColor(0xFFB9D4C1);
+        loaderTitle.setTextSize(12);
+        loaderTitle.setPadding(0, uiDp(8), 0, uiDp(3));
+        form.addView(loaderTitle);
+
+        String[] loaderValues = {"vanilla", "fabric", "forge", "neoforge", "quilt"};
+        String[] loaderLabels = {"Vanilla", "Fabric", "Forge", "NeoForge", "Quilt"};
+        Spinner loader = new Spinner(this);
+        ArrayAdapter<String> loaderAdapter = new ArrayAdapter<>(
+                this, android.R.layout.simple_spinner_item, loaderLabels);
+        loaderAdapter.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item);
+        loader.setAdapter(loaderAdapter);
+        loader.setBackgroundResource(R.drawable.bg_input_minecraft);
+        form.addView(loader, new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, uiDp(48)));
+
+        TextView pathLabel = new TextView(this);
+        pathLabel.setText("مسار العزل المستقل");
+        pathLabel.setTextColor(0xFFB9D4C1);
+        pathLabel.setTextSize(12);
+        pathLabel.setPadding(0, uiDp(10), 0, uiDp(3));
+        form.addView(pathLabel);
+        TextView pathPreview = new TextView(this);
+        pathPreview.setTextDirection(View.TEXT_DIRECTION_LTR);
+        pathPreview.setTextColor(0xFF7FE2A5);
+        pathPreview.setTextSize(10);
+        pathPreview.setPadding(uiDp(10), uiDp(9), uiDp(10), uiDp(9));
+        pathPreview.setBackgroundResource(R.drawable.bg_input_minecraft);
+        form.addView(pathPreview);
+        Runnable updatePath = () -> {
+            String raw = name.getText().toString().trim().toLowerCase(Locale.ROOT)
+                    .replaceAll("[^a-z0-9._-]+", "-").replaceAll("^-+|-+$", "");
+            if (raw.isEmpty()) raw = "profile-new";
+            if (!raw.matches("[a-z0-9][a-z0-9._-]{0,63}")) raw = "profile-new";
+            pathPreview.setText("LiteJavaLauncher/instances/" + raw + "/.minecraft");
+        };
+        name.addTextChangedListener(new TextWatcher() {
+            @Override public void beforeTextChanged(CharSequence s, int start, int count, int after) { }
+            @Override public void onTextChanged(CharSequence s, int start, int before, int count) { updatePath.run(); }
+            @Override public void afterTextChanged(Editable s) { }
+        });
+        updatePath.run();
+
+        TextView note = new TextView(this);
+        note.setText("المجلدات بتتعمل مستقلة تلقائيًا. اختيار Forge أو NeoForge هنا مش معناه إن دعم تشغيلهم اتفعّل.");
+        note.setTextColor(0xFF8EA997);
+        note.setTextSize(10);
+        note.setPadding(0, uiDp(8), 0, 0);
+        form.addView(note);
+
+        new AlertDialog.Builder(this)
+                .setTitle("إضافة بروفايل / فرجن")
+                .setView(form)
+                .setNegativeButton("إلغاء", null)
+                .setPositiveButton("إنشاء", (dialog, which) -> {
+                    String displayName = name.getText().toString().trim();
+                    String rawId = displayName.toLowerCase(Locale.ROOT)
+                            .replaceAll("[^a-z0-9._-]+", "-").replaceAll("^-+|-+$", "");
+                    if (rawId.isEmpty()) rawId = "profile-" + System.currentTimeMillis();
+                    if (rawId.length() > 64) rawId = rawId.substring(0, 64);
+                    final String id = rawId;
+                    final String minecraftVersion = version.getText().toString().trim();
+                    final String selectedLoader = loaderValues[Math.max(0,
+                            Math.min(loaderValues.length - 1, loader.getSelectedItemPosition()))];
+                    if (displayName.isEmpty() || displayName.length() > 80 || containsControlCharacters(displayName)) {
+                        Toast.makeText(this, "اكتب اسم بروفايل واضح.", Toast.LENGTH_LONG).show();
+                        return;
+                    }
+                    if (!minecraftVersion.isEmpty()
+                            && !minecraftVersion.matches("[A-Za-z0-9._+-]{1,128}")) {
+                        Toast.makeText(this, "اكتب إصدار Minecraft بشكل صحيح.", Toast.LENGTH_LONG).show();
+                        return;
+                    }
+                    setBusy(true);
+                    final int ram = selectedProfileRamMb();
+                    executor.execute(() -> {
+                        try {
+                            String uniqueId = id;
+                            int suffix = 2;
+                            while (instanceManager.listInstanceIds().contains(uniqueId)) {
+                                String ending = "-" + suffix++;
+                                uniqueId = id.substring(0, Math.min(id.length(), 64 - ending.length())) + ending;
+                            }
+                            final String createdId = uniqueId;
+                            instanceManager.createInstance(createdId, displayName,
+                                    minecraftVersion, selectedLoader, ram);
+                            postToUi(() -> {
+                                prefs.edit().putString(PREF_INSTANCE_ID, createdId).apply();
+                                applySelectedProfileSettingsToUi();
+                                showLauncherPage(PAGE_HOME);
+                                appendLog("INFO", "تم إنشاء البروفايل " + createdId);
+                                setBusy(false);
+                                Toast.makeText(this, "اتعمل البروفايل بمجلدات مستقلة.", Toast.LENGTH_LONG).show();
+                            });
+                        } catch (Exception error) {
+                            postToUi(() -> {
+                                setBusy(false);
+                                Toast.makeText(this, "فشل إنشاء البروفايل: " + error.getMessage(),
+                                        Toast.LENGTH_LONG).show();
+                                appendLog("ERROR", "Profile creation failed: " + error);
+                            });
+                        }
+                    });
+                })
+                .show();
+    }
+
+    private void showProfileIsolationDetails() {
+        final String id = prefs.getString(PREF_INSTANCE_ID, "default");
+        try {
+            JSONObject metadata = instanceManager.getMetadata(id);
+            File root = instanceManager.getInstanceRoot(id);
+            LinearLayout panel = new LinearLayout(this);
+            panel.setOrientation(LinearLayout.VERTICAL);
+            int pad = uiDp(16);
+            panel.setPadding(pad, uiDp(6), pad, uiDp(4));
+            TextView pathTitle = new TextView(this);
+            pathTitle.setText("مسار العزل المستقل");
+            pathTitle.setTextColor(0xFFB9D4C1);
+            pathTitle.setTextSize(12);
+            panel.addView(pathTitle);
+            TextView pathValue = new TextView(this);
+            pathValue.setText(root.getAbsolutePath() + File.separator + ".minecraft");
+            pathValue.setTextDirection(View.TEXT_DIRECTION_LTR);
+            pathValue.setTextColor(profileAccentColor());
+            pathValue.setTextSize(10);
+            pathValue.setTextIsSelectable(true);
+            pathValue.setPadding(0, uiDp(5), 0, uiDp(9));
+            panel.addView(pathValue);
+
+            String[] folders = {"mods", "resourcepacks", "shaderpacks", "config", "saves", "logs", "screenshots", "crash-reports"};
+            for (String folder : folders) {
+                File directory = instanceManager.getContentDirectory(id, folder);
+                File[] entries = directory.listFiles();
+                int count = entries == null ? 0 : entries.length;
+                TextView row = new TextView(this);
+                row.setText("▣  " + folder + "   •   " + count + " عنصر");
+                row.setTextDirection(View.TEXT_DIRECTION_LTR);
+                row.setTextColor(0xFFE5F2E9);
+                row.setTextSize(11);
+                row.setPadding(uiDp(10), uiDp(8), uiDp(10), uiDp(8));
+                row.setBackgroundResource(R.drawable.bg_dashboard_tile);
+                LinearLayout.LayoutParams rowParams = new LinearLayout.LayoutParams(
+                        LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+                rowParams.topMargin = uiDp(5);
+                panel.addView(row, rowParams);
+            }
+
+            final AlertDialog[] dialogRef = new AlertDialog[1];
+            LinearLayout actions = new LinearLayout(this);
+            actions.setOrientation(LinearLayout.HORIZONTAL);
+            actions.setPadding(0, uiDp(12), 0, 0);
+            Button edit = createScreenButton("تعديل", false, v -> {
+                dialogRef[0].dismiss();
+                editProfileMetadata(id);
+            });
+            Button clone = createScreenButton("نسخ", false, v -> {
+                dialogRef[0].dismiss();
+                promptInstanceName(true, id);
+            });
+            Button exportJson = createScreenButton("JSON", false, v -> {
+                dialogRef[0].dismiss();
+                chooseProfileJsonExport(id);
+            });
+            Button export = createScreenButton("ZIP", false, v -> {
+                dialogRef[0].dismiss();
+                chooseProfileExport(id);
+            });
+            Button delete = createScreenButton("حذف", false, v -> {
+                dialogRef[0].dismiss();
+                confirmDeleteProfile(id);
+            });
+            delete.setBackgroundResource(R.drawable.bg_dashboard_tile_danger);
+            Button[] buttons = {edit, clone, exportJson, export, delete};
+            for (Button button : buttons) {
+                LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(0, uiDp(44), 1f);
+                p.leftMargin = uiDp(4);
+                p.rightMargin = uiDp(4);
+                actions.addView(button, p);
+            }
+            panel.addView(actions);
+            ScrollView scroll = new ScrollView(this);
+            scroll.addView(panel);
+            dialogRef[0] = new AlertDialog.Builder(this)
+                    .setTitle(metadata.optString("name", id) + " • العزل المستقل")
+                    .setView(scroll)
+                    .setNegativeButton("إغلاق", null)
+                    .create();
+            dialogRef[0].show();
+        } catch (Exception error) {
+            Toast.makeText(this, "تعذر فتح تفاصيل العزل: " + error.getMessage(),
+                    Toast.LENGTH_LONG).show();
+        }
+    }
+
+    private void showLauncherPage(int page) {
+        currentPage = page;
+        pageHome.setVisibility(page == PAGE_HOME ? View.VISIBLE : View.GONE);
+        pageProfiles.setVisibility(page == PAGE_PROFILES ? View.VISIBLE : View.GONE);
+        pageContent.setVisibility(page == PAGE_CONTENT ? View.VISIBLE : View.GONE);
+        pageSettings.setVisibility(page == PAGE_SETTINGS ? View.VISIBLE : View.GONE);
+        pageLibrary.setVisibility(page == PAGE_LIBRARY ? View.VISIBLE : View.GONE);
+        if (profileDock != null) profileDock.setVisibility(page == PAGE_HOME ? View.VISIBLE : View.GONE);
+        TextView selected = page == PAGE_HOME || page == PAGE_PROFILES ? navHome
+                : page == PAGE_CONTENT || page == PAGE_LIBRARY ? navContent : navSettings;
+        selectNavigation(selected);
+        mainScroll.smoothScrollTo(0, 0);
+    }
+
+    private void addScreenIntro(LinearLayout parent, String title, String subtitle) {
+        if (parent == profileScreenContent) {
+            tvProfilesPageTitle.setText(title);
+            tvProfilesPageSubtitle.setText(subtitle);
+            tvProfilesPageTitle.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
+        } else if (parent == contentScreenContent) {
+            tvContentPageTitle.setText(title);
+            tvContentPageSubtitle.setText(subtitle);
+            tvContentPageTitle.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
+        } else if (parent == libraryScreenContent) {
+            tvLibraryPageTitle.setText(title);
+            tvLibraryPageSubtitle.setText(subtitle);
+            tvLibraryPageTitle.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
+        }
+    }
+
+    private Button createScreenButton(String label, boolean primary, View.OnClickListener listener) {
+        Button button = new Button(this);
+        button.setText(label);
+        button.setAllCaps(false);
+        button.setTextSize(12);
+        button.setTypeface(android.graphics.Typeface.DEFAULT, android.graphics.Typeface.BOLD);
+        button.setTextColor(primary ? 0xFF07150D : 0xFFC6E8CF);
+        button.setBackgroundResource(primary ? R.drawable.bg_btn_play : R.drawable.bg_btn_secondary);
+        button.setMinHeight(uiDp(48));
+        button.setPadding(uiDp(10), uiDp(6), uiDp(10), uiDp(6));
+        button.setAlpha(busy ? 0.55f : 1.0f);
+        button.setOnClickListener(v -> {
+            if (busy || listener == null) return;
+            listener.onClick(v);
+        });
+        return button;
+    }
+
+    private void selectNavigation(TextView selected) {
+        int accent = profileAccentColor();
+        TextView[] tabs = {navHome, navContent, navSettings};
+        for (TextView tab : tabs) {
+            if (tab == null) continue;
+            boolean active = tab == selected;
+            if (active) {
+                android.graphics.drawable.GradientDrawable activeBg =
+                        new android.graphics.drawable.GradientDrawable();
+                activeBg.setColor(0x1CFFFFFF);
+                activeBg.setCornerRadius(uiDp(12));
+                activeBg.setStroke(uiDp(1), accent);
+                tab.setBackground(activeBg);
+            } else {
+                tab.setBackgroundResource(R.drawable.bg_nav_idle);
+            }
+            tab.setTextColor(active ? accent : 0xFF9EB5A5);
+            Drawable[] icons = tab.getCompoundDrawables();
+            if (icons[1] != null) icons[1].setTint(active ? accent : 0xFF789281);
+            tab.setAlpha(active ? 1.0f : 0.88f);
+            tab.setSelected(active);
+        }
+    }
+
+    private MinecraftInstaller createMinecraftInstaller() {
+        return createMinecraftInstaller(prefs.getString(PREF_INSTANCE_ID, "default"));
+    }
+
+    private MinecraftInstaller createMinecraftInstaller(String logProfileId) {
+        return new MinecraftInstaller(getApplicationContext(),
+                new MinecraftInstaller.Listener() {
+                    @Override public void onProgress(String message) {
+                        postToUi(() -> {
+                            tvPlayStatus.setText(message);
+                            appendLogToProfile("INFO", message, logProfileId);
+                        });
+                    }
+                    @Override public void onFileProgress(String fileName, int percent) { }
+                });
+    }
+
+    /** Offers stable Fabric builds for the currently selected vanilla release. */
+    private void installFabricForSelectedVersion() {
+        if (!ensureStoragePermissions() || busy || versionsLoading) return;
+        MinecraftInstaller.VersionInfo selected = selectedVersion();
+        if (selected == null || !"release".equals(selected.type)) {
+            Toast.makeText(this, "اختار إصدار Minecraft أصلي من القائمة الأول.", Toast.LENGTH_LONG).show();
+            return;
+        }
+
+        setBusy(true);
+        tvPlayStatus.setText("جارٍ جلب إصدارات Fabric المتوافقة...");
+        final String gameVersion = selected.id;
+        final String targetInstanceId = prefs.getString(PREF_INSTANCE_ID, "default");
+        executor.execute(() -> {
+            try {
+                FabricInstaller fabric = new FabricInstaller(createMinecraftInstaller(targetInstanceId));
+                List<FabricInstaller.LoaderVersion> loaders =
+                        fabric.listLoaderVersions(gameVersion);
+                postToUi(() -> {
+                    setBusy(false);
+                    if (loaders.isEmpty()) {
+                        Toast.makeText(this, "لا يوجد إصدار Fabric متوافق مع " + gameVersion,
+                                Toast.LENGTH_LONG).show();
+                        return;
+                    }
+                    String[] labels = new String[loaders.size()];
+                    for (int i = 0; i < loaders.size(); i++) labels[i] = loaders.get(i).toString();
+                    new AlertDialog.Builder(this)
+                            .setTitle("اختار إصدار Fabric لـ " + gameVersion)
+                            .setItems(labels, (dialog, which) -> {
+                                if (which >= 0 && which < loaders.size()) {
+                                    installFabricProfile(gameVersion, loaders.get(which).version, targetInstanceId);
+                                }
+                            })
+                            .setNegativeButton("إلغاء", null)
+                            .show();
+                });
+            } catch (Exception error) {
+                postToUi(() -> {
+                    setBusy(false);
+                    tvPlayStatus.setText("تعذر جلب Fabric: " + error.getMessage());
+                    Toast.makeText(this, "فشل جلب إصدارات Fabric: " + error.getMessage(),
+                            Toast.LENGTH_LONG).show();
+                    appendLogToProfile("ERROR", "Fabric versions: " + error, targetInstanceId);
+                });
+            }
+        });
+    }
+
+    private void installFabricProfile(String gameVersion, String loaderVersion,
+                                      String targetInstanceId) {
+        setBusy(true);
+        tvPlayStatus.setText("جارٍ تثبيت Fabric لـ Minecraft " + gameVersion + "...");
+        executor.execute(() -> {
+            try {
+                MinecraftInstaller installer = createMinecraftInstaller(targetInstanceId);
+                String profileId = new FabricInstaller(installer).install(
+                        gameVersion, loaderVersion);
+                postToUi(() -> {
+                    try {
+                        JSONObject targetMetadata = instanceManager.getMetadata(targetInstanceId);
+                        instanceManager.updateMetadata(targetInstanceId,
+                                targetMetadata.optString("name", targetInstanceId),
+                                profileId, "fabric",
+                                targetMetadata.optInt("ramMb", RAM_MIN_MB));
+                        instanceManager.setProfileSetting(targetInstanceId, "minecraftVersion", profileId);
+                    } catch (Exception profileError) {
+                        appendLogToProfile("ERROR", "تعذر تحديث بيانات البروفايل " + targetInstanceId
+                                + " بعد تثبيت Fabric: " + profileError.getMessage(), targetInstanceId);
+                        setBusy(false);
+                        Toast.makeText(this, "Fabric اتثبت لكن تعذر تحديث البروفايل المستهدف.",
+                                Toast.LENGTH_LONG).show();
+                        return;
+                    }
+
+                    boolean stillSelected = targetInstanceId.equals(
+                            prefs.getString(PREF_INSTANCE_ID, "default"));
+                    if (stillSelected) {
+                        prefs.edit().putString(PREF_MINECRAFT_VERSION, profileId).apply();
+                        versionPicker.setText(profileId, false);
+                        refreshDashboardSummary();
+                        loadVersions();
+                    }
+                    tvPlayStatus.setText("Fabric جاهز للبروفايل " + targetInstanceId + ": " + profileId);
+                    appendLogToProfile("INFO", "Fabric profile installed for instance "
+                            + targetInstanceId + ": " + profileId, targetInstanceId);
+                    setBusy(false);
+                    Toast.makeText(this, stillSelected
+                                    ? "تم تثبيت Fabric. أضف مودات متوافقة من إدارة المودات."
+                                    : "تم تثبيت Fabric للبروفايل الذي بدأت منه العملية.",
+                            Toast.LENGTH_LONG).show();
+                });
+            } catch (Exception error) {
+                postToUi(() -> {
+                    setBusy(false);
+                    tvPlayStatus.setText("فشل تثبيت Fabric: " + error.getMessage());
+                    appendLogToProfile("ERROR", "Fabric install failed: " + error, targetInstanceId);
+                    Toast.makeText(this, "فشل تثبيت Fabric: " + error.getMessage(),
+                            Toast.LENGTH_LONG).show();
+                });
+            }
+        });
+    }
+
+    /** Offers compatible Quilt builds for the currently selected vanilla release. */
+    private void installQuiltForSelectedVersion() {
+        if (!ensureStoragePermissions() || busy || versionsLoading) return;
+        MinecraftInstaller.VersionInfo selected = selectedVersion();
+        if (selected == null || !"release".equals(selected.type)) {
+            Toast.makeText(this, "اختار إصدار Minecraft أصلي من القائمة الأول.", Toast.LENGTH_LONG).show();
+            return;
+        }
+
+        setBusy(true);
+        tvPlayStatus.setText("جارٍ جلب إصدارات Quilt المتوافقة...");
+        final String gameVersion = selected.id;
+        final String targetInstanceId = prefs.getString(PREF_INSTANCE_ID, "default");
+        executor.execute(() -> {
+            try {
+                QuiltInstaller quilt = new QuiltInstaller(createMinecraftInstaller(targetInstanceId));
+                List<QuiltInstaller.LoaderVersion> loaders = quilt.listLoaderVersions(gameVersion);
+                postToUi(() -> {
+                    setBusy(false);
+                    if (loaders.isEmpty()) {
+                        Toast.makeText(this, "لا يوجد إصدار Quilt متوافق مع " + gameVersion,
+                                Toast.LENGTH_LONG).show();
+                        return;
+                    }
+                    String[] labels = new String[loaders.size()];
+                    for (int i = 0; i < loaders.size(); i++) labels[i] = loaders.get(i).toString();
+                    new AlertDialog.Builder(this)
+                            .setTitle("اختار إصدار Quilt لـ " + gameVersion)
+                            .setItems(labels, (dialog, which) -> {
+                                if (which >= 0 && which < loaders.size()) {
+                                    installQuiltProfile(gameVersion, loaders.get(which).version,
+                                            targetInstanceId);
+                                }
+                            })
+                            .setNegativeButton("إلغاء", null)
+                            .show();
+                });
+            } catch (Exception error) {
+                postToUi(() -> {
+                    setBusy(false);
+                    tvPlayStatus.setText("تعذر جلب Quilt: " + error.getMessage());
+                    Toast.makeText(this, "فشل جلب إصدارات Quilt: " + error.getMessage(),
+                            Toast.LENGTH_LONG).show();
+                    appendLogToProfile("ERROR", "Quilt versions: " + error, targetInstanceId);
+                });
+            }
+        });
+    }
+
+    private void installQuiltProfile(String gameVersion, String loaderVersion,
+                                     String targetInstanceId) {
+        setBusy(true);
+        tvPlayStatus.setText("جارٍ تثبيت Quilt لـ Minecraft " + gameVersion + "...");
+        executor.execute(() -> {
+            try {
+                MinecraftInstaller installer = createMinecraftInstaller(targetInstanceId);
+                String profileId = new QuiltInstaller(installer).install(gameVersion, loaderVersion);
+                postToUi(() -> {
+                    try {
+                        JSONObject targetMetadata = instanceManager.getMetadata(targetInstanceId);
+                        instanceManager.updateMetadata(targetInstanceId,
+                                targetMetadata.optString("name", targetInstanceId),
+                                profileId, "quilt",
+                                targetMetadata.optInt("ramMb", RAM_MIN_MB));
+                        instanceManager.setProfileSetting(targetInstanceId, "minecraftVersion", profileId);
+                    } catch (Exception profileError) {
+                        appendLogToProfile("ERROR", "تعذر تحديث بيانات البروفايل " + targetInstanceId
+                                + " بعد تثبيت Quilt: " + profileError.getMessage(), targetInstanceId);
+                        setBusy(false);
+                        Toast.makeText(this, "Quilt اتثبت لكن تعذر تحديث البروفايل المستهدف.",
+                                Toast.LENGTH_LONG).show();
+                        return;
+                    }
+
+                    boolean stillSelected = targetInstanceId.equals(
+                            prefs.getString(PREF_INSTANCE_ID, "default"));
+                    if (stillSelected) {
+                        prefs.edit().putString(PREF_MINECRAFT_VERSION, profileId).apply();
+                        versionPicker.setText(profileId, false);
+                        refreshDashboardSummary();
+                        loadVersions();
+                    }
+                    tvPlayStatus.setText("Quilt جاهز للبروفايل " + targetInstanceId + ": " + profileId);
+                    appendLogToProfile("INFO", "Quilt profile installed for instance "
+                            + targetInstanceId + ": " + profileId, targetInstanceId);
+                    setBusy(false);
+                    Toast.makeText(this, stillSelected
+                                    ? "تم تثبيت Quilt. أضف مودات متوافقة من مركز المحتوى."
+                                    : "تم تثبيت Quilt للبروفايل الذي بدأت منه العملية.",
+                            Toast.LENGTH_LONG).show();
+                });
+            } catch (Exception error) {
+                postToUi(() -> {
+                    setBusy(false);
+                    tvPlayStatus.setText("فشل تثبيت Quilt: " + error.getMessage());
+                    appendLogToProfile("ERROR", "Quilt install failed: " + error, targetInstanceId);
+                    Toast.makeText(this, "فشل تثبيت Quilt: " + error.getMessage(),
+                            Toast.LENGTH_LONG).show();
+                });
+            }
+        });
+    }
+
+    private String queryDisplayName(Uri uri) {
+        try (Cursor cursor = getContentResolver().query(uri,
+                new String[] { OpenableColumns.DISPLAY_NAME }, null, null, null)) {
+            if (cursor != null && cursor.moveToFirst()) {
+                int index = cursor.getColumnIndex(OpenableColumns.DISPLAY_NAME);
+                if (index >= 0) return cursor.getString(index);
+            }
+        } catch (Exception ignored) { }
+        return "fabric-mod.jar";
+    }
+
+    private int uiDp(int value) {
+        return (int) (value * getResources().getDisplayMetrics().density + 0.5f);
+    }
+
+    private LinearLayout createLauncherPickerCard(String glyph, String title, String subtitle) {
+        LinearLayout card = new LinearLayout(this);
+        card.setOrientation(LinearLayout.HORIZONTAL);
+        card.setGravity(Gravity.CENTER_VERTICAL);
+        card.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);
+        card.setPadding(uiDp(13), uiDp(12), uiDp(13), uiDp(12));
+        card.setBackgroundResource(R.drawable.bg_picker_card);
+        card.setClickable(false);
+        card.setFocusable(false);
+
+        TextView icon = new TextView(this);
+        icon.setText(glyph);
+        icon.setTextSize(24);
+        icon.setGravity(Gravity.CENTER);
+        icon.setTextColor(0xFFD5F5DF);
+        icon.setBackgroundResource(R.drawable.bg_nav_selected);
+        LinearLayout.LayoutParams iconParams =
+                new LinearLayout.LayoutParams(uiDp(48), uiDp(48));
+        iconParams.setMargins(0, 0, uiDp(12), 0);
+        card.addView(icon, iconParams);
+
+        LinearLayout labels = new LinearLayout(this);
+        labels.setOrientation(LinearLayout.VERTICAL);
+        labels.setGravity(Gravity.CENTER_VERTICAL);
+        TextView heading = new TextView(this);
+        heading.setText(title);
+        heading.setTextColor(0xFFF1F8F2);
+        heading.setTextSize(14);
+        heading.setTypeface(android.graphics.Typeface.DEFAULT, android.graphics.Typeface.BOLD);
+        TextView detail = new TextView(this);
+        detail.setText(subtitle);
+        detail.setTextColor(0xFF9FB5A4);
+        detail.setTextSize(11);
+        detail.setMaxLines(2);
+        detail.setEllipsize(android.text.TextUtils.TruncateAt.END);
+        LinearLayout.LayoutParams detailParams =
+                new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT,
+                        LinearLayout.LayoutParams.WRAP_CONTENT);
+        detailParams.topMargin = uiDp(4);
+        labels.addView(heading);
+        labels.addView(detail, detailParams);
+        card.addView(labels, new LinearLayout.LayoutParams(0,
+                LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
+        return card;
+    }
+
+    private void makeCardActionable(LinearLayout card, String title, String description,
+                                    View.OnClickListener listener) {
+        if (card == null || listener == null) return;
+        String accessibleLabel = title == null ? "" : title.trim();
+        if (description != null && !description.trim().isEmpty()) {
+            accessibleLabel += ". " + description.trim();
+        }
+        card.setContentDescription(accessibleLabel);
+        card.setClickable(true);
+        card.setFocusable(true);
+        card.setAlpha(busy ? 0.55f : 1.0f);
+        card.setOnClickListener(v -> {
+            if (busy) return;
+            listener.onClick(v);
+        });
+    }
+
+    private void addPickerCardGap(LinearLayout parent) {
+        parent.addView(new View(this), new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, uiDp(9)));
+    }
+
+    // ---------- V2 Content Hub: profile-scoped mods, packs, shaders and worlds ----------
+
+    private void showContentHub() {
+        openContentCategory = "";
+        openModrinthCategory = "";
+        modrinthVersionsOpen = false;
+        modrinthActiveQuery = "";
+        modrinthRequestSequence++;
+        if (contentScreenContent == null) return;
+        contentScreenContent.removeAllViews();
+        addScreenIntro(contentScreenContent, "اكتشف ورتّب محتواك",
+                "اختار نوع المحتوى اللي عايز تديره. كل الملفات بتتحفظ داخل البروفايل الحالي.");
+        final String[] types = {"mods", "resourcepacks", "shaderpacks", "saves"};
+        final String[] titles = {"المودات", "حزم الموارد", "الشيدرز", "العوالم والخرائط"};
+        final String[] subtitles = {
+                "إضافات لعب متوافقة مع اللودر الحالي",
+                "خامات وأصوات وشكل جديد للعبة",
+                "إضاءة ومؤثرات بصرية للعوالم",
+                "عوالمك المحفوظة والخرائط الخاصة"
+        };
+        final String[] glyphs = {"✦", "▧", "☼", "▦"};
+        for (int i = 0; i < types.length; i++) {
+            final String type = types[i];
+            LinearLayout card = createLauncherPickerCard(glyphs[i], titles[i], subtitles[i]);
+            makeCardActionable(card, titles[i], subtitles[i],
+                    v -> showContentCategory(type));
+            LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+            params.topMargin = uiDp(9);
+            contentScreenContent.addView(card, params);
+        }
+        LinearLayout fabricCard = createLauncherPickerCard("F", "تثبيت Fabric",
+                "إضافة Fabric Loader لإصدار Minecraft المختار.");
+        makeCardActionable(fabricCard, "تثبيت Fabric", "لإعداد بروفايل Fabric.",
+                v -> installFabricForSelectedVersion());
+        LinearLayout.LayoutParams loaderParams = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        loaderParams.topMargin = uiDp(9);
+        contentScreenContent.addView(fabricCard, loaderParams);
+
+        LinearLayout quiltCard = createLauncherPickerCard("Q", "تثبيت Quilt",
+                "إضافة Quilt Loader لإصدار Minecraft المختار.");
+        makeCardActionable(quiltCard, "تثبيت Quilt", "لإعداد بروفايل Quilt.",
+                v -> installQuiltForSelectedVersion());
+        LinearLayout.LayoutParams quiltParams = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        quiltParams.topMargin = uiDp(9);
+        contentScreenContent.addView(quiltCard, quiltParams);
+
+        LinearLayout cosmeticsCard = createLauncherPickerCard("✧", "السكنات والكابات",
+                "مكتبتك المحلية للسكنات والكابات مع إضافة ملفات PNG يدويًا.");
+        makeCardActionable(cosmeticsCard, "السكنات والكابات",
+                "إدارة المظاهر المحفوظة بعيدًا عن بروفايلات اللعبة.",
+                v -> {
+                    showLauncherPage(PAGE_LIBRARY);
+                    showCosmeticLibrary(CosmeticLibraryManager.SKINS);
+                });
+        LinearLayout.LayoutParams cosmeticsParams = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        cosmeticsParams.topMargin = uiDp(9);
+        contentScreenContent.addView(cosmeticsCard, cosmeticsParams);
+        TextView footer = new TextView(this);
+        String profileSummary = "البروفايل الحالي: " + currentProfileDisplayName();
+        try {
+            String profileId = prefs.getString(PREF_INSTANCE_ID, "default");
+            JSONObject metadata = instanceManager.getMetadata(profileId);
+            String version = metadata.optString("minecraftVersion", "").trim();
+            String loader = currentProfileLoader();
+            profileSummary += "  •  Minecraft " + (version.isEmpty() ? "غير محدد" : version)
+                    + "  •  " + loader;
+        } catch (Exception ignored) { }
+        footer.setText(profileSummary);
+        footer.setTextColor(0xFF80D99A);
+        footer.setTextSize(11);
+        footer.setPadding(0, uiDp(14), 0, 0);
+        contentScreenContent.addView(footer);
+    }
+
+    private File[] listProfileContent(String type, File directory) {
+        File[] files = directory.listFiles(file -> {
+            if (file == null) return false;
+            try {
+                if (!file.getAbsoluteFile().equals(file.getCanonicalFile())) return false;
+            } catch (IOException error) {
+                return false;
+            }
+            String name = file.getName().toLowerCase(Locale.ROOT);
+            if ("saves".equals(type)) return file.isDirectory() && new File(file, "level.dat").isFile();
+            if ("mods".equals(type)) return file.isFile() && name.endsWith(".jar");
+            return file.isFile() && name.endsWith(".zip");
+        });
+        if (files == null) return new File[0];
+        java.util.Arrays.sort(files, (a, b) -> a.getName().compareToIgnoreCase(b.getName()));
+        return files;
+    }
+
+    private void showContentCategory(String type) {
+        openContentCategory = type == null ? "" : type;
+        openModrinthCategory = "";
+        modrinthVersionsOpen = false;
+        modrinthActiveQuery = "";
+        modrinthRequestSequence++;
+        final String profileId = prefs.getString(PREF_INSTANCE_ID, "default");
+        try {
+            showLauncherPage(PAGE_CONTENT);
+            contentScreenContent.removeAllViews();
+            File directory = instanceManager.getContentDirectory(profileId, type);
+            if (!directory.isDirectory() && !directory.mkdirs()) {
+                throw new IOException("تعذر إنشاء مجلد المحتوى");
+            }
+            File[] entries = listProfileContent(type, directory);
+            addScreenIntro(contentScreenContent, contentTypeLabel(type),
+                    "محتوى بروفايل " + currentProfileDisplayName()
+                            + " • " + entries.length + " عنصر");
+
+            Button back = createScreenButton("← كل الأقسام", false, v -> showContentHub());
+            contentScreenContent.addView(back);
+            addPickerCardGap(contentScreenContent);
+
+            boolean supportedModLoader = !"mods".equals(type)
+                    || isSupportedModrinthLoader(currentProfileLoader());
+            if ("mods".equals(type) && !supportedModLoader) {
+                TextView loaderHint = new TextView(this);
+                loaderHint.setText("تثبيت المودات متاح مع Fabric وQuilt بس. اللودر الحالي: "
+                        + currentProfileLoader() + ".");
+                loaderHint.setTextColor(0xFFFFC982);
+                loaderHint.setTextSize(12);
+                loaderHint.setPadding(uiDp(2), uiDp(8), uiDp(2), uiDp(10));
+                contentScreenContent.addView(loaderHint);
+                Button installLoader = createScreenButton("الرجوع للرئيسية لتثبيت Fabric أو Quilt",
+                        true, v -> showLauncherPage(PAGE_HOME));
+                contentScreenContent.addView(installLoader);
+                addPickerCardGap(contentScreenContent);
+            }
+            if (!"saves".equals(type)) {
+                Button browse = createScreenButton("تصفح وتنزيل من Modrinth", false,
+                        v -> showModrinthBrowser(type));
+                if ("mods".equals(type) && !supportedModLoader) {
+                    browse.setEnabled(false);
+                    browse.setAlpha(0.55f);
+                }
+                contentScreenContent.addView(browse);
+                addPickerCardGap(contentScreenContent);
+            }
+            Button add = createScreenButton("＋ إضافة من الجهاز", true,
+                    v -> openContentPicker(type));
+            if ("mods".equals(type) && !supportedModLoader) {
+                add.setEnabled(false);
+                add.setAlpha(0.55f);
+            }
+            contentScreenContent.addView(add);
+            TextView location = new TextView(this);
+            location.setText(directory.getAbsolutePath());
+            location.setTextColor(0xFF789382);
+            location.setTextSize(10);
+            location.setPadding(0, uiDp(10), 0, uiDp(12));
+            contentScreenContent.addView(location);
+
+            if (entries.length == 0) {
+                contentScreenContent.addView(createLauncherPickerCard(
+                        "＋", "المكان لسه فاضي", "اضغط إضافة من الجهاز عشان تبدأ."));
+            } else {
+                for (File entry : entries) {
+                    String detail = entry.isDirectory() ? "عالم محفوظ" : readableFileSize(entry.length());
+                    LinearLayout card = createLauncherPickerCard("▣", entry.getName(), detail);
+                    makeCardActionable(card, entry.getName(), detail,
+                            v -> chooseContentRemoval(type, new File[] {entry}, profileId));
+                    LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(
+                            LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+                    params.bottomMargin = uiDp(8);
+                    contentScreenContent.addView(card, params);
+                }
+            }
+        } catch (Exception error) {
+            Toast.makeText(this, "تعذر فتح المحتوى: " + error.getMessage(),
+                    Toast.LENGTH_LONG).show();
+            showContentHub();
+        }
+    }
+
+    private File safeSharedVersionFile(String versionId, String extension) throws IOException {
+        if (versionId == null || !versionId.matches("[A-Za-z0-9._+-]{1,128}")
+                || (!".json".equals(extension) && !".jar".equals(extension))) {
+            throw new IOException("معرّف ملف إصدار Minecraft غير صالح.");
+        }
+        File requestedGameRoot = new File(
+                android.os.Environment.getExternalStorageDirectory(), "LiteJavaLauncher/game")
+                .getAbsoluteFile();
+        File gameRoot = requestedGameRoot.getCanonicalFile();
+        if (!requestedGameRoot.equals(gameRoot) || !gameRoot.isDirectory()) {
+            throw new IOException("مجلد Minecraft المشترك غير موجود أو غير آمن.");
+        }
+
+        File requestedVersions = new File(gameRoot, "versions").getAbsoluteFile();
+        File versions = requestedVersions.getCanonicalFile();
+        if (!requestedVersions.equals(versions) || versions.getParentFile() == null
+                || !versions.getParentFile().equals(gameRoot) || !versions.isDirectory()) {
+            throw new IOException("مجلد إصدارات Minecraft غير موجود أو غير آمن.");
+        }
+
+        File requestedDirectory = new File(versions, versionId).getAbsoluteFile();
+        File versionDirectory = requestedDirectory.getCanonicalFile();
+        if (!requestedDirectory.equals(versionDirectory)
+                || versionDirectory.getParentFile() == null
+                || !versionDirectory.getParentFile().equals(versions)
+                || !versionDirectory.isDirectory()) {
+            throw new IOException("مجلد إصدار Minecraft غير موجود أو غير آمن.");
+        }
+
+        File requestedFile = new File(versionDirectory, versionId + extension).getAbsoluteFile();
+        File versionFile = requestedFile.getCanonicalFile();
+        if (!requestedFile.equals(versionFile) || versionFile.getParentFile() == null
+                || !versionFile.getParentFile().equals(versionDirectory)) {
+            throw new IOException("ملف إصدار Minecraft يشير إلى رابط رمزي أو مسار غير آمن.");
+        }
+        return requestedFile;
+    }
+
+    private JSONObject readSharedVersionMetadata(String versionId) throws IOException {
+        File metadataFile = safeSharedVersionFile(versionId, ".json");
+        if (!metadataFile.isFile() || metadataFile.length() <= 0
+                || metadataFile.length() > 4L * 1024L * 1024L) {
+            throw new IOException("بيانات إصدار Minecraft غير موجودة أو حجمها غير صالح.");
+        }
+        StringBuilder json = new StringBuilder();
+        try (BufferedReader reader = new BufferedReader(
+                new InputStreamReader(new FileInputStream(metadataFile), "UTF-8"))) {
+            char[] buffer = new char[8192];
+            int count;
+            while ((count = reader.read(buffer)) != -1) {
+                json.append(buffer, 0, count);
+                if (json.length() > 4 * 1024 * 1024) {
+                    throw new IOException("ملف بيانات إصدار Minecraft أكبر من الحد المسموح.");
+                }
+            }
+        }
+        JSONObject metadata;
+        try {
+            metadata = new JSONObject(json.toString());
+        } catch (Exception error) {
+            throw new IOException("ملف بيانات إصدار Minecraft غير صالح.", error);
+        }
+        if (!versionId.equals(metadata.optString("id", ""))) {
+            throw new IOException("معرّف ملف الإصدار لا يطابق اسم مجلده.");
+        }
+        return metadata;
+    }
+
+    private boolean hasValidVanillaParent(JSONObject loaderMetadata) {
+        if (loaderMetadata == null) return false;
+        String parent = loaderMetadata.optString("inheritsFrom", "");
+        if (!parent.matches("[A-Za-z0-9._+-]{1,128}")) return false;
+        try {
+            JSONObject parentMetadata = readSharedVersionMetadata(parent);
+            JSONObject downloads = parentMetadata.optJSONObject("downloads");
+            return "release".equals(parentMetadata.optString("type", ""))
+                    && downloads != null && downloads.has("client")
+                    && safeSharedVersionFile(parent, ".jar").isFile();
+        } catch (Exception ignored) {
+            return false;
+        }
+    }
+
+    private String detectInstalledLoader(JSONObject metadata) throws IOException {
+        if (metadata == null) return "unknown";
+        if (FabricInstaller.isFabricProfile(metadata)) {
+            return hasValidVanillaParent(metadata) ? "fabric" : "unknown";
+        }
+        if (QuiltInstaller.isQuiltProfile(metadata)) {
+            return hasValidVanillaParent(metadata) ? "quilt" : "unknown";
+        }
+
+        boolean forge = false;
+        boolean neoForge = false;
+        JSONArray libraries = metadata.optJSONArray("libraries");
+        if (libraries != null) {
+            for (int i = 0; i < libraries.length(); i++) {
+                JSONObject library = libraries.optJSONObject(i);
+                String name = library == null ? "" : library.optString("name", "");
+                if (name.startsWith("net.neoforged:neoforge:")) neoForge = true;
+                if (name.startsWith("net.minecraftforge:forge:")) forge = true;
+            }
+        }
+        if (neoForge || forge) {
+            if (!hasValidVanillaParent(metadata)) return "unknown";
+            return neoForge ? "neoforge" : "forge";
+        }
+
+        JSONObject downloads = metadata.optJSONObject("downloads");
+        String id = metadata.optString("id", "");
+        if (isSupportedVanillaVersionType(metadata.optString("type", ""))
+                && downloads != null && downloads.has("client")
+                && safeSharedVersionFile(id, ".jar").isFile()) {
+            return "vanilla";
+        }
+        return "unknown";
+    }
+
+    private String declaredProfileLoader() {
+        try {
+            String id = prefs.getString(PREF_INSTANCE_ID, "default");
+            String declared = instanceManager.getMetadata(id).optString("loader", "vanilla")
+                    .trim().toLowerCase(Locale.ROOT);
+            if ("vanilla".equals(declared) || "fabric".equals(declared)
+                    || "quilt".equals(declared) || "forge".equals(declared)
+                    || "neoforge".equals(declared)) return declared;
+        } catch (Exception ignored) { }
+        return "unknown";
+    }
+
+    private boolean isSupportedVanillaVersionType(String type) {
+        return "release".equals(type) || "snapshot".equals(type)
+                || "old_beta".equals(type) || "old_alpha".equals(type);
+    }
+
+    private boolean isPlainMinecraftVersionId(String versionId) {
+        if (versionId == null || versionId.isEmpty()) return false;
+        if (versionId.matches("\\d+\\.\\d+(?:\\.\\d+)?(?:-(?:pre|rc)\\d+)?")
+                || versionId.matches("(?i)\\d{2}w\\d{2}[a-z]")) return true;
+        for (MinecraftInstaller.VersionInfo version : versions) {
+            if (versionId.equals(version.id) && isSupportedVanillaVersionType(version.type)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private String currentProfileLoader() {
+        String versionId = profileString("minecraftVersion", "");
+        String declared = declaredProfileLoader();
+        if (!"vanilla".equals(declared) && !"fabric".equals(declared)
+                && !"quilt".equals(declared) && !"forge".equals(declared)
+                && !"neoforge".equals(declared)) return "unknown";
+        if (versionId.isEmpty()) return "vanilla".equals(declared) ? "vanilla" : "unknown";
+        try {
+            String actual = detectInstalledLoader(readSharedVersionMetadata(versionId));
+            if ("unknown".equals(actual) && "vanilla".equals(declared)
+                    && isPlainMinecraftVersionId(versionId)) {
+                // An interrupted first install may leave valid metadata before its client JAR.
+                return "vanilla";
+            }
+            return actual.equals(declared) ? actual : "unknown";
+        } catch (Exception ignored) {
+            // A vanilla profile may point at a valid official version selected for first-time
+            // installation. Modded profile IDs must always have a verifiable local descriptor.
+            return "vanilla".equals(declared) && isPlainMinecraftVersionId(versionId)
+                    ? "vanilla" : "unknown";
+        }
+    }
+
+    private boolean isSupportedModrinthLoader(String loader) {
+        // These are the loaders with launcher-owned install and launch preparation paths.
+        return "fabric".equals(loader) || "quilt".equals(loader);
+    }
+
+    private String selectedMinecraftGameVersion() {
+        String selected = versionPicker == null ? "" : versionPicker.getText().toString().trim();
+        if (selected.isEmpty()) selected = profileString("minecraftVersion", "");
+        if (selected == null || selected.isEmpty()) return "";
+        selected = selected.replaceFirst("\\s+\\([^)]*\\)$", "");
+
+        // Mojang release, preview, and snapshot IDs remain searchable before first install.
+        if (isPlainMinecraftVersionId(selected)) return selected;
+        try {
+            JSONObject metadata = readSharedVersionMetadata(selected);
+            String parent = metadata.optString("inheritsFrom", "");
+            if (isPlainMinecraftVersionId(parent) && hasValidVanillaParent(metadata)) {
+                return parent;
+            }
+        } catch (Exception ignored) { }
+        return "";
+    }
+
+    private String modrinthProjectType(String contentType) {
+        if ("mods".equals(contentType)) return "mod";
+        if ("resourcepacks".equals(contentType)) return "resourcepack";
+        if ("shaderpacks".equals(contentType)) return "shader";
+        return "";
+    }
+
+
+    // ---------- Cosmetic library: offline-friendly local PNG collection ----------
+
+    private void showCosmeticLibrary(String category) {
+        if (libraryScreenContent == null || cosmeticLibraryManager == null) return;
+        final String type = CosmeticLibraryManager.SKINS.equals(category)
+                ? CosmeticLibraryManager.SKINS : CosmeticLibraryManager.CAPES;
+        try {
+            libraryScreenContent.removeAllViews();
+            List<File> items = cosmeticLibraryManager.list(type);
+            String player = prefs.getString(PREF_PLAYER, "").trim();
+            if (player.isEmpty()) player = "لسه مفيش اسم لاعب";
+            addScreenIntro(libraryScreenContent, "مكتبة المظاهر",
+                    "مكتبة محلية مستقلة عن البروفايلات • لاعب Offline: " + player);
+
+            LinearLayout tabs = new LinearLayout(this);
+            tabs.setOrientation(LinearLayout.HORIZONTAL);
+            Button skins = createScreenButton("السكنات", CosmeticLibraryManager.SKINS.equals(type),
+                    v -> showCosmeticLibrary(CosmeticLibraryManager.SKINS));
+            Button capes = createScreenButton("الكابات", CosmeticLibraryManager.CAPES.equals(type),
+                    v -> showCosmeticLibrary(CosmeticLibraryManager.CAPES));
+            tabs.addView(skins, new LinearLayout.LayoutParams(0, uiDp(46), 1f));
+            LinearLayout.LayoutParams capeParams = new LinearLayout.LayoutParams(0, uiDp(46), 1f);
+            capeParams.leftMargin = uiDp(8);
+            tabs.addView(capes, capeParams);
+            libraryScreenContent.addView(tabs);
+            addPickerCardGap(libraryScreenContent);
+
+            Button add = createScreenButton(
+                    CosmeticLibraryManager.SKINS.equals(type) ? "＋ إضافة سكن PNG" : "＋ إضافة كاب PNG",
+                    true, v -> openCosmeticPicker(type));
+            libraryScreenContent.addView(add);
+
+            TextView hint = new TextView(this);
+            hint.setText(CosmeticLibraryManager.SKINS.equals(type)
+                    ? "المقاسات المدعومة: 64×64 أو 64×32 ومضاعفاتها. الحد الأقصى 8 ميجابايت."
+                    : "المقاس المدعوم: 64×32 ومضاعفاته. الحد الأقصى 8 ميجابايت.");
+            hint.setTextColor(0xFF91AA99);
+            hint.setTextSize(11);
+            hint.setPadding(0, uiDp(9), 0, uiDp(12));
+            libraryScreenContent.addView(hint);
+
+            if (items.isEmpty()) {
+                libraryScreenContent.addView(createLauncherPickerCard(
+                        CosmeticLibraryManager.SKINS.equals(type) ? "▧" : "✦",
+                        "المكتبة لسه فاضية",
+                        "اضغط إضافة من الجهاز واختار صورة PNG صالحة."));
+                return;
+            }
+
+            TextView count = new TextView(this);
+            count.setText(items.size() + " عنصر محفوظ");
+            count.setTextColor(0xFF80D99A);
+            count.setTextSize(12);
+            count.setPadding(0, 0, 0, uiDp(8));
+            libraryScreenContent.addView(count);
+
+            for (File item : items) {
+                addCosmeticLibraryCard(type, item);
+            }
+        } catch (Exception error) {
+            Toast.makeText(this, "تعذر فتح المكتبة: " + error.getMessage(),
+                    Toast.LENGTH_LONG).show();
+        }
+    }
+
+    private void addCosmeticLibraryCard(String type, File item) {
+        LinearLayout card = new LinearLayout(this);
+        card.setOrientation(LinearLayout.HORIZONTAL);
+        card.setGravity(Gravity.CENTER_VERTICAL);
+        card.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);
+        card.setPadding(uiDp(12), uiDp(10), uiDp(12), uiDp(10));
+        card.setBackgroundResource(R.drawable.bg_picker_card);
+        card.setClickable(true);
+        card.setFocusable(true);
+        card.setAlpha(busy ? 0.55f : 1.0f);
+
+        ImageView preview = new ImageView(this);
+        preview.setScaleType(ImageView.ScaleType.FIT_CENTER);
+        preview.setBackgroundResource(R.drawable.bg_input_minecraft);
+        preview.setImageBitmap(decodeCosmeticPreview(item, 128));
+        LinearLayout.LayoutParams imageParams = new LinearLayout.LayoutParams(uiDp(62), uiDp(62));
+        imageParams.setMargins(0, 0, uiDp(12), 0);
+        card.addView(preview, imageParams);
+
+        LinearLayout labels = new LinearLayout(this);
+        labels.setOrientation(LinearLayout.VERTICAL);
+        TextView name = new TextView(this);
+        String filename = item.getName();
+        card.setContentDescription(
+                (CosmeticLibraryManager.SKINS.equals(type) ? "سكن " : "كاب ")
+                        + filename + "، " + readableFileSize(item.length())
+                        + "، اضغط لعرض المعاينة أو الحذف");
+        int suffix = filename.lastIndexOf('-');
+        name.setText(suffix > 0 ? filename.substring(0, suffix) : filename);
+        name.setTextColor(0xFFF1F8F2);
+        name.setTextSize(13);
+        name.setTypeface(android.graphics.Typeface.DEFAULT, android.graphics.Typeface.BOLD);
+        name.setMaxLines(1);
+        name.setEllipsize(android.text.TextUtils.TruncateAt.END);
+        TextView details = new TextView(this);
+        details.setText(readableFileSize(item.length()) + " • PNG");
+        details.setTextColor(0xFF9FB5A4);
+        details.setTextSize(11);
+        labels.addView(name);
+        LinearLayout.LayoutParams detailParams = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        detailParams.topMargin = uiDp(5);
+        labels.addView(details, detailParams);
+        card.addView(labels, new LinearLayout.LayoutParams(0,
+                LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
+
+        TextView more = new TextView(this);
+        more.setText("⋮");
+        more.setTextColor(0xFFBDEBC9);
+        more.setTextSize(24);
+        more.setGravity(Gravity.CENTER);
+        card.addView(more, new LinearLayout.LayoutParams(uiDp(34), uiDp(48)));
+
+        card.setOnClickListener(v -> {
+            if (busy) return;
+            showCosmeticItemActions(type, item);
+        });
+        LinearLayout.LayoutParams cardParams = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        cardParams.bottomMargin = uiDp(8);
+        libraryScreenContent.addView(card, cardParams);
+    }
+
+    private void showCosmeticItemActions(String type, File item) {
+        String title = item.getName();
+        int suffix = title.lastIndexOf('-');
+        if (suffix > 0) title = title.substring(0, suffix);
+        new AlertDialog.Builder(this)
+                .setTitle(title)
+                .setMessage("العنصر محفوظ في مكتبة اللانشر.")
+                .setPositiveButton("معاينة", (dialog, which) -> previewCosmetic(item))
+                .setNegativeButton("إغلاق", null)
+                .setNeutralButton("حذف", (dialog, which) -> new AlertDialog.Builder(this)
+                        .setTitle("حذف العنصر؟")
+                        .setMessage("هيتم حذف الصورة من المكتبة نهائيًا.")
+                        .setNegativeButton("إلغاء", null)
+                        .setPositiveButton("حذف", (d, w) -> {
+                            try {
+                                cosmeticLibraryManager.delete(type, item);
+                                showCosmeticLibrary(type);
+                                Toast.makeText(this, "تم حذف العنصر.", Toast.LENGTH_SHORT).show();
+                            } catch (Exception error) {
+                                Toast.makeText(this, "تعذر الحذف: " + error.getMessage(),
+                                        Toast.LENGTH_LONG).show();
+                            }
+                        }).show())
+                .show();
+    }
+
+    private android.graphics.Bitmap decodeCosmeticPreview(File item, int maxEdge) {
+        if (item == null || !item.isFile()) return null;
+        android.graphics.BitmapFactory.Options bounds =
+                new android.graphics.BitmapFactory.Options();
+        bounds.inJustDecodeBounds = true;
+        android.graphics.BitmapFactory.decodeFile(item.getAbsolutePath(), bounds);
+        if (bounds.outWidth < 1 || bounds.outHeight < 1) return null;
+
+        int sampleSize = 1;
+        while (bounds.outWidth / (sampleSize * 2) >= maxEdge
+                && bounds.outHeight / (sampleSize * 2) >= maxEdge) {
+            sampleSize *= 2;
+        }
+        android.graphics.BitmapFactory.Options options =
+                new android.graphics.BitmapFactory.Options();
+        options.inSampleSize = sampleSize;
+        options.inPreferredConfig = android.graphics.Bitmap.Config.ARGB_8888;
+        return android.graphics.BitmapFactory.decodeFile(item.getAbsolutePath(), options);
+    }
+
+    private void previewCosmetic(File item) {
+        ImageView image = new ImageView(this);
+        image.setAdjustViewBounds(true);
+        image.setScaleType(ImageView.ScaleType.FIT_CENTER);
+        image.setPadding(uiDp(12), uiDp(12), uiDp(12), uiDp(12));
+        image.setImageBitmap(decodeCosmeticPreview(item, 512));
+        new AlertDialog.Builder(this).setTitle("معاينة الصورة").setView(image)
+                .setPositiveButton("تمام", null).show();
+    }
+
+    private void openCosmeticPicker(String type) {
+        pendingCosmeticType = type;
+        Intent intent = new Intent(Intent.ACTION_OPEN_DOCUMENT);
+        intent.addCategory(Intent.CATEGORY_OPENABLE);
+        intent.setType("image/png");
+        intent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION);
+        startActivityForResult(intent, REQ_ADD_COSMETIC);
+    }
+
+    private void importCosmetic(Uri uri, String type) throws Exception {
+        String displayName = queryDisplayName(uri);
+        try (InputStream input = getContentResolver().openInputStream(uri)) {
+            if (input == null) throw new IOException("تعذر قراءة الصورة المختارة");
+            cosmeticLibraryManager.importPng(type, displayName, input);
+        }
+    }
+
+    private void showModrinthBrowser(String contentType) {
+        showModrinthBrowser(contentType, "");
+    }
+
+    private void showModrinthBrowser(String contentType, String initialQuery) {
+        if (!"mods".equals(contentType) && !"resourcepacks".equals(contentType)
+                && !"shaderpacks".equals(contentType)) return;
+        openContentCategory = contentType;
+        openModrinthCategory = contentType;
+        modrinthVersionsOpen = false;
+        modrinthActiveQuery = initialQuery == null ? "" : initialQuery;
+        showLauncherPage(PAGE_CONTENT);
+        modrinthBrowserProfileId = prefs.getString(PREF_INSTANCE_ID, "default");
+        contentScreenContent.removeAllViews();
+        String label = contentTypeLabel(contentType);
+        addScreenIntro(contentScreenContent, "اكتشف " + label,
+                "تصفّح مشاريع Modrinth المتوافقة مع بروفايلك، وثبّت النسخة المناسبة مباشرة.");
+
+        Button back = createScreenButton("← رجوع للمحتوى", false,
+                v -> showContentCategory(contentType));
+        contentScreenContent.addView(back);
+        addPickerCardGap(contentScreenContent);
+
+        String gameVersion = selectedMinecraftGameVersion();
+        String loader = currentProfileLoader();
+        TextView compatibility = new TextView(this);
+        String compatibilityText = "Minecraft " + (gameVersion.isEmpty() ? "غير محدد" : gameVersion);
+        if ("mods".equals(contentType)) compatibilityText += "  •  " + loader;
+        compatibility.setText("المصدر: Modrinth  •  " + compatibilityText);
+        compatibility.setTextColor(0xFF83D99D);
+        compatibility.setTextSize(11);
+        compatibility.setPadding(uiDp(2), uiDp(3), uiDp(2), uiDp(10));
+        contentScreenContent.addView(compatibility);
+
+        EditText queryInput = new EditText(this);
+        queryInput.setSingleLine(true);
+        queryInput.setTextDirection(View.TEXT_DIRECTION_FIRST_STRONG);
+        queryInput.setHint("اكتب اسم المود أو الحزمة...");
+        queryInput.setText(initialQuery == null ? "" : initialQuery);
+        queryInput.setTextColor(0xFFF1F8F2);
+        queryInput.setHintTextColor(0xFF819889);
+        queryInput.setTextSize(14);
+        queryInput.setPadding(uiDp(14), uiDp(10), uiDp(14), uiDp(10));
+        queryInput.setBackgroundResource(R.drawable.bg_input_minecraft);
+        queryInput.setContentDescription("اكتب اسم المود أو حزمة الموارد أو الشيدر للبحث في Modrinth.");
+        queryInput.setImeOptions(android.view.inputmethod.EditorInfo.IME_ACTION_SEARCH);
+        contentScreenContent.addView(queryInput);
+
+        Button searchButton = createScreenButton("بحث في Modrinth", true, null);
+        LinearLayout.LayoutParams searchParams = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, uiDp(46));
+        searchParams.topMargin = uiDp(8);
+        contentScreenContent.addView(searchButton, searchParams);
+
+        TextView status = new TextView(this);
+        status.setTextColor(0xFF9FB8A5);
+        status.setTextSize(12);
+        status.setPadding(0, uiDp(10), 0, uiDp(8));
+        contentScreenContent.addView(status);
+        LinearLayout results = new LinearLayout(this);
+        results.setOrientation(LinearLayout.VERTICAL);
+        contentScreenContent.addView(results);
+
+        if (gameVersion.isEmpty()) {
+            status.setText("اختار إصدار Minecraft من الرئيسية الأول علشان نعرض الملفات المتوافقة.");
+            searchButton.setEnabled(false);
+            return;
+        }
+        if ("mods".equals(contentType) && !isSupportedModrinthLoader(loader)) {
+            status.setText("مركز المودات بيدعم حاليًا Fabric وQuilt بس. ثبّت واحد منهم من الرئيسية الأول.");
+            Button installLoader = createScreenButton("العودة للرئيسية لتثبيت Fabric أو Quilt", true,
+                    v -> showLauncherPage(PAGE_HOME));
+            contentScreenContent.addView(installLoader);
+            searchButton.setEnabled(false);
+            return;
+        }
+
+        queryInput.setOnEditorActionListener((view, actionId, event) -> {
+            if (actionId != android.view.inputmethod.EditorInfo.IME_ACTION_SEARCH) return false;
+            if (!busy) {
+                searchModrinthProjects(contentType,
+                        queryInput.getText().toString().trim(), gameVersion, loader, status, results);
+            }
+            android.view.inputmethod.InputMethodManager keyboard =
+                    (android.view.inputmethod.InputMethodManager)
+                            getSystemService(INPUT_METHOD_SERVICE);
+            if (keyboard != null) keyboard.hideSoftInputFromWindow(queryInput.getWindowToken(), 0);
+            return true;
+        });
+        searchButton.setOnClickListener(v -> {
+            if (busy) return;
+            searchModrinthProjects(contentType,
+                    queryInput.getText().toString().trim(), gameVersion, loader, status, results);
+        });
+        searchModrinthProjects(contentType, initialQuery, gameVersion, loader, status, results);
+    }
+
+    private void searchModrinthProjects(String contentType, String query, String gameVersion,
+                                        String loader, TextView status, LinearLayout results) {
+        if (busy) return;
+        modrinthActiveQuery = query == null ? "" : query;
+        final int request = ++modrinthRequestSequence;
+        results.removeAllViews();
+        status.setText("جاري البحث في Modrinth...");
+        versionExecutor.execute(() -> {
+            try {
+                JSONArray projects = ModrinthClient.searchProjects(query,
+                        modrinthProjectType(contentType), gameVersion, loader);
+                postToUi(() -> {
+                    if (request != modrinthRequestSequence || currentPage != PAGE_CONTENT) return;
+                    results.removeAllViews();
+                    if (projects.length() == 0) {
+                        status.setText("ملقيناش نتائج متوافقة. جرّب اسم تاني.");
+                        return;
+                    }
+                    status.setText("نتائج متوافقة: " + projects.length() + " مشروع");
+                    for (int i = 0; i < projects.length(); i++) {
+                        JSONObject project = projects.optJSONObject(i);
+                        if (project == null) continue;
+                        String projectId = project.optString("project_id", "");
+                        String title = project.optString("title", "مشروع بدون اسم");
+                        String author = project.optString("author", "مؤلف غير معروف");
+                        String description = project.optString("description", "");
+                        long downloads = project.optLong("downloads", 0L);
+                        String details = author + "  •  " + String.format(Locale.US, "%,d", downloads)
+                                + " تنزيل  •  Minecraft " + gameVersion;
+                        LinearLayout card = createLauncherPickerCard("⬇", title,
+                                details + (description.isEmpty() ? "" : "\n" + description));
+                        makeCardActionable(card, title, details,
+                                v -> showModrinthVersions(contentType, projectId, title, query,
+                                        gameVersion, loader));
+                        LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(
+                                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+                        params.bottomMargin = uiDp(9);
+                        results.addView(card, params);
+                    }
+                });
+            } catch (Exception error) {
+                postToUi(() -> {
+                    if (request != modrinthRequestSequence || currentPage != PAGE_CONTENT) return;
+                    status.setText("تعذر البحث: " + error.getMessage());
+                    appendLog("ERROR", "Modrinth search failed: " + error.getMessage());
+                });
+            }
+        });
+    }
+
+    private void showModrinthVersions(String contentType, String projectId, String title,
+                                      String query, String gameVersion, String loader) {
+        modrinthVersionsOpen = true;
+        modrinthActiveQuery = query == null ? "" : query;
+        contentScreenContent.removeAllViews();
+        addScreenIntro(contentScreenContent, title, "اختار إصدار متوافق مع Minecraft " + gameVersion
+                + ("mods".equals(contentType) ? " • " + loader : ""));
+        Button back = createScreenButton("← نتائج البحث", false,
+                v -> showModrinthBrowser(contentType, query));
+        contentScreenContent.addView(back);
+        TextView status = new TextView(this);
+        status.setText("جاري جلب الإصدارات المتوافقة...");
+        status.setTextColor(0xFF9FB8A5);
+        status.setTextSize(12);
+        status.setPadding(0, uiDp(12), 0, uiDp(8));
+        contentScreenContent.addView(status);
+        LinearLayout versionList = new LinearLayout(this);
+        versionList.setOrientation(LinearLayout.VERTICAL);
+        contentScreenContent.addView(versionList);
+
+        final int request = ++modrinthRequestSequence;
+        versionExecutor.execute(() -> {
+            try {
+                JSONArray versions = ModrinthClient.getCompatibleVersions(projectId,
+                        gameVersion, loader, modrinthProjectType(contentType));
+                postToUi(() -> {
+                    if (request != modrinthRequestSequence || currentPage != PAGE_CONTENT) return;
+                    versionList.removeAllViews();
+                    if (versions.length() == 0) {
+                        status.setText("المشروع ده مفيهوش إصدار متوافق مع إعدادات البروفايل الحالي.");
+                        return;
+                    }
+                    status.setText("الإصدارات المتاحة: " + versions.length());
+                    for (int i = 0; i < versions.length(); i++) {
+                        JSONObject version = versions.optJSONObject(i);
+                        if (version == null) continue;
+                        String versionNumber = version.optString("version_number", "نسخة");
+                        String channel = version.optString("version_type", "release");
+                        JSONArray dependencies = version.optJSONArray("dependencies");
+                        int required = countRequiredDependencies(dependencies);
+                        String detail = "Minecraft " + gameVersion + "  •  " + channel
+                                + (required > 0 ? "  •  " + required + " اعتماد مطلوب" : "");
+                        LinearLayout card = createLauncherPickerCard("⇩",
+                                versionNumber, detail);
+                        makeCardActionable(card, versionNumber, detail,
+                                v -> confirmModrinthInstall(contentType, title, gameVersion,
+                                        loader, version));
+                        LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(
+                                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+                        params.bottomMargin = uiDp(9);
+                        versionList.addView(card, params);
+                    }
+                });
+            } catch (Exception error) {
+                postToUi(() -> {
+                    if (request != modrinthRequestSequence || currentPage != PAGE_CONTENT) return;
+                    status.setText("تعذر جلب الإصدارات: " + error.getMessage());
+                    appendLog("ERROR", "Modrinth versions failed: " + error.getMessage());
+                });
+            }
+        });
+    }
+
+    private int countRequiredDependencies(JSONArray dependencies) {
+        if (dependencies == null) return 0;
+        int count = 0;
+        for (int i = 0; i < dependencies.length(); i++) {
+            JSONObject dependency = dependencies.optJSONObject(i);
+            if (dependency != null && "required".equals(dependency.optString("dependency_type"))) count++;
+        }
+        return count;
+    }
+
+    private void confirmModrinthInstall(String contentType, String title, String gameVersion,
+                                        String loader, JSONObject version) {
+        String activeProfile = prefs.getString(PREF_INSTANCE_ID, "default");
+        if (!activeProfile.equals(modrinthBrowserProfileId)
+                || !loader.equals(currentProfileLoader())
+                || !gameVersion.equals(selectedMinecraftGameVersion())) {
+            Toast.makeText(this, "البروفايل أو توافق اللعبة اتغيّر. اعمل بحث جديد قبل التثبيت.",
+                    Toast.LENGTH_LONG).show();
+            showContentHub();
+            return;
+        }
+        String versionNumber = version.optString("version_number", "نسخة");
+        int dependencies = countRequiredDependencies(version.optJSONArray("dependencies"));
+        String message = "هيتم تنزيل " + title + " (" + versionNumber + ") داخل البروفايل الحالي."
+                + (dependencies > 0 ? "\nهيتم تنزيل " + dependencies + " اعتماد مطلوب كمان." : "")
+                + "\nكل الملفات هتتراجع ببصمتها قبل التثبيت.";
+        new AlertDialog.Builder(this)
+                .setTitle("تأكيد التنزيل")
+                .setMessage(message)
+                .setNegativeButton("إلغاء", null)
+                .setPositiveButton("تنزيل وتثبيت", (dialog, which) ->
+                        downloadModrinthVersion(contentType, title, gameVersion, loader, version))
+                .show();
+    }
+
+    private void downloadModrinthVersion(String contentType, String title, String gameVersion,
+                                        String loader, JSONObject version) {
+        if (busy || contentDownloadBusy) return;
+        final String targetProfileId = modrinthBrowserProfileId;
+        if (targetProfileId.isEmpty()
+                || !targetProfileId.equals(prefs.getString(PREF_INSTANCE_ID, "default"))) {
+            Toast.makeText(this, "البروفايل اتغيّر. افتح البحث من جديد.", Toast.LENGTH_LONG).show();
+            showContentHub();
+            return;
+        }
+        contentDownloadBusy = true;
+        setBusy(true);
+        LinearLayout downloadState = new LinearLayout(this);
+        downloadState.setOrientation(LinearLayout.HORIZONTAL);
+        downloadState.setGravity(Gravity.CENTER_VERTICAL);
+        ProgressBar downloadProgress = new ProgressBar(this);
+        downloadProgress.setIndeterminate(true);
+        downloadProgress.setContentDescription("جاري تنزيل " + title + " والتحقق من ملفاته.");
+        LinearLayout.LayoutParams progressParams = new LinearLayout.LayoutParams(
+                uiDp(28), uiDp(28));
+        progressParams.setMargins(0, 0, uiDp(10), 0);
+        downloadState.addView(downloadProgress, progressParams);
+        TextView status = new TextView(this);
+        status.setText("جاري تنزيل " + title + " والتحقق من الملفات...");
+        status.setTextColor(0xFF8AE9AD);
+        status.setTextSize(12);
+        status.setPadding(0, uiDp(12), 0, uiDp(12));
+        downloadState.addView(status, new LinearLayout.LayoutParams(
+                0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
+        contentScreenContent.addView(downloadState);
+        appendLogToProfile("INFO", "Starting Modrinth download: " + title, targetProfileId);
+        executor.execute(() -> {
+            try {
+                File directory = instanceManager.getContentDirectory(targetProfileId, contentType);
+                List<String> installed = ModrinthClient.installVersion(
+                        version, directory, contentType, loader, gameVersion);
+                postToUi(() -> {
+                    contentDownloadBusy = false;
+                    setBusy(false);
+                    appendLogToProfile("INFO", "Installed Modrinth content " + title + ": " + installed,
+                            targetProfileId);
+                    Toast.makeText(this, "تم تجهيز " + installed.size() + " ملف جديد أو موجود في البروفايل "
+                            + targetProfileId + " بنجاح.", Toast.LENGTH_LONG).show();
+                    if (targetProfileId.equals(prefs.getString(PREF_INSTANCE_ID, "default"))
+                            && currentPage == PAGE_CONTENT) {
+                        showContentCategory(contentType);
+                    }
+                });
+            } catch (Exception error) {
+                postToUi(() -> {
+                    contentDownloadBusy = false;
+                    setBusy(false);
+                    downloadProgress.setVisibility(View.GONE);
+                    status.setText("فشل التنزيل: " + error.getMessage());
+                    appendLogToProfile("ERROR", "Modrinth install failed: " + error.getMessage(), targetProfileId);
+                    Toast.makeText(this, "فشل تنزيل المحتوى: " + error.getMessage(),
+                            Toast.LENGTH_LONG).show();
+                });
+            }
+        });
+    }
+
+    private String readableFileSize(long bytes) {
+        if (bytes < 1024L) return bytes + " B";
+        if (bytes < 1024L * 1024L) return String.format(Locale.US, "%.1f KB", bytes / 1024.0);
+        return String.format(Locale.US, "%.1f MB", bytes / (1024.0 * 1024.0));
+    }
+
+    private String contentTypeLabel(String type) {
+        if ("mods".equals(type)) return "المودات";
+        if ("resourcepacks".equals(type)) return "حزم الموارد";
+        if ("shaderpacks".equals(type)) return "الشيدرز";
+        return "العوالم والخرائط";
+    }
+
+    private void chooseContentRemoval(String type, File[] entries, String profileId) {
+        String[] names = new String[entries.length];
+        for (int i = 0; i < entries.length; i++) names[i] = entries[i].getName();
+        new AlertDialog.Builder(this)
+                .setTitle("اختار العنصر المراد حذفه")
+                .setItems(names, (dialog, which) -> {
+                    if (which < 0 || which >= entries.length) return;
+                    File target = entries[which];
+                    new AlertDialog.Builder(this)
+                            .setTitle("تأكيد الحذف")
+                            .setMessage("هيتم حذف " + target.getName()
+                                    + " من البروفايل " + profileId + ".")
+                            .setNegativeButton("إلغاء", null)
+                            .setPositiveButton("حذف", (confirm, selected) -> {
+                                setBusy(true);
+                                executor.execute(() -> {
+                                    try {
+                                        File root = instanceManager.getContentDirectory(
+                                                profileId, type).getCanonicalFile();
+                                        File requested = target.getAbsoluteFile();
+                                        File canonical = target.getCanonicalFile();
+                                        if (!requested.equals(canonical)
+                                                || canonical.getParentFile() == null
+                                                || !canonical.getParentFile().equals(root)) {
+                                            throw new IOException("مسار العنصر غير آمن أو رابط رمزي");
+                                        }
+                                        deleteContentTree(canonical);
+                                        postToUi(() -> {
+                                            appendLogToProfile("INFO", "Removed " + type + ": "
+                                                    + target.getName(), profileId);
+                                            setBusy(false);
+                                            Toast.makeText(this, "تم حذف العنصر من البروفايل "
+                                                    + profileId + ".", Toast.LENGTH_SHORT).show();
+                                            if (currentPage == PAGE_CONTENT
+                                                    && profileId.equals(prefs.getString(
+                                                            PREF_INSTANCE_ID, "default"))) {
+                                                showContentCategory(type);
+                                            }
+                                        });
+                                    } catch (Exception error) {
+                                        postToUi(() -> {
+                                            setBusy(false);
+                                            Toast.makeText(this, "فشل الحذف: "
+                                                    + error.getMessage(), Toast.LENGTH_LONG).show();
+                                        });
+                                    }
+                                });
+                            }).show();
+                })
+                .setNegativeButton("إلغاء", null)
+                .show();
+    }
+
+    private void deleteContentTree(File file) throws IOException {
+        // Never recurse through a symbolic link into data outside the profile.
+        if (!file.getAbsoluteFile().equals(file.getCanonicalFile())) {
+            if (!file.delete()) throw new IOException("تعذر حذف الرابط: " + file.getName());
+            return;
+        }
+        if (file.isDirectory()) {
+            File[] children = file.listFiles();
+            if (children == null) throw new IOException("تعذر قراءة المجلد");
+            for (File child : children) deleteContentTree(child);
+        }
+        if (!file.delete()) throw new IOException("تعذر حذف " + file.getName());
+    }
+
+    private void openContentPicker(String type) {
+        String loader = currentProfileLoader();
+        if ("mods".equals(type) && !isSupportedModrinthLoader(loader)) {
+            Toast.makeText(this,
+                    "استيراد المودات متاح حاليًا لبروفايلات Fabric وQuilt المثبتة فقط.",
+                    Toast.LENGTH_LONG).show();
+            return;
+        }
+        pendingContentType = type;
+        pendingContentProfileId = prefs.getString(PREF_INSTANCE_ID, "default");
+        pendingContentLoader = loader;
+        Intent intent = new Intent(Intent.ACTION_OPEN_DOCUMENT);
+        intent.addCategory(Intent.CATEGORY_OPENABLE);
+        intent.setType("*/*");
+        intent.putExtra(Intent.EXTRA_MIME_TYPES, new String[] {
+                "application/java-archive", "application/zip", "application/octet-stream"
+        });
+        intent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+        startActivityForResult(intent, REQ_ADD_CONTENT);
+    }
+
+    private void importProfileContent(Uri uri, String type, String profileId,
+                                      String loader) throws Exception {
+        String original = queryDisplayName(uri);
+        String safe = original == null ? "content" : original.replaceAll("[^A-Za-z0-9._-]", "_");
+        if (safe.isEmpty() || ".".equals(safe) || "..".equals(safe)) safe = "content";
+        if (safe.length() > 180) {
+            int dot = safe.lastIndexOf('.');
+            String extension = dot > 0 ? safe.substring(dot) : "";
+            String stem = dot > 0 ? safe.substring(0, dot) : safe;
+            int keep = Math.max(1, 180 - extension.length());
+            safe = stem.substring(0, Math.min(stem.length(), keep)) + extension;
+        }
+        String lower = safe.toLowerCase(Locale.ROOT);
+        if ("mods".equals(type)) {
+            if (!lower.endsWith(".jar")) throw new IOException("المود لازم يكون ملف JAR.");
+        } else if (!lower.endsWith(".zip")) {
+            throw new IOException("الملف لازم يكون بصيغة ZIP.");
+        }
+
+        if (profileId == null || profileId.isEmpty()) {
+            throw new IOException("البروفايل المستهدف غير محدد");
+        }
+        File directory = instanceManager.getContentDirectory(profileId, type);
+        File requestedDirectory = directory.getAbsoluteFile();
+        File canonicalDirectory = requestedDirectory.getCanonicalFile();
+        if (!requestedDirectory.equals(canonicalDirectory)) {
+            throw new IOException("مجلد المحتوى يشير إلى رابط رمزي غير آمن.");
+        }
+        directory = canonicalDirectory;
+        if (!directory.isDirectory() && !directory.mkdirs()) throw new IOException("تعذر إنشاء المجلد");
+        if (!directory.isDirectory() || !directory.equals(directory.getCanonicalFile())) {
+            throw new IOException("مجلد المحتوى تغيّر أو أصبح غير آمن.");
+        }
+        if ("saves".equals(type)) {
+            importWorldArchive(uri, safe, directory, profileId);
+            return;
+        }
+
+        File target = uniqueContentTarget(directory, safe).getAbsoluteFile();
+        if (!directory.equals(target.getParentFile())
+                || !target.equals(target.getCanonicalFile())
+                || !isOwnedContentReservation(target)) {
+            deleteOwnedContentReservation(target);
+            throw new IOException("مسار الملف النهائي غير آمن أو مستخدم بالفعل.");
+        }
+        File temporary = new File(directory, ".import-" + java.util.UUID.randomUUID()
+                + ".part").getAbsoluteFile();
+        if (!temporary.getParentFile().equals(directory)
+                || !temporary.equals(temporary.getCanonicalFile())) {
+            throw new IOException("مسار الاستيراد المؤقت غير آمن");
+        }
+        long total = 0;
+        try (InputStream input = getContentResolver().openInputStream(uri);
+             FileOutputStream output = new FileOutputStream(temporary)) {
+            if (input == null) throw new IOException("تعذر قراءة الملف");
+            byte[] buffer = new byte[32768];
+            int count;
+            while ((count = input.read(buffer)) != -1) {
+                total += count;
+                if (total > 512L * 1024L * 1024L) throw new IOException("حجم الملف أكبر من 512 MB");
+                output.write(buffer, 0, count);
+            }
+            output.flush();
+            output.getFD().sync();
+        } catch (Exception error) {
+            temporary.delete();
+            deleteOwnedContentReservation(target);
+            throw error;
+        }
+
+        try (ZipFile zip = new ZipFile(temporary)) {
+            validateContentZip(zip);
+            if ("mods".equals(type) && !hasCompatibleModDescriptor(zip, loader)) {
+                throw new IOException("ملف المود مش متوافق أو بيانات Fabric/Quilt داخله غير صالحة: "
+                        + loader + ".");
+            }
+            if ("resourcepacks".equals(type) && !hasValidResourcePackMetadata(zip)) {
+                throw new IOException("ملف الموارد مش صالح: بيانات pack.mcmeta غير موجودة أو غير سليمة.");
+            }
+            if ("shaderpacks".equals(type) && !hasShaderProgram(zip)) {
+                throw new IOException("ملف الشيدر مش صالح: مفيهوش ملفات تظليل داخل مجلد shaders.");
+            }
+        } catch (IOException error) {
+            temporary.delete();
+            deleteOwnedContentReservation(target);
+            throw error;
+        }
+        try {
+            if (!directory.equals(directory.getCanonicalFile())
+                    || !temporary.equals(temporary.getCanonicalFile())
+                    || !target.equals(target.getCanonicalFile())
+                    || !isOwnedContentReservation(target)) {
+                throw new IOException("تغير مسار الاستيراد أو حجز الملف قبل الحفظ.");
+            }
+            android.system.Os.rename(temporary.getAbsolutePath(), target.getAbsolutePath());
+        } catch (android.system.ErrnoException renameError) {
+            temporary.delete();
+            deleteOwnedContentReservation(target);
+            throw new IOException("تعذر اعتماد الملف في مجلد " + type, renameError);
+        } catch (IOException validationError) {
+            temporary.delete();
+            deleteOwnedContentReservation(target);
+            throw validationError;
+        }
+    }
+
+    private boolean hasCompatibleModDescriptor(ZipFile zip, String loader) throws IOException {
+        if ("fabric".equals(loader)) {
+            return hasValidModDescriptor(readZipJson(zip, zip.getEntry("fabric.mod.json"),
+                    "fabric.mod.json"), false);
+        }
+        if ("quilt".equals(loader)) {
+            ZipEntry quiltEntry = zip.getEntry("quilt.mod.json");
+            if (quiltEntry != null) {
+                return hasValidModDescriptor(readZipJson(zip, quiltEntry, "quilt.mod.json"), true);
+            }
+            return hasValidModDescriptor(readZipJson(zip, zip.getEntry("fabric.mod.json"),
+                    "fabric.mod.json"), false);
+        }
+        return false;
+    }
+
+    private JSONObject readZipJson(ZipFile zip, ZipEntry entry, String label) throws IOException {
+        if (entry == null) throw new IOException("ملف تعريف " + label + " مش موجود.");
+        final long maxDescriptorBytes = 1024L * 1024L;
+        if (entry.getSize() > maxDescriptorBytes) {
+            throw new IOException("ملف تعريف " + label + " أكبر من الحد المسموح.");
+        }
+        java.io.ByteArrayOutputStream output = new java.io.ByteArrayOutputStream();
+        byte[] buffer = new byte[8192];
+        long total = 0L;
+        try (InputStream input = zip.getInputStream(entry)) {
+            int count;
+            while ((count = input.read(buffer)) != -1) {
+                total += count;
+                if (total > maxDescriptorBytes) {
+                    throw new IOException("ملف تعريف " + label + " أكبر من الحد المسموح.");
+                }
+                output.write(buffer, 0, count);
+            }
+        }
+        try {
+            return new JSONObject(output.toString("UTF-8"));
+        } catch (Exception error) {
+            throw new IOException("ملف تعريف " + label + " مش بصيغة JSON سليمة.", error);
+        }
+    }
+
+    private boolean hasValidModDescriptor(JSONObject descriptor, boolean quiltDescriptor) {
+        if (descriptor == null) return false;
+        JSONObject values = descriptor;
+        if (quiltDescriptor) {
+            values = descriptor.optJSONObject("quilt_loader");
+            if (values == null) return false;
+        }
+        String id = values.optString("id", "");
+        String version = values.optString("version", "");
+        return id.matches("[a-z][a-z0-9_.-]{0,63}")
+                && !version.trim().isEmpty() && version.length() <= 128;
+    }
+
+    private boolean hasValidResourcePackMetadata(ZipFile zip) throws IOException {
+        JSONObject root = readZipJson(zip, zip.getEntry("pack.mcmeta"), "pack.mcmeta");
+        JSONObject pack = root.optJSONObject("pack");
+        if (pack == null) return false;
+        Object rawFormat = pack.opt("pack_format");
+        return rawFormat instanceof Number && ((Number) rawFormat).intValue() > 0;
+    }
+
+    private boolean hasShaderProgram(ZipFile zip) {
+        java.util.Enumeration<? extends ZipEntry> entries = zip.entries();
+        while (entries.hasMoreElements()) {
+            String name = entries.nextElement().getName().toLowerCase(Locale.ROOT);
+            if (!name.startsWith("shaders/")) continue;
+            if (name.endsWith(".vsh") || name.endsWith(".fsh")
+                    || name.endsWith(".gsh") || name.endsWith(".csh")
+                    || name.endsWith(".tcs") || name.endsWith(".tes")
+                    || name.endsWith(".glsl")) return true;
+        }
+        return false;
+    }
+
+    private void validateContentZip(ZipFile zip) throws IOException {
+        final long maxEntryBytes = 300L * 1024L * 1024L;
+        final long maxExpandedBytes = 512L * 1024L * 1024L;
+        Set<String> names = new HashSet<>();
+        java.util.Enumeration<? extends ZipEntry> entries = zip.entries();
+        byte[] buffer = new byte[32768];
+        long totalExpanded = 0L;
+        int count = 0;
+        while (entries.hasMoreElements()) {
+            ZipEntry entry = entries.nextElement();
+            if (++count > 30000) throw new IOException("ملف ZIP يحتوي على عناصر كثيرة جدًا");
+            validateWorldArchivePath(entry.getName());
+            if (!names.add(entry.getName())) throw new IOException("ملف ZIP يحتوي على مسارات مكررة");
+            if (entry.getSize() > maxEntryBytes) {
+                throw new IOException("أحد ملفات ZIP أكبر من الحد المسموح بعد فك الضغط.");
+            }
+            try (InputStream input = zip.getInputStream(entry)) {
+                int read;
+                long entryBytes = 0L;
+                while ((read = input.read(buffer)) != -1) {
+                    entryBytes += read;
+                    totalExpanded += read;
+                    if (entryBytes > maxEntryBytes || totalExpanded > maxExpandedBytes) {
+                        throw new IOException("حجم ZIP بعد فك الضغط أكبر من الحد المسموح.");
+                    }
+                }
+            }
+        }
+    }
+
+    private File uniqueContentTarget(File directory, String name) throws IOException {
+        if (directory == null || !directory.isDirectory()
+                || !directory.equals(directory.getCanonicalFile())) {
+            throw new IOException("مجلد المحتوى غير آمن لحجز اسم ملف.");
+        }
+        int dot = name.lastIndexOf('.');
+        String stem = dot > 0 ? name.substring(0, dot) : name;
+        String extension = dot > 0 ? name.substring(dot) : "";
+        for (int suffix = 0; suffix < 10000; suffix++) {
+            String candidateName = suffix == 0 ? name : stem + "-" + suffix + extension;
+            File candidate = new File(directory, candidateName).getAbsoluteFile();
+            if (!directory.equals(candidate.getParentFile())
+                    || !candidate.equals(candidate.getCanonicalFile())) {
+                throw new IOException("مسار ملف المحتوى النهائي غير آمن.");
+            }
+            try {
+                if (candidate.createNewFile()) {
+                    try (FileOutputStream output = new FileOutputStream(candidate, false)) {
+                        output.write(CONTENT_RESERVATION_MARKER.getBytes("UTF-8"));
+                        output.flush();
+                        output.getFD().sync();
+                    } catch (IOException markerError) {
+                        deleteOwnedContentReservation(candidate);
+                        throw markerError;
+                    }
+                    return candidate;
+                }
+            } catch (IOException error) {
+                throw new IOException("تعذر حجز اسم الملف: " + candidateName, error);
+            }
+        }
+        throw new IOException("تعذر العثور على اسم متاح للملف.");
+    }
+
+    private boolean isOwnedContentReservation(File file) throws IOException {
+        if (file == null || !file.isFile() || !file.equals(file.getCanonicalFile())) return false;
+        byte[] expected = CONTENT_RESERVATION_MARKER.getBytes("UTF-8");
+        // A zero-byte JAR/ZIP may be a user file; never treat it as our reservation.
+        if (file.length() == 0L || file.length() > expected.length) return false;
+        byte[] actual = new byte[(int) file.length()];
+        try (InputStream input = new FileInputStream(file)) {
+            int offset = 0;
+            while (offset < actual.length) {
+                int count = input.read(actual, offset, actual.length - offset);
+                if (count < 0) return false;
+                offset += count;
+            }
+            if (input.read() >= 0) return false;
+        }
+        for (int i = 0; i < actual.length; i++) {
+            if (actual[i] != expected[i]) return false;
+        }
+        return true;
+    }
+
+    private void deleteOwnedContentReservation(File file) {
+        if (file == null) return;
+        try {
+            if (isOwnedContentReservation(file)) file.delete();
+        } catch (IOException ignored) { }
+    }
+
+    private int cleanupInterruptedManualImports(File directory) throws IOException {
+        if (directory == null || !directory.equals(directory.getAbsoluteFile().getCanonicalFile())
+                || !directory.isDirectory()) {
+            throw new IOException("مجلد الاستيراد اليدوي غير آمن.");
+        }
+        File[] entries = directory.listFiles();
+        if (entries == null) return 0;
+        int cleaned = 0;
+        for (File entry : entries) {
+            String name = entry.getName().toLowerCase(Locale.ROOT);
+            if (name.startsWith(".world-reservation-") && name.endsWith(".tmp")) {
+                try {
+                    File marker = entry.getAbsoluteFile();
+                    if (!marker.equals(marker.getCanonicalFile()) || marker.length() > 256L) continue;
+                    String prefix = ".world-reservation-";
+                    String targetName = marker.getName().substring(prefix.length(),
+                            marker.getName().length() - 4);
+                    if (!targetName.matches("[A-Za-z0-9][A-Za-z0-9._-]{0,99}")
+                            || !marker.equals(worldReservationFile(directory, targetName))
+                            || !directory.equals(marker.getCanonicalFile().getParentFile())) continue;
+                    byte[] data = new byte[(int) marker.length()];
+                    try (InputStream input = new FileInputStream(marker)) {
+                        int offset = 0;
+                        while (offset < data.length) {
+                            int count = input.read(data, offset, data.length - offset);
+                            if (count < 0) throw new IOException("Incomplete world reservation marker");
+                            offset += count;
+                        }
+                    }
+                    String expectedMarker = WORLD_RESERVATION_MAGIC + targetName;
+                    String actualMarker = new String(data, "UTF-8");
+                    if (data.length == 0 || !expectedMarker.startsWith(actualMarker)) continue;
+                    File target = new File(directory, targetName).getAbsoluteFile();
+                    if (!target.equals(target.getCanonicalFile())
+                            || !directory.equals(target.getParentFile())) continue;
+                    if (target.isDirectory() && isDirectoryEmpty(target) && !target.delete()) continue;
+                    if (marker.delete()) cleaned++;
+                } catch (IOException ignored) { }
+                continue;
+            }
+            if (!(name.endsWith(".jar") || name.endsWith(".zip"))) continue;
+            try {
+                if (isOwnedContentReservation(entry) && entry.delete()) cleaned++;
+            } catch (IOException ignored) { }
+        }
+        return cleaned;
+    }
+
+    private void importWorldArchive(Uri uri, String archiveName, File savesDirectory,
+                                    String profileId) throws Exception {
+        String base = archiveName == null ? "world" : archiveName;
+        if (base.toLowerCase(Locale.ROOT).endsWith(".zip")) {
+            base = base.substring(0, base.length() - 4);
+        }
+        File requestedSaves = savesDirectory.getAbsoluteFile();
+        File safeSaves = requestedSaves.getCanonicalFile();
+        if (!requestedSaves.equals(safeSaves) || !safeSaves.isDirectory()) {
+            throw new IOException("مجلد العوالم غير موجود أو غير آمن.");
+        }
+
+        File target = reserveUniqueContentDirectory(safeSaves, base);
+        File reservation = worldReservationFile(safeSaves, target.getName());
+        File staging = new File(safeSaves, ".import-" + java.util.UUID.randomUUID())
+                .getAbsoluteFile();
+        if (!staging.equals(staging.getCanonicalFile()) || !staging.mkdirs()) {
+            deleteEmptyDirectory(target);
+            deleteWorldReservation(reservation);
+            throw new IOException("تعذر تجهيز مجلد استيراد العالم بشكل آمن");
+        }
+        boolean done = false;
+        try {
+            Set<String> seen = new HashSet<>();
+            long total = 0L;
+            int countEntries = 0;
+            final long maxSingleFileBytes = 512L * 1024L * 1024L;
+            final long maxExpandedBytes = 1024L * 1024L * 1024L;
+            try (InputStream raw = getContentResolver().openInputStream(uri)) {
+                if (raw == null) throw new IOException("تعذر قراءة ملف العالم");
+                try (ZipInputStream zip = new ZipInputStream(raw)) {
+                    ZipEntry entry;
+                    byte[] buffer = new byte[32768];
+                    while ((entry = zip.getNextEntry()) != null) {
+                        if (++countEntries > 30000) {
+                            throw new IOException("العالم يحتوي على ملفات كثيرة جدًا");
+                        }
+                        String name = entry.getName();
+                        validateWorldArchivePath(name);
+                        if (!seen.add(name)) {
+                            throw new IOException("ملف العالم يحتوي على مسارات مكررة");
+                        }
+                        if (entry.getSize() > maxSingleFileBytes) {
+                            throw new IOException("أحد ملفات العالم أكبر من الحد المسموح.");
+                        }
+                        File requestedOut = new File(staging, name).getAbsoluteFile();
+                        File out = requestedOut.getCanonicalFile();
+                        String root = staging.getCanonicalPath();
+                        if (!requestedOut.equals(out)
+                                || (!out.getPath().startsWith(root + File.separator)
+                                && !out.equals(staging))) {
+                            throw new IOException("مسار غير آمن داخل ZIP");
+                        }
+                        if (entry.isDirectory()) {
+                            if (!out.isDirectory() && !out.mkdirs()) {
+                                throw new IOException("تعذر إنشاء مجلد");
+                            }
+                        } else {
+                            File parent = out.getParentFile();
+                            if (parent == null || !parent.getPath().startsWith(root + File.separator)) {
+                                throw new IOException("مجلد ملف العالم خارج مساحة الاستيراد.");
+                            }
+                            if (!parent.isDirectory() && !parent.mkdirs()) {
+                                throw new IOException("تعذر إنشاء مجلد");
+                            }
+                            if (!requestedOut.equals(requestedOut.getCanonicalFile())) {
+                                throw new IOException("مسار ملف العالم تغيّر أثناء فك الضغط.");
+                            }
+                            try (FileOutputStream output = new FileOutputStream(out)) {
+                                int n;
+                                long entryBytes = 0L;
+                                while ((n = zip.read(buffer)) != -1) {
+                                    entryBytes += n;
+                                    total += n;
+                                    if (entryBytes > maxSingleFileBytes
+                                            || total > maxExpandedBytes) {
+                                        throw new IOException("حجم العالم بعد فك الضغط أكبر من الحد المسموح.");
+                                    }
+                                    output.write(buffer, 0, n);
+                                }
+                                output.flush();
+                                output.getFD().sync();
+                            }
+                        }
+                        zip.closeEntry();
+                    }
+                }
+            }
+            File worldRoot = findWorldRoot(staging);
+            if (worldRoot == null || !worldRoot.equals(worldRoot.getCanonicalFile())) {
+                throw new IOException("ملف ZIP مش عالم Minecraft صالح: level.dat مش موجود");
+            }
+            if (!safeSaves.equals(safeSaves.getCanonicalFile())
+                    || !target.equals(target.getCanonicalFile())
+                    || !target.isDirectory() || !isDirectoryEmpty(target)) {
+                throw new IOException("تغير مجلد الوجهة أثناء استيراد العالم.");
+            }
+            try {
+                android.system.Os.rename(worldRoot.getAbsolutePath(), target.getAbsolutePath());
+            } catch (android.system.ErrnoException renameError) {
+                throw new IOException("تعذر اعتماد العالم المستورد.", renameError);
+            }
+            done = true;
+            deleteWorldReservation(reservation);
+            if (!worldRoot.equals(staging) && staging.exists()) {
+                try { deleteContentTree(staging); } catch (IOException ignored) { }
+            }
+        } finally {
+            if (!done) {
+                if (staging.exists()) {
+                    try { deleteContentTree(staging); } catch (Exception ignored) { }
+                }
+                deleteEmptyDirectory(target);
+                deleteWorldReservation(reservation);
+            }
+        }
+    }
+
+    private File reserveUniqueContentDirectory(File parent, String requestedName)
+            throws IOException {
+        String name = requestedName == null ? "world" : requestedName.trim();
+        name = name.replaceAll("[^A-Za-z0-9._-]", "_");
+        name = name.replaceAll("^[^A-Za-z0-9]+", "");
+        if (name.isEmpty()) name = "world";
+        if (name.length() > 100) name = name.substring(0, 100);
+        for (int index = 0; index < 10000; index++) {
+            String suffix = index == 0 ? "" : "-" + index;
+            int stemLimit = Math.max(1, 100 - suffix.length());
+            String candidateName = name.substring(0, Math.min(name.length(), stemLimit)) + suffix;
+            File candidate = new File(parent, candidateName).getAbsoluteFile();
+            File reservation = worldReservationFile(parent, candidateName);
+            if (!candidate.equals(candidate.getCanonicalFile())
+                    || !reservation.equals(reservation.getCanonicalFile())) {
+                throw new IOException("اسم مجلد العالم يشير إلى مسار غير آمن.");
+            }
+            if (candidate.exists()) continue;
+            boolean reserved = false;
+            try {
+                reserved = reservation.createNewFile();
+                if (!reserved) continue;
+                try (FileOutputStream output = new FileOutputStream(reservation, false)) {
+                    output.write((WORLD_RESERVATION_MAGIC + candidateName).getBytes("UTF-8"));
+                    output.flush();
+                    output.getFD().sync();
+                }
+                if (!candidate.mkdir()) {
+                    deleteWorldReservation(reservation);
+                    if (candidate.exists()) continue;
+                    throw new IOException("تعذر تجهيز مجلد حفظ العالم.");
+                }
+                if (!candidate.equals(candidate.getCanonicalFile())
+                        || !parent.equals(candidate.getCanonicalFile().getParentFile())
+                        || !reservation.equals(reservation.getCanonicalFile())) {
+                    deleteEmptyDirectory(candidate);
+                    deleteWorldReservation(reservation);
+                    throw new IOException("تغير مسار مجلد العالم أثناء إنشائه.");
+                }
+                return candidate;
+            } catch (IOException error) {
+                if (reserved) deleteWorldReservation(reservation);
+                throw new IOException("تعذر حجز اسم مجلد العالم بأمان.", error);
+            }
+        }
+        throw new IOException("تعذر العثور على اسم متاح لحفظ العالم.");
+    }
+
+    private File worldReservationFile(File savesDirectory, String targetName) {
+        return new File(savesDirectory, ".world-reservation-" + targetName + ".tmp")
+                .getAbsoluteFile();
+    }
+
+    private void deleteWorldReservation(File reservation) {
+        if (reservation == null || !reservation.isFile()) return;
+        try {
+            File canonical = reservation.getCanonicalFile();
+            if (!reservation.equals(canonical) || canonical.getParentFile() == null) return;
+            String name = canonical.getName();
+            String prefix = ".world-reservation-";
+            if (!name.startsWith(prefix) || !name.endsWith(".tmp")) return;
+            String targetName = name.substring(prefix.length(), name.length() - 4);
+            if (!targetName.matches("[A-Za-z0-9][A-Za-z0-9._-]{0,99}")
+                    || canonical.length() > 256L) return;
+            byte[] data = new byte[(int) canonical.length()];
+            try (InputStream input = new FileInputStream(canonical)) {
+                int offset = 0;
+                while (offset < data.length) {
+                    int count = input.read(data, offset, data.length - offset);
+                    if (count < 0) return;
+                    offset += count;
+                }
+            }
+            String expected = WORLD_RESERVATION_MAGIC + targetName;
+            String actual = new String(data, "UTF-8");
+            if (data.length > 0 && expected.startsWith(actual)) canonical.delete();
+        } catch (IOException ignored) { }
+    }
+
+    private boolean isDirectoryEmpty(File directory) {
+        File[] children = directory == null ? null : directory.listFiles();
+        return children != null && children.length == 0;
+    }
+
+    private void deleteEmptyDirectory(File directory) {
+        if (directory == null || !directory.isDirectory()) return;
+        if (!isDirectoryEmpty(directory)) return;
+        try {
+            if (directory.equals(directory.getCanonicalFile())) directory.delete();
+        } catch (IOException ignored) { }
+    }
+
+    private File findWorldRoot(File staging) {
+        if (new File(staging, "level.dat").isFile()) return staging;
+        File[] children = staging.listFiles(File::isDirectory);
+        if (children != null) {
+            for (File child : children) {
+                if (new File(child, "level.dat").isFile()) return child;
+            }
+        }
+        return null;
+    }
+
+    private void validateWorldArchivePath(String path) throws IOException {
+        if (path == null || path.length() == 0 || path.length() > 4096
+                || path.startsWith("/") || path.startsWith("\\")
+                || path.indexOf(':') >= 0 || path.indexOf('\\') >= 0
+                || path.indexOf('\u0000') >= 0) {
+            throw new IOException("مسار ZIP غير صالح");
+        }
+        String normalized = path.endsWith("/") ? path.substring(0, path.length() - 1) : path;
+        if (normalized.length() == 0) throw new IOException("مسار ZIP فارغ");
+        for (String part : normalized.split("/", -1)) {
+            if (part.length() == 0 || ".".equals(part) || "..".equals(part)) {
+                throw new IOException("مسار ZIP بيحاول يخرج بره مجلد العالم");
+            }
+        }
     }
 
     private void setBusy(boolean value) {
         busy = value;
-        btnPlay.setEnabled(!value);
-        btnRefresh.setEnabled(!value);
-        btnInstallJava.setEnabled(!value);
-        btnCheckJava.setEnabled(!value);
-        javaVersionPicker.setEnabled(!value);
+        setControlEnabled(btnPlay, !value);
+        setControlEnabled(btnRefresh, !value && !versionsLoading);
+        setControlEnabled(btnInstallJava, !value);
+        setControlEnabled(btnCheckJava, !value);
+        setControlEnabled(btnInstallFabric, !value);
+        setControlEnabled(btnInstallQuilt, !value);
+        setControlEnabled(btnManageMods, !value);
+        setControlEnabled(btnContentHub, !value);
+        setControlEnabled(btnDiagnostics, !value);
+        setControlEnabled(btnExportLogs, !value);
+        setControlEnabled(btnClearLogs, !value);
+        setControlEnabled(btnShareCrashReport, !value);
+        setControlEnabled(btnSimulateCrash, !value);
+        setControlEnabled(versionPicker, !value && !versionsLoading);
+        setControlEnabled(seekHudScale, !value);
+        setControlEnabled(seekHudOpacity, !value);
+        setControlEnabled(checkHudVibration, !value);
+        setControlEnabled(checkHudTouchFeedback, !value);
+        setControlEnabled(javaVersionPicker, !value);
+        setControlEnabled(seekRam, !value);
+        setControlEnabled(seekScale, !value);
+        setControlEnabled(seekFps, !value && (checkVsync == null || !checkVsync.isChecked()));
+        setControlEnabled(checkVsync, !value);
+        setControlEnabled(graphicsApiPicker, !value);
+        setControlEnabled(accountModePicker, !value);
+        setControlEnabled(offlineAccountsPicker, !value);
+        setControlEnabled(offlinePlayerName, !value);
+        refreshLoaderInstallButtons();
+        updateBusyVisuals(pageHome);
+        updateBusyVisuals(pageProfiles);
+        updateBusyVisuals(pageContent);
+        updateBusyVisuals(pageLibrary);
+        updateBusyVisuals(pageSettings);
+    }
+
+    private void updateBusyVisuals(View view) {
+        if (view == null) return;
+        if (view instanceof Button || view.isClickable()) {
+            // Keep permanently unavailable actions dim even after another task finishes.
+            view.setAlpha((busy || !view.isEnabled()) ? 0.55f : 1.0f);
+        }
+        if (view instanceof android.view.ViewGroup) {
+            android.view.ViewGroup group = (android.view.ViewGroup) view;
+            for (int i = 0; i < group.getChildCount(); i++) {
+                updateBusyVisuals(group.getChildAt(i));
+            }
+        }
+    }
+
+    private void refreshLoaderInstallButtons() {
+        if (btnInstallFabric == null || btnInstallQuilt == null) return;
+        MinecraftInstaller.VersionInfo selected = selectedVersion();
+        boolean stableVanilla = selected != null && "release".equals(selected.type);
+        boolean enabled = stableVanilla && !busy && !versionsLoading;
+        setControlEnabled(btnInstallFabric, enabled);
+        setControlEnabled(btnInstallQuilt, enabled);
+        float alpha = enabled ? 1.0f : 0.55f;
+        btnInstallFabric.setAlpha(alpha);
+        btnInstallQuilt.setAlpha(alpha);
+        String description = stableVanilla
+                ? "تثبيت اللودر على إصدار Minecraft المستقر المحدد."
+                : "تثبيت Fabric وQuilt متاح حاليًا لإصدارات Minecraft المستقرة فقط.";
+        btnInstallFabric.setContentDescription(description);
+        btnInstallQuilt.setContentDescription(description);
+    }
+
+    private void setControlEnabled(View control, boolean enabled) {
+        if (control != null) control.setEnabled(enabled);
     }
 
     // ---------- Java runtime ----------
@@ -429,8 +3304,10 @@ public class MainActivity extends Activity {
                 this, android.R.layout.simple_spinner_item, choices);
         adapter.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item);
         javaVersionPicker.setAdapter(adapter);
+        javaVersionPicker.setContentDescription(
+                "اختيار نسخة Java لهذا البروفايل أو تركها تلقائية حسب متطلبات Minecraft.");
 
-        String saved = prefs.getString(PREF_JAVA_SELECTION, "auto");
+        String saved = profileString("javaRuntime", "auto");
         int position = 0;
         if (!"auto".equals(saved)) {
             try {
@@ -445,7 +3322,7 @@ public class MainActivity extends Activity {
         javaVersionPicker.setOnItemSelectedListener(new AdapterView.OnItemSelectedListener() {
             @Override public void onItemSelected(AdapterView<?> parent, View view, int pos, long id) {
                 String value = pos == 0 ? "auto" : String.valueOf(JAVA_VERSIONS[pos - 1]);
-                prefs.edit().putString(PREF_JAVA_SELECTION, value).apply();
+                saveProfileSetting("javaRuntime", value);
                 refreshJavaOverview();
             }
 
@@ -463,6 +3340,40 @@ public class MainActivity extends Activity {
         return javaVersionFor(minecraftVersion, minecraftType);
     }
 
+    /** Chooses the first bundled runtime that satisfies Mojang's declared Java minimum. */
+    private int resolveJavaRuntimeVersion(MinecraftInstaller installer,
+                                          MinecraftInstaller.VersionInfo choice) throws Exception {
+        return resolveJavaRuntimeVersion(installer, choice,
+                profileString("javaRuntime", "auto"));
+    }
+
+    private int resolveJavaRuntimeVersion(MinecraftInstaller installer,
+                                          MinecraftInstaller.VersionInfo choice,
+                                          String selection) throws Exception {
+        int requiredMajor = installer.getDeclaredJavaMajorVersion(choice);
+        if (requiredMajor <= 0) requiredMajor = javaVersionFor(choice.id, choice.type);
+        if (!"auto".equals(selection)) {
+            try {
+                int forced = Integer.parseInt(selection);
+                boolean supported = false;
+                for (int value : JAVA_VERSIONS) if (value == forced) supported = true;
+                if (!supported) throw new IllegalArgumentException("اختيار Java اليدوي غير مدعوم: " + selection);
+                if (forced < requiredMajor) {
+                    throw new IllegalArgumentException("الإصدار " + choice.id + " يحتاج Java "
+                            + requiredMajor + " أو أحدث؛ اختيارك الحالي Java " + forced + ".");
+                }
+                return forced;
+            } catch (NumberFormatException ignored) {
+                throw new IllegalArgumentException("اختيار Java اليدوي غير مدعوم: " + selection);
+            }
+        }
+        for (int supported : JAVA_VERSIONS) {
+            if (supported >= requiredMajor) return supported;
+        }
+        throw new IllegalArgumentException("الإصدار " + choice.id + " يحتاج Java "
+                + requiredMajor + " أو أحدث، ولا توجد نسخة Runtime مناسبة مدمجة حالياً.");
+    }
+
     private void refreshJavaOverview() {
         StringBuilder status = new StringBuilder("حالة النسخ المثبتة:\n");
         for (int version : JAVA_VERSIONS) {
@@ -472,7 +3383,7 @@ public class MainActivity extends Activity {
         }
         tvJavaVersions.setText(status.toString());
 
-        String selected = prefs.getString(PREF_JAVA_SELECTION, "auto");
+        String selected = profileString("javaRuntime", "auto");
         tvJavaStatus.setText("وضع الاختيار: " +
                 ("auto".equals(selected) ? "تلقائي حسب إصدار Minecraft" : "Java " + selected));
     }
@@ -480,10 +3391,8 @@ public class MainActivity extends Activity {
     private void installSelectedJava() {
         if (busy) return;
 
-        MinecraftInstaller.VersionInfo choice = selectedVersion();
-        String selection = prefs.getString(PREF_JAVA_SELECTION, "auto");
-        int javaVersion = selectedJavaVersion(choice == null ? "1.20.1" : choice.id, choice == null ? null : choice.type);
-
+        final MinecraftInstaller.VersionInfo choice = selectedVersion();
+        final String selection = profileString("javaRuntime", "auto");
         if ("auto".equals(selection) && choice == null) {
             Toast.makeText(this,
                     "اختار إصدار Minecraft أولاً لتحديد Java المناسبة تلقائياً.",
@@ -491,36 +3400,56 @@ public class MainActivity extends Activity {
             return;
         }
 
-        if (javaInstalled(javaVersion)) {
-            tvJavaStatus.setText("Java " + javaVersion + " مثبتة بالفعل.");
-            appendLog("INFO", "Java " + javaVersion + " مثبتة بالفعل.");
-            return;
-        }
-
         setBusy(true);
         javaProgress.setVisibility(View.VISIBLE);
         javaProgress.setIndeterminate(true);
         javaProgress.setProgress(0);
-        tvJavaStatus.setText("جارٍ تجهيز Java " + javaVersion + " ARM64...");
+        tvJavaStatus.setText("جارٍ تحديد Java المطلوبة...");
 
         executor.execute(() -> {
+            final int[] javaVersion = {0};
             try {
-                installJavaBlocking(javaVersion);
-                runOnUiThread(() -> {
+                MinecraftInstaller metadataInstaller = new MinecraftInstaller(
+                        getApplicationContext(), new MinecraftInstaller.Listener() {
+                    @Override public void onProgress(String message) {
+                        postToUi(() -> { tvJavaStatus.setText(message); appendLog("INFO", message); });
+                    }
+                    @Override public void onFileProgress(String fileName, int percent) { }
+                });
+                javaVersion[0] = resolveJavaRuntimeVersion(metadataInstaller, choice);
+                if (javaInstalled(javaVersion[0])) {
+                    final int installed = javaVersion[0];
+                    postToUi(() -> {
+                        javaProgress.setVisibility(View.GONE);
+                        tvJavaStatus.setText("Java " + installed + " مثبتة بالفعل.");
+                        appendLog("INFO", "Java " + installed + " مثبتة بالفعل.");
+                        refreshJavaOverview();
+                        setBusy(false);
+                    });
+                    return;
+                }
+
+                final int installing = javaVersion[0];
+                postToUi(() -> tvJavaStatus.setText(
+                        "جارٍ تجهيز Java " + installing + " ARM64..."));
+                installJavaBlocking(installing);
+                postToUi(() -> {
                     javaProgress.setIndeterminate(false);
                     javaProgress.setProgress(100);
                     javaProgress.setVisibility(View.GONE);
-                    tvJavaStatus.setText("تم تثبيت Java " + javaVersion + " بنجاح.");
-                    appendLog("INFO", "اكتمل تثبيت Java " + javaVersion + ".");
+                    tvJavaStatus.setText("تم تثبيت Java " + installing + " بنجاح.");
+                    appendLog("INFO", "اكتمل تثبيت Java " + installing + ".");
                     refreshJavaOverview();
                     setBusy(false);
                 });
             } catch (Exception e) {
-                runOnUiThread(() -> {
+                final int failedVersion = javaVersion[0];
+                postToUi(() -> {
                     javaProgress.setIndeterminate(false);
                     javaProgress.setVisibility(View.GONE);
-                    tvJavaStatus.setText("فشل تثبيت Java " + javaVersion + ": " + e.getMessage());
-                    appendLog("ERROR", "فشل تثبيت Java " + javaVersion + ": " + e.getMessage());
+                    String prefix = failedVersion > 0 ? "Java " + failedVersion : "Java";
+                    tvJavaStatus.setText("فشل التثبيت (" + prefix + "): " + e.getMessage());
+                    appendLog("ERROR", "فشل التثبيت (" + prefix + "): " + e.getMessage());
                     refreshJavaOverview();
                     setBusy(false);
                 });
@@ -528,34 +3457,43 @@ public class MainActivity extends Activity {
         });
     }
 
-    /** Java 8 for versions before 1.17, Java 17 through 1.20.4, Java 21 for newer versions. */
+    /**
+     * Fallback for old metadata that predates javaVersion.majorVersion.
+     * Prefer the official per-version Mojang field whenever it is available.
+     */
     static int javaVersionFor(String versionId, String type) {
         if ("old_beta".equals(type) || "old_alpha".equals(type)) return 8;
-
+        String id = versionId == null ? "" : versionId;
         java.util.regex.Matcher m = java.util.regex.Pattern
-                .compile("^1\\.(\\d+)(?:\\.(\\d+))?").matcher(
-                        versionId == null ? "" : versionId);
+                .compile("^(\\d+)\\.(\\d+)(?:\\.(\\d+))?").matcher(id);
+        if (!m.find()) return 25;
 
-        if (m.find()) {
-            int minor = Integer.parseInt(m.group(1));
-            int patch = m.group(2) == null ? 0 : Integer.parseInt(m.group(2));
+        int major = Integer.parseInt(m.group(1));
+        int minor = Integer.parseInt(m.group(2));
+        int patch = m.group(3) == null ? 0 : Integer.parseInt(m.group(3));
 
-            if (minor < 17) return 8;
-            if (minor < 20 || (minor == 20 && patch < 5)) return 17;
-            return 21;
-        }
-
-        return 21;
+        if (major == 1 && minor < 17) return 8;
+        if (major == 1 && minor == 17) return 17; // Mojang's Java 16 minimum; Java 17 runtime is compatible.
+        if (major == 1 && (minor < 20 || (minor == 20 && patch < 5))) return 17;
+        if (major == 1 && minor <= 21) return 21;
+        return 25;
     }
 
     private void installJavaBlocking(int javaVersion) throws Exception {
+        installJavaBlocking(javaVersion, prefs.getString(PREF_INSTANCE_ID, "default"));
+    }
+
+    private void installJavaBlocking(int javaVersion, String logProfileId) throws Exception {
         AutoRuntimeInstaller installer = new AutoRuntimeInstaller(getApplicationContext(),
                 new AutoRuntimeInstaller.Listener() {
                     @Override public void onStatus(String message) {
-                        runOnUiThread(() -> { tvJavaStatus.setText(message); appendLog("INFO", message); });
+                        postToUi(() -> {
+                            tvJavaStatus.setText(message);
+                            appendLogToProfile("INFO", message, logProfileId);
+                        });
                     }
                     @Override public void onProgress(int percent) {
-                        runOnUiThread(() -> {
+                        postToUi(() -> {
                             if (percent < 0) javaProgress.setIndeterminate(true);
                             else { javaProgress.setIndeterminate(false); javaProgress.setProgress(percent); }
                         });
@@ -565,7 +3503,7 @@ public class MainActivity extends Activity {
     }
 
     private void runDiagnostics() {
-        String selected = prefs.getString(PREF_JAVA_SELECTION, "auto");
+        String selected = profileString("javaRuntime", "auto");
         MinecraftInstaller.VersionInfo choice = selectedVersion();
 
         if ("auto".equals(selected) && choice == null) {
@@ -598,7 +3536,7 @@ public class MainActivity extends Activity {
             } catch (Exception e) {
                 report.append("فشل الفحص: ").append(e.getMessage());
             } finally {
-                runOnUiThread(() -> {
+                postToUi(() -> {
                     setBusy(false);
                     new AlertDialog.Builder(this)
                             .setTitle("نتيجة فحص Java " + javaVersion)
@@ -610,51 +3548,65 @@ public class MainActivity extends Activity {
         });
     }
 
-    /** Reads installed version metadata and selects LWJGL2 or LWJGL3 accordingly. */
+    /** Reads inherited version metadata so Fabric keeps the vanilla rendering backend. */
     private boolean usesLwjgl3Version(String versionId) {
-        File metadataFile = new File(
-                new File(new File(android.os.Environment.getExternalStorageDirectory(),
-                        "LiteJavaLauncher/game"), "versions/" + versionId),
-                versionId + ".json");
-        try (FileInputStream in = new FileInputStream(metadataFile)) {
-            byte[] buffer = new byte[(int) Math.min(metadataFile.length(), 2 * 1024 * 1024)];
-            int count = in.read(buffer);
-            if (count > 0) {
-                JSONObject metadata = new JSONObject(new String(buffer, 0, count, "UTF-8"));
-                JSONArray libraries = metadata.optJSONArray("libraries");
-                if (libraries != null) {
-                    for (int i = 0; i < libraries.length(); i++) {
-                        JSONObject library = libraries.optJSONObject(i);
-                        if (library != null && library.optString("name", "")
-                                .startsWith("org.lwjgl:lwjgl:3.")) return true;
-                    }
+        return metadataUsesLibrary(versionId, "org.lwjgl:lwjgl:3.", 0);
+    }
+
+    /** Detects SDL3 in the selected profile or any inherited parent. */
+    private boolean usesSdl3Version(String versionId) {
+        return metadataUsesLibrary(versionId, "org.lwjgl:lwjgl-sdl:", 0);
+    }
+
+    private boolean metadataUsesLibrary(String versionId, String prefix, int depth) {
+        if (depth > 8 || versionId == null
+                || !versionId.matches("[A-Za-z0-9._+-]{1,128}")) return false;
+        try {
+            JSONObject metadata = readSharedVersionMetadata(versionId);
+            JSONArray libraries = metadata.optJSONArray("libraries");
+            if (libraries != null) {
+                for (int i = 0; i < libraries.length(); i++) {
+                    JSONObject library = libraries.optJSONObject(i);
+                    if (library != null
+                            && library.optString("name", "").startsWith(prefix)) return true;
                 }
+            }
+            String parent = metadata.optString("inheritsFrom", "");
+            if (!parent.isEmpty() && !parent.equals(versionId)) {
+                return metadataUsesLibrary(parent, prefix, depth + 1);
+            }
+        } catch (Exception ignored) { }
+        if ("org.lwjgl:lwjgl:3.".equals(prefix)) {
+            java.util.regex.Matcher matcher = java.util.regex.Pattern
+                    .compile("^1\\.(\\d+)").matcher(versionId);
+            if (!matcher.find()) return false;
+            try {
+                return Integer.parseInt(matcher.group(1)) >= 13;
+            } catch (NumberFormatException ignored) {
                 return false;
             }
-        } catch (Exception error) {
-            appendLog("WARN", "تعذر تحديد محرك الرسوم من metadata للإصدار "
-                    + versionId + ": " + error.getMessage());
         }
-        java.util.regex.Matcher matcher = java.util.regex.Pattern
-                .compile("^1\\.(\\d+)").matcher(versionId == null ? "" : versionId);
-        return matcher.find() && Integer.parseInt(matcher.group(1)) >= 13;
+        return false;
     }
 
     // ---------- Minecraft versions and play ----------
 
     private void loadVersions() {
-        if (!ensureStoragePermissions()) return;
+        if (!ensureStoragePermissions() || versionsLoading) return;
+        versionsLoading = true;
+        refreshLoaderInstallButtons();
         btnRefresh.setEnabled(false);
+        versionPicker.setEnabled(false);
         appendLog("INFO", "جارٍ تحديث قائمة إصدارات Minecraft...");
         versionExecutor.execute(() -> {
             try {
                 MinecraftInstaller installer = new MinecraftInstaller(getApplicationContext(),
                         new MinecraftInstaller.Listener() {
-                            @Override public void onProgress(String message) { runOnUiThread(() -> appendLog("INFO", message)); }
+                            @Override public void onProgress(String message) { postToUi(() -> appendLog("INFO", message)); }
                             @Override public void onFileProgress(String fileName, int percent) { }
                         });
                 List<MinecraftInstaller.VersionInfo> found = installer.listAllVersions();
-                runOnUiThread(() -> {
+                postToUi(() -> {
                     versions.clear();
                     versions.addAll(found);
                     List<String> labels = new ArrayList<>();
@@ -665,7 +3617,7 @@ public class MainActivity extends Activity {
                     }
                     versionPicker.setAdapter(new ArrayAdapter<>(this,
                             android.R.layout.simple_dropdown_item_1line, labels));
-                    String savedVersion = prefs.getString(PREF_MINECRAFT_VERSION, "");
+                    String savedVersion = profileString("minecraftVersion", "");
                     String selectedLabel = null;
                     if (!savedVersion.isEmpty()) {
                         for (MinecraftInstaller.VersionInfo v : found) {
@@ -684,21 +3636,27 @@ public class MainActivity extends Activity {
                             if (v.toString().equals(selectedLabel)) { initial = v; break; }
                         }
                         if (initial != null) {
-                            prefs.edit().putString(PREF_MINECRAFT_VERSION, initial.id).apply();
+                            saveProfileSetting("minecraftVersion", initial.id);
                         }
                     }
                     versionPicker.setOnItemClickListener((parent, view, position, id) -> {
                         if (position >= 0 && position < versions.size()) {
-                            prefs.edit().putString(PREF_MINECRAFT_VERSION,
-                                    versions.get(position).id).apply();
+                            saveProfileSetting("minecraftVersion", versions.get(position).id);
                         }
+                        refreshLoaderInstallButtons();
                     });
-                    btnRefresh.setEnabled(true);
+                    versionsLoading = false;
+                    refreshLoaderInstallButtons();
+                    btnRefresh.setEnabled(!busy);
+                    versionPicker.setEnabled(!busy);
                     appendLog("INFO", "الإصدارات جاهزة: " + found.size() + ".");
                 });
             } catch (Exception e) {
-                runOnUiThread(() -> {
-                    btnRefresh.setEnabled(true);
+                postToUi(() -> {
+                    versionsLoading = false;
+                    refreshLoaderInstallButtons();
+                    btnRefresh.setEnabled(!busy);
+                    versionPicker.setEnabled(!busy);
                     appendLog("ERROR", "تعذر جلب الإصدارات: " + e.getMessage());
                 });
             }
@@ -706,34 +3664,54 @@ public class MainActivity extends Activity {
     }
 
     private MinecraftInstaller.VersionInfo selectedVersion() {
-        String text = versionPicker.getText().toString().trim();
-        for (MinecraftInstaller.VersionInfo v : versions) {
-            if (v.toString().equals(text) || v.id.equals(text)) return v;
+        String selectedText = versionPicker.getText().toString().trim();
+        MinecraftInstaller.VersionInfo listedVersion = null;
+        for (MinecraftInstaller.VersionInfo version : versions) {
+            if (version.toString().equals(selectedText) || version.id.equals(selectedText)) {
+                listedVersion = version;
+                break;
+            }
         }
-
-        // The saved version can be launched from local metadata before the remote list loads.
-        String candidate = text.isEmpty()
-                ? prefs.getString(PREF_MINECRAFT_VERSION, "") : text;
+        String candidate = listedVersion == null
+                ? (selectedText.isEmpty() ? profileString("minecraftVersion", "") : selectedText)
+                : listedVersion.id;
         if (candidate.isEmpty()
-                || !candidate.matches("[A-Za-z0-9._-]+")) return null;
+                || !candidate.matches("[A-Za-z0-9._+-]{1,128}")) return null;
 
-        File gameDir = new File(android.os.Environment.getExternalStorageDirectory(),
-                "LiteJavaLauncher/game");
-        File versionDir = new File(new File(gameDir, "versions"), candidate);
-        File metadataFile = new File(versionDir, candidate + ".json");
-        File clientJar = new File(versionDir, candidate + ".jar");
-        if (!metadataFile.isFile() || !clientJar.isFile()) return null;
-
-        String type = "release";
-        try (FileInputStream in = new FileInputStream(metadataFile)) {
-            byte[] buffer = new byte[(int) Math.min(metadataFile.length(), 1024 * 1024)];
-            int count = in.read(buffer);
-            if (count > 0) type = new JSONObject(
-                    new String(buffer, 0, count, "UTF-8")).optString("type", "release");
+        try {
+            JSONObject metadata = readSharedVersionMetadata(candidate);
+            String installedLoader = detectInstalledLoader(metadata);
+            if ("unknown".equals(installedLoader)) {
+                if (listedVersion != null
+                        && isSupportedVanillaVersionType(listedVersion.type)
+                        && listedVersion.url != null
+                        && listedVersion.url.startsWith("https://")
+                        && "vanilla".equals(currentProfileLoader())) {
+                    return listedVersion;
+                }
+                return null;
+            }
+            if ("forge".equals(installedLoader) || "neoforge".equals(installedLoader)) return null;
+            if ("fabric".equals(installedLoader) || "quilt".equals(installedLoader)) {
+                if (!hasValidVanillaParent(metadata)) return null;
+                return new MinecraftInstaller.VersionInfo(candidate, installedLoader,
+                        listedVersion == null ? "" : listedVersion.url);
+            }
+            if (!"vanilla".equals(installedLoader)) return null;
+            return new MinecraftInstaller.VersionInfo(candidate,
+                    metadata.optString("type", "release"),
+                    listedVersion == null ? "" : listedVersion.url);
         } catch (Exception ignored) {
+            // Official versions in the manifest may not have local JSON/JAR files yet.
+            if (listedVersion != null
+                    && isSupportedVanillaVersionType(listedVersion.type)
+                    && listedVersion.url != null
+                    && listedVersion.url.startsWith("https://")
+                    && "vanilla".equals(currentProfileLoader())) {
+                return listedVersion;
+            }
             return null;
         }
-        return new MinecraftInstaller.VersionInfo(candidate, type, "");
     }
 
     /** Main action: make sure Java and the selected version are ready, then open the game. */
@@ -745,75 +3723,834 @@ public class MainActivity extends Activity {
             Toast.makeText(this, "اختر إصداراً من القائمة أولاً", Toast.LENGTH_LONG).show();
             return;
         }
-        final int javaVersion = selectedJavaVersion(choice.id, choice.type);
-        prefs.edit().putString(PREF_MINECRAFT_VERSION, choice.id).apply();
+        String selectedLoader = "fabric".equals(choice.type) ? "fabric"
+                : "quilt".equals(choice.type) ? "quilt" : "vanilla";
+        String profileLoader = currentProfileLoader();
+        if ("unknown".equals(profileLoader)) {
+            Toast.makeText(this,
+                    "مش قادر أتحقق من ملف اللودر أو نسخة Minecraft الأساسية داخل البروفايل. أعد تثبيت الإصدار أو اللودر.",
+                    Toast.LENGTH_LONG).show();
+            return;
+        }
+        if (!"vanilla".equals(profileLoader) && !isSupportedModrinthLoader(profileLoader)) {
+            Toast.makeText(this,
+                    "اللودر " + profileLoader + " لسه مش مدعوم في مسار التشغيل الحالي. استخدم Vanilla أو Fabric أو Quilt.",
+                    Toast.LENGTH_LONG).show();
+            return;
+        }
+        if (!selectedLoader.equals(profileLoader)) {
+            Toast.makeText(this,
+                    "إصدار اللعبة المختار مش مطابق للودر المسجل في البروفايل (" + profileLoader + "). اختار الإصدار الصحيح أو ثبّت اللودر.",
+                    Toast.LENGTH_LONG).show();
+            return;
+        }
+        final String launchInstanceId = prefs.getString(PREF_INSTANCE_ID, "default");
+        final String launchJavaSelection = profileString("javaRuntime", "auto");
+        final int launchRamMb = selectedProfileRamMb();
+        final int launchScalePercent = profileInt("resolutionScalePercent", SCALE_DEFAULT_PERCENT);
+        final String launchPlayerName = prefs.getString(PREF_SELECTED_OFFLINE_ACCOUNT,
+                prefs.getString(PREF_PLAYER, "Player"));
+        saveProfileSetting("minecraftVersion", choice.id);
 
         setBusy(true);
         playProgress.setVisibility(View.VISIBLE);
         playProgress.setIndeterminate(true);
         tvPlayStatus.setText("جارٍ التجهيز للإصدار " + choice.id + "...");
         executor.execute(() -> {
+            final int[] javaVersion = {0};
             try {
-                if (!javaInstalled(javaVersion)) {
-                    runOnUiThread(() -> tvPlayStatus.setText("تنزيل Java " + javaVersion + " أولاً..."));
-                    installJavaBlocking(javaVersion);
-                }
                 MinecraftInstaller installer = new MinecraftInstaller(getApplicationContext(),
                         new MinecraftInstaller.Listener() {
                             @Override public void onProgress(String message) {
-                                runOnUiThread(() -> { tvPlayStatus.setText(message); appendLog("INFO", message); });
+                                postToUi(() -> { tvPlayStatus.setText(message); appendLogToProfile("INFO", message, launchInstanceId); });
                             }
                             @Override public void onFileProgress(String fileName, int percent) {
-                                runOnUiThread(() -> {
+                                postToUi(() -> {
                                     playProgress.setIndeterminate(percent < 0);
                                     if (percent >= 0) playProgress.setProgress(percent);
                                     tvPlayStatus.setText("تنزيل " + fileName + (percent >= 0 ? " — " + percent + "%" : ""));
                                 });
                             }
                         });
-                String version = installer.installVersion(choice);
-                runOnUiThread(() -> {
+
+                // Resolve the Java minimum from the official version JSON before installing Java.
+                javaVersion[0] = resolveJavaRuntimeVersion(installer, choice, launchJavaSelection);
+                if (!javaInstalled(javaVersion[0])) {
+                    final int requiredRuntime = javaVersion[0];
+                    postToUi(() -> tvPlayStatus.setText("تنزيل Java " + requiredRuntime + " أولاً..."));
+                    installJavaBlocking(requiredRuntime, launchInstanceId);
+                }
+
+                String version;
+                if ("fabric".equals(choice.type)) {
+                    new FabricInstaller(installer).prepareForLaunch(choice.id);
+                    version = choice.id;
+                } else if ("quilt".equals(choice.type)) {
+                    new QuiltInstaller(installer).prepareForLaunch(choice.id);
+                    version = choice.id;
+                } else {
+                    version = installer.installVersion(choice);
+                }
+                postToUi(() -> {
                     playProgress.setIndeterminate(false);
                     playProgress.setProgress(100);
                     tvPlayStatus.setText("جاهز للتشغيل: " + version);
-                    appendLog("INFO", "الإصدار " + version + " جاهز، يتم فتح اللعبة.");
+                    appendLogToProfile("INFO", "الإصدار " + version + " جاهز، يتم فتح اللعبة.", launchInstanceId);
                     setBusy(false);
                     Intent game = new Intent(this, GameActivity.class);
                     game.putExtra("version_id", version);
-                    game.putExtra("java_version", javaVersion);
-                    game.putExtra("ram_mb", prefs.getInt(PREF_RAM, recommendedRamMb()));
-                    game.putExtra("scale_factor_percent", prefs.getInt(PREF_SCALE_FACTOR, SCALE_DEFAULT_PERCENT));
+                    game.putExtra("java_version", javaVersion[0]);
+                    game.putExtra("ram_mb", launchRamMb);
+                    game.putExtra("scale_factor_percent", launchScalePercent);
                     game.putExtra("uses_lwjgl3", usesLwjgl3Version(version));
+                    game.putExtra("uses_sdl3", usesSdl3Version(version));
+                    game.putExtra("instance_id", launchInstanceId);
+                    game.putExtra("offline_player_name", launchPlayerName);
                     startActivity(game);
                 });
             } catch (Exception e) {
-                runOnUiThread(() -> {
+                postToUi(() -> {
                     playProgress.setIndeterminate(false);
                     playProgress.setVisibility(View.GONE);
                     tvPlayStatus.setText("توقف التجهيز: " + e.getMessage());
-                    appendLog("ERROR", "فشل تجهيز اللعب: " + e.getMessage());
+                    appendLogToProfile("ERROR", "فشل تجهيز اللعب: " + e.getMessage(), launchInstanceId);
                     setBusy(false);
                 });
             }
         });
     }
 
+    // ---------- V2 profile management ----------
+
+    private Object readProfileSetting(String key, Object fallback) {
+        if (instanceManager == null) return fallback;
+        try {
+            String id = prefs.getString(PREF_INSTANCE_ID, "default");
+            org.json.JSONObject metadata = instanceManager.getMetadata(id);
+            if ("minecraftVersion".equals(key) && metadata.has("minecraftVersion")) {
+                // An explicitly empty version belongs to this profile; never borrow another
+                // profile's legacy SharedPreferences value as a fallback.
+                return metadata.optString("minecraftVersion", "");
+            }
+            org.json.JSONObject settings = metadata.optJSONObject("settings");
+            return settings != null && settings.has(key) ? settings.get(key) : fallback;
+        } catch (Exception ignored) {
+            return fallback;
+        }
+    }
+
+    private int profileInt(String key, int fallback) {
+        Object value = readProfileSetting(key, fallback);
+        return value instanceof Number ? ((Number) value).intValue() : fallback;
+    }
+
+    private boolean profileBoolean(String key, boolean fallback) {
+        Object value = readProfileSetting(key, fallback);
+        return value instanceof Boolean ? (Boolean) value : fallback;
+    }
+
+    private String profileString(String key, String fallback) {
+        Object value = readProfileSetting(key, fallback);
+        return value instanceof String ? (String) value : fallback;
+    }
+
+    private void saveProfileSetting(String key, Object value) {
+        try {
+            String id = prefs.getString(PREF_INSTANCE_ID, "default");
+            instanceManager.setProfileSetting(id, key, value);
+            if ("javaRuntime".equals(key)) prefs.edit().putString(PREF_JAVA_SELECTION, String.valueOf(value)).apply();
+            else if ("minecraftVersion".equals(key)) prefs.edit().putString(PREF_MINECRAFT_VERSION, String.valueOf(value)).apply();
+            else if ("resolutionScalePercent".equals(key)) prefs.edit().putInt(PREF_SCALE_FACTOR, ((Number) value).intValue()).apply();
+            else if ("fpsLimit".equals(key)) prefs.edit().putInt(PREF_FPS_LIMIT, ((Number) value).intValue()).apply();
+            else if ("fpsVsync".equals(key)) prefs.edit().putBoolean(PREF_FPS_VSYNC, (Boolean) value).apply();
+            else if ("graphicsApi".equals(key)) prefs.edit().putString(PREF_GRAPHICS_API, String.valueOf(value)).apply();
+        } catch (Exception error) {
+            appendLog("ERROR", "تعذر حفظ إعداد البروفايل " + key + ": " + error.getMessage());
+            Toast.makeText(this, "تعذر حفظ الإعداد داخل البروفايل.", Toast.LENGTH_SHORT).show();
+        }
+    }
+
+    private void applySelectedProfileSettingsToUi() {
+        int ram = selectedProfileRamMb();
+        seekRam.setProgress(Math.max(0, Math.min(seekRam.getMax(), (ram - RAM_MIN_MB) / RAM_STEP_MB)));
+        int scale = profileInt("resolutionScalePercent", SCALE_DEFAULT_PERCENT);
+        seekScale.setProgress(Math.max(0, Math.min(seekScale.getMax(), scale - SCALE_MIN_PERCENT)));
+        int fps = profileInt("fpsLimit", 45);
+        int fpsIndex = 1;
+        for (int i = 0; i < FPS_LIMITS.length; i++) if (FPS_LIMITS[i] == fps) fpsIndex = i;
+        seekFps.setProgress(fpsIndex);
+        checkVsync.setChecked(profileBoolean("fpsVsync", false));
+        String graphics = profileString("graphicsApi", "auto");
+        for (int i = 0; i < GRAPHICS_API_VALUES.length; i++) {
+            if (GRAPHICS_API_VALUES[i].equals(graphics)) { graphicsApiPicker.setSelection(i); break; }
+        }
+        String java = profileString("javaRuntime", "auto");
+        int javaPosition = 0;
+        if (!"auto".equals(java)) {
+            try {
+                int version = Integer.parseInt(java);
+                for (int i = 0; i < JAVA_VERSIONS.length; i++) if (JAVA_VERSIONS[i] == version) javaPosition = i + 1;
+            } catch (NumberFormatException ignored) { }
+        }
+        javaVersionPicker.setSelection(javaPosition);
+        String version = profileString("minecraftVersion", "");
+        // Always clear the old profile selection when the new profile has no version yet.
+        versionPicker.setText(version, false);
+        updateFpsSummary();
+        updateScaleFactorValue(scale);
+        updateGraphicsApiHint(graphicsApiPicker.getSelectedItemPosition());
+        refreshJavaOverview();
+        refreshDashboardSummary();
+        TextView settingsSubtitle = findViewById(R.id.tvSettingsPageSubtitle);
+        if (settingsSubtitle != null) {
+            settingsSubtitle.setText("إعدادات Java والأداء للبروفايل "
+                    + currentProfileDisplayName()
+                    + ". حسابات Offline محفوظة بشكل مستقل في اللانشر.");
+        }
+    }
+
+    private String currentProfileDisplayName() {
+        String profileId = prefs == null
+                ? "default" : prefs.getString(PREF_INSTANCE_ID, "default");
+        try {
+            JSONObject metadata = instanceManager == null ? null : instanceManager.getMetadata(profileId);
+            if (metadata != null) {
+                String name = metadata.optString("name", "").trim();
+                if (!name.isEmpty()) return name;
+            }
+        } catch (Exception ignored) { }
+        return profileId;
+    }
+
+    private void refreshDashboardSummary() {
+        if (tvDashboardProfile == null) return;
+        String id = prefs.getString(PREF_INSTANCE_ID, "default");
+        String profileName = id;
+        try {
+            JSONObject metadata = instanceManager.getMetadata(id);
+            profileName = metadata.optString("name", id);
+        } catch (Exception ignored) { }
+        tvDashboardProfile.setText(profileName);
+        String selectedVersion = versionPicker == null ? "" : versionPicker.getText().toString().trim();
+        if (selectedVersion.isEmpty()) {
+            selectedVersion = profileString("minecraftVersion", "");
+        }
+        tvDashboardVersion.setText(selectedVersion.isEmpty() ? "اختار إصدار" : selectedVersion);
+        tvDashboardRam.setText(selectedProfileRamMb() + " MB");
+        String javaRuntime = profileString("javaRuntime", "auto");
+        tvDashboardJava.setText("auto".equals(javaRuntime) ? "تلقائي" : "Java " + javaRuntime);
+        updateProfileDockSummary();
+        applyLoaderAccent();
+    }
+
+    private int selectedProfileRamMb() {
+        int fallback = recommendedRamMb();
+        if (instanceManager == null) return fallback;
+        try {
+            String id = prefs.getString(PREF_INSTANCE_ID, "default");
+            int configured = instanceManager.getMetadata(id).optInt("ramMb", fallback);
+            return Math.max(RAM_MIN_MB, Math.min(ramMaxMb(), configured));
+        } catch (Exception ignored) {
+            return fallback;
+        }
+    }
+
+    private void ensureSelectedInstance() throws Exception {
+        List<String> ids = instanceManager.listInstanceIds();
+        if (ids.isEmpty()) {
+            instanceManager.createInstance("default", "الأساسي",
+                    profileString("minecraftVersion", prefs.getString(PREF_MINECRAFT_VERSION, "")), "vanilla",
+                    prefs.getInt(PREF_RAM, recommendedRamMb()));
+            ids = instanceManager.listInstanceIds();
+        }
+        String selected = prefs.getString(PREF_INSTANCE_ID, "default");
+        if (!ids.contains(selected)) selected = ids.get(0);
+        prefs.edit().putString(PREF_INSTANCE_ID, selected).apply();
+    }
+
+    private void showInstanceManager() {
+        openProfileActionsId = "";
+        if (instanceManager == null || profileScreenContent == null) return;
+        try {
+            profileScreenContent.removeAllViews();
+            addScreenIntro(profileScreenContent, "مساحات لعبك",
+                    "اختار عالم محفوظ أو اعمل بروفايل جديد. كل واحد ليه إعداداته وموداته لوحده.");
+
+            LinearLayout actionRow = new LinearLayout(this);
+            actionRow.setOrientation(LinearLayout.HORIZONTAL);
+            Button create = createScreenButton("＋ بروفايل جديد", true,
+                    v -> promptInstanceName(false));
+            Button importButton = createScreenButton("استيراد ZIP", false,
+                    v -> chooseProfileImport());
+            actionRow.addView(create, new LinearLayout.LayoutParams(0, uiDp(48), 1f));
+            LinearLayout.LayoutParams importParams = new LinearLayout.LayoutParams(0, uiDp(48), 1f);
+            importParams.leftMargin = uiDp(8);
+            actionRow.addView(importButton, importParams);
+            profileScreenContent.addView(actionRow);
+
+            List<String> ids = instanceManager.listInstanceIds();
+            String selected = prefs.getString(PREF_INSTANCE_ID, "default");
+            if (ids.isEmpty()) {
+                addPickerCardGap(profileScreenContent);
+                profileScreenContent.addView(createLauncherPickerCard(
+                        "＋", "لسه مفيش بروفايلات", "ابدأ بإنشاء أول مساحة لعب."));
+                return;
+            }
+
+            for (String id : ids) {
+                JSONObject metadata = instanceManager.getMetadata(id);
+                String name = metadata.optString("name", id);
+                String version = metadata.optString("minecraftVersion", "");
+                String loader = metadata.optString("loader", "vanilla");
+                int ram = metadata.optInt("ramMb", 512);
+                boolean active = id.equals(selected);
+                String details = (version.isEmpty() ? "اختار إصدار" : "Minecraft " + version)
+                        + "  •  " + loader + "  •  " + ram + " MB RAM"
+                        + (active ? "  •  محدد دلوقتي" : "");
+                LinearLayout card = createLauncherPickerCard(
+                        active ? "✓" : "▣", name, details);
+                if (active) card.setBackgroundResource(R.drawable.bg_dashboard_tile_accent);
+                makeCardActionable(card, name, details, v -> {
+                    prefs.edit().putString(PREF_INSTANCE_ID, id).apply();
+                    applySelectedProfileSettingsToUi();
+                    appendLog("INFO", "تم اختيار البروفايل: " + id);
+                    showProfileActions(id);
+                });
+                LinearLayout.LayoutParams cardParams = new LinearLayout.LayoutParams(
+                        LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+                cardParams.topMargin = uiDp(10);
+                profileScreenContent.addView(card, cardParams);
+            }
+        } catch (Exception error) {
+            Toast.makeText(this, "تعذر عرض البروفايلات: " + error.getMessage(),
+                    Toast.LENGTH_LONG).show();
+        }
+    }
+
+    private void showProfileActions(String profileId) {
+        openProfileActionsId = profileId == null ? "" : profileId;
+        try {
+            profileScreenContent.removeAllViews();
+            JSONObject metadata = instanceManager.getMetadata(profileId);
+            addScreenIntro(profileScreenContent,
+                    metadata.optString("name", profileId),
+                    "إدارة مستقلة للبروفايل • " + profileId);
+
+            Button back = createScreenButton("← كل البروفايلات", false,
+                    v -> showInstanceManager());
+            profileScreenContent.addView(back);
+
+            addPickerCardGap(profileScreenContent);
+            String version = metadata.optString("minecraftVersion", "").trim();
+            if (version.isEmpty()) version = "غير محدد";
+            String loader = metadata.optString("loader", "vanilla");
+            int ram = metadata.optInt("ramMb", recommendedRamMb());
+            profileScreenContent.addView(createLauncherPickerCard(
+                    "✓", "ملخص البروفايل",
+                    "Minecraft " + version + "  •  " + loader + "  •  " + ram + " MB RAM"));
+
+            final String[] titles = {"تعديل البيانات", "نسخ البروفايل", "تصدير ZIP", "حذف البروفايل"};
+            final String[] subtitles = {
+                    "الاسم والإصدار والـ loader والرام",
+                    "نسخة مستقلة من إعداداتك وعالمك",
+                    "احفظ البروفايل وانقله لجهاز تاني",
+                    "حذف البروفايل وكل ملفاته نهائيًا"
+            };
+            final String[] glyphs = {"✎", "▣", "⇧", "×"};
+            for (int i = 0; i < titles.length; i++) {
+                final int action = i;
+                LinearLayout card = createLauncherPickerCard(glyphs[i], titles[i], subtitles[i]);
+                if (i == 3) card.setBackgroundResource(R.drawable.bg_dashboard_tile_danger);
+                makeCardActionable(card, titles[i], subtitles[i], v -> {
+                    if (action == 0) editProfileMetadata(profileId);
+                    else if (action == 1) promptInstanceName(true, profileId);
+                    else if (action == 2) chooseProfileExport(profileId);
+                    else confirmDeleteProfile(profileId);
+                });
+                LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(
+                        LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+                params.topMargin = uiDp(9);
+                profileScreenContent.addView(card, params);
+            }
+        } catch (Exception error) {
+            Toast.makeText(this, "تعذر فتح البروفايل: " + error.getMessage(),
+                    Toast.LENGTH_LONG).show();
+            showInstanceManager();
+        }
+    }
+
+    private void editProfileMetadata(String profileId) {
+        try {
+            JSONObject metadata = instanceManager.getMetadata(profileId);
+            LinearLayout form = new LinearLayout(this);
+            form.setOrientation(LinearLayout.VERTICAL);
+            int pad = (int) (16 * getResources().getDisplayMetrics().density);
+            form.setPadding(pad, pad / 2, pad, 0);
+
+            EditText name = new EditText(this);
+            name.setSingleLine(true);
+            name.setHint("اسم البروفايل");
+            name.setContentDescription("اسم البروفايل الظاهر في قائمة المساحات.");
+            name.setText(metadata.optString("name", profileId));
+            form.addView(name);
+
+            EditText version = new EditText(this);
+            version.setSingleLine(true);
+            version.setHint("إصدار Minecraft (مثال: 1.20.1 أو 24w14a)");
+            version.setTextDirection(View.TEXT_DIRECTION_LTR);
+            version.setContentDescription("معرّف إصدار Minecraft الرسمي الذي سيستخدمه البروفايل.");
+            version.setText(metadata.optString("minecraftVersion", ""));
+            form.addView(version);
+
+            TextView loaderLabel = new TextView(this);
+            loaderLabel.setText("نوع اللودر");
+            loaderLabel.setTextSize(12);
+            loaderLabel.setPadding(0, uiDp(10), 0, uiDp(5));
+            form.addView(loaderLabel);
+
+            String[] loaderValues = {"vanilla", "fabric", "quilt", "forge", "neoforge"};
+            String[] loaderLabels = {
+                    "Vanilla", "Fabric", "Quilt",
+                    "Forge (غير مدعوم للتشغيل)", "NeoForge (غير مدعوم للتشغيل)"
+            };
+            Spinner loader = new Spinner(this);
+            ArrayAdapter<String> loaderAdapter = new ArrayAdapter<>(
+                    this, android.R.layout.simple_spinner_item, loaderLabels);
+            loaderAdapter.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item);
+            loader.setAdapter(loaderAdapter);
+            loader.setBackgroundResource(R.drawable.bg_input_minecraft);
+            loader.setPadding(uiDp(10), 0, uiDp(10), 0);
+            loader.setContentDescription(
+                    "اختيار نوع اللودر. Vanilla وFabric وQuilt متاحة حسب الإصدار؛ Forge وNeoForge غير مدعومين للتشغيل.");
+            String currentLoader = metadata.optString("loader", "vanilla");
+            for (int index = 0; index < loaderValues.length; index++) {
+                if (loaderValues[index].equals(currentLoader)) {
+                    loader.setSelection(index);
+                    break;
+                }
+            }
+            form.addView(loader);
+
+            EditText ram = new EditText(this);
+            ram.setSingleLine(true);
+            ram.setInputType(android.text.InputType.TYPE_CLASS_NUMBER);
+            ram.setTextDirection(View.TEXT_DIRECTION_LTR);
+            ram.setContentDescription("حد الذاكرة المخصصة لهذا البروفايل بالميجابايت.");
+            ram.setHint("الرام بالميجابايت (512 - 8192)");
+            ram.setText(String.valueOf(metadata.optInt("ramMb", recommendedRamMb())));
+            form.addView(ram);
+
+            new AlertDialog.Builder(this)
+                    .setTitle("تعديل بيانات البروفايل")
+                    .setMessage("التغييرات دي بتحدّث بيانات البروفايل، ومش بتمسح العوالم أو المودات. كتابة اسم اللودر هنا مش بتثبّته؛ لازم تثبّت Fabric أو Quilt من الرئيسية عشان يشتغل فعليًا.")
+                    .setView(form)
+                    .setNegativeButton("إلغاء", null)
+                    .setPositiveButton("حفظ", (dialog, which) -> {
+                        try {
+                            int ramMb = Integer.parseInt(ram.getText().toString().trim());
+                            int loaderPosition = Math.max(0, Math.min(
+                                    loaderValues.length - 1, loader.getSelectedItemPosition()));
+                            instanceManager.updateMetadata(profileId, name.getText().toString(),
+                                    version.getText().toString(),
+                                    loaderValues[loaderPosition], ramMb);
+                            if (profileId.equals(prefs.getString(PREF_INSTANCE_ID, "default"))) {
+                                prefs.edit().putString(PREF_MINECRAFT_VERSION,
+                                        version.getText().toString().trim()).putInt(PREF_RAM, ramMb).apply();
+                                applySelectedProfileSettingsToUi();
+                            }
+                            appendLog("INFO", "تم تحديث بيانات البروفايل: " + profileId);
+                            Toast.makeText(this, "تم حفظ بيانات البروفايل.", Toast.LENGTH_LONG).show();
+                            showProfileActions(profileId);
+                        } catch (Exception error) {
+                            Toast.makeText(this, "تعذر حفظ البيانات: " + error.getMessage(),
+                                    Toast.LENGTH_LONG).show();
+                        }
+                    })
+                    .show();
+        } catch (Exception error) {
+            Toast.makeText(this, "تعذر فتح بيانات البروفايل: " + error.getMessage(),
+                    Toast.LENGTH_LONG).show();
+        }
+    }
+
+    private void confirmDeleteProfile(String profileId) {
+        String displayName = profileId;
+        try {
+            displayName = instanceManager.getMetadata(profileId).optString("name", profileId);
+        } catch (Exception ignored) { }
+        final String confirmedName = displayName;
+        new AlertDialog.Builder(this)
+                .setTitle("حذف البروفايل")
+                .setMessage("هتحذف نهائيًا بروفايل " + confirmedName + " (" + profileId + ")"
+                        + " وكل العوالم والمودات والإعدادات الموجودة جواه. مش هتقدر ترجع البيانات دي إلا لو عندك نسخة ZIP.")
+                .setNegativeButton("إلغاء", null)
+                .setPositiveButton("حذف نهائي", (dialog, which) -> {
+                    setBusy(true);
+                    executor.execute(() -> {
+                        try {
+                            instanceManager.deleteInstance(profileId);
+                            List<String> remaining = instanceManager.listInstanceIds();
+                            postToUi(() -> {
+                                boolean deletedSelection = profileId.equals(
+                                        prefs.getString(PREF_INSTANCE_ID, "default"));
+                                if (deletedSelection && !remaining.isEmpty()) {
+                                    prefs.edit().putString(PREF_INSTANCE_ID, remaining.get(0)).apply();
+                                    applySelectedProfileSettingsToUi();
+                                }
+                                appendLog("INFO", "Deleted profile: " + profileId);
+                                setBusy(false);
+                                Toast.makeText(this, "تم حذف البروفايل.", Toast.LENGTH_LONG).show();
+                                if (currentPage == PAGE_PROFILES) {
+                                    showInstanceManager();
+                                }
+                            });
+                        } catch (Exception error) {
+                            postToUi(() -> {
+                                setBusy(false);
+                                Toast.makeText(this, "تعذر حذف البروفايل: " + error.getMessage(),
+                                        Toast.LENGTH_LONG).show();
+                            });
+                        }
+                    });
+                })
+                .show();
+    }
+
+    private void chooseProfileExport(String profileId) {
+        pendingProfileExportId = profileId;
+        Intent intent = new Intent(Intent.ACTION_CREATE_DOCUMENT);
+        intent.addCategory(Intent.CATEGORY_OPENABLE);
+        intent.setType("application/zip");
+        intent.putExtra(Intent.EXTRA_TITLE, "LiteJava-" + profileId + ".zip");
+        startActivityForResult(intent, REQ_EXPORT_PROFILE);
+    }
+
+    private void chooseProfileJsonExport(String profileId) {
+        pendingProfileJsonExportId = profileId;
+        Intent intent = new Intent(Intent.ACTION_CREATE_DOCUMENT);
+        intent.addCategory(Intent.CATEGORY_OPENABLE);
+        intent.setType("application/json");
+        intent.putExtra(Intent.EXTRA_TITLE, "LiteJava-" + profileId + ".json");
+        startActivityForResult(intent, REQ_EXPORT_PROFILE_JSON);
+    }
+
+    private void chooseProfileImport() {
+        Intent intent = new Intent(Intent.ACTION_OPEN_DOCUMENT);
+        intent.addCategory(Intent.CATEGORY_OPENABLE);
+        intent.setType("application/zip");
+        intent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+        startActivityForResult(intent, REQ_IMPORT_PROFILE);
+    }
+
+    private void promptProfileImportName(Uri archiveUri) {
+        final EditText input = new EditText(this);
+        input.setSingleLine(true);
+        input.setFilters(new android.text.InputFilter[] {
+                new android.text.InputFilter.LengthFilter(80)
+        });
+        input.setHint("اسم البروفايل الجديد (إنجليزي أو أرقام)");
+        new AlertDialog.Builder(this)
+                .setTitle("استيراد بروفايل")
+                .setMessage("الاسم ده هيظهر في قائمة البروفايلات. هيتم استيراد بيانات اللعبة فقط من غير تنزيل مكتبات أو Java من جديد.")
+                .setView(input)
+                .setNegativeButton("إلغاء", null)
+                .setPositiveButton("استيراد", (dialog, which) -> {
+                    String name = input.getText().toString().trim();
+                    String id = name.toLowerCase(Locale.ROOT).replaceAll("[^a-z0-9._-]+", "-")
+                            .replaceAll("^-+|-+$", "");
+                    if (name.isEmpty() || name.length() > 80 || containsControlCharacters(name)
+                            || id.isEmpty() || !id.matches("[a-z0-9][a-z0-9._-]{0,63}")) {
+                        Toast.makeText(this, "اكتب اسم صالح من حروف إنجليزية أو أرقام.",
+                                Toast.LENGTH_LONG).show();
+                        return;
+                    }
+                    final String startingSelection = prefs.getString(PREF_INSTANCE_ID, "default");
+                    setBusy(true);
+                    executor.execute(() -> {
+                        try (InputStream inputStream = getContentResolver().openInputStream(archiveUri)) {
+                            if (inputStream == null) throw new IOException("تعذر قراءة ملف ZIP.");
+                            ProfileArchiveManager.importProfile(
+                                    inputStream, instanceManager.getInstancesRoot(), id, name);
+                            postToUi(() -> {
+                                boolean selectionUnchanged = startingSelection.equals(
+                                        prefs.getString(PREF_INSTANCE_ID, "default"));
+                                if (selectionUnchanged) {
+                                    prefs.edit().putString(PREF_INSTANCE_ID, id).apply();
+                                    applySelectedProfileSettingsToUi();
+                                }
+                                appendLogToProfile("INFO", "Imported profile archive: " + id, id);
+                                setBusy(false);
+                                Toast.makeText(this, "تم استيراد البروفايل: " + id,
+                                        Toast.LENGTH_LONG).show();
+                                if (currentPage == PAGE_PROFILES) {
+                                    if (selectionUnchanged) showProfileActions(id);
+                                    else showInstanceManager();
+                                }
+                            });
+                        } catch (Exception error) {
+                            postToUi(() -> {
+                                setBusy(false);
+                                Toast.makeText(this, "فشل استيراد البروفايل: "
+                                        + error.getMessage(), Toast.LENGTH_LONG).show();
+                                appendLog("ERROR", "Profile import failed: " + error);
+                            });
+                        }
+                    });
+                }).show();
+    }
+
+    private void exportProfileJsonTo(Uri uri, String profileId) {
+        setBusy(true);
+        executor.execute(() -> {
+            try {
+                JSONObject metadata = instanceManager.getMetadata(profileId);
+                JSONObject export = new JSONObject();
+                export.put("format", "LiteJavaLauncher.ProfileMetadata");
+                export.put("schemaVersion", 1);
+                export.put("metadata", metadata);
+                JSONArray folders = new JSONArray();
+                String[] names = {"mods", "resourcepacks", "shaderpacks", "config", "saves", "logs", "screenshots", "crash-reports"};
+                for (String name : names) {
+                    File directory = instanceManager.getContentDirectory(profileId, name);
+                    JSONObject folder = new JSONObject();
+                    folder.put("name", name);
+                    JSONArray entries = new JSONArray();
+                    File[] children = directory.listFiles();
+                    if (children != null) {
+                        for (File child : children) {
+                            JSONObject item = new JSONObject();
+                            item.put("name", child.getName());
+                            item.put("directory", child.isDirectory());
+                            item.put("bytes", child.isFile() ? child.length() : 0);
+                            entries.put(item);
+                        }
+                    }
+                    folder.put("items", entries);
+                    folders.put(folder);
+                }
+                export.put("folders", folders);
+                try (OutputStream output = getContentResolver().openOutputStream(uri)) {
+                    if (output == null) throw new IOException("تعذر فتح ملف JSON للحفظ.");
+                    output.write(export.toString(2).getBytes("UTF-8"));
+                    output.flush();
+                }
+                postToUi(() -> {
+                    setBusy(false);
+                    appendLogToProfile("INFO", "Exported profile metadata JSON: " + profileId, profileId);
+                    Toast.makeText(this, "تم تصدير بيانات البروفايل JSON. ملفات العالم والمودات نفسها بتحتاج تصدير ZIP.",
+                            Toast.LENGTH_LONG).show();
+                });
+            } catch (Exception error) {
+                postToUi(() -> {
+                    setBusy(false);
+                    Toast.makeText(this, "فشل تصدير JSON: " + error.getMessage(),
+                            Toast.LENGTH_LONG).show();
+                    appendLog("ERROR", "Profile JSON export failed: " + error);
+                });
+            }
+        });
+    }
+
+    private void exportProfileTo(Uri destinationUri, String profileId) {
+        setBusy(true);
+        executor.execute(() -> {
+            try (OutputStream output = getContentResolver().openOutputStream(destinationUri)) {
+                if (output == null) throw new IOException("تعذر فتح ملف الحفظ.");
+                ProfileArchiveManager.exportProfile(instanceManager.getInstanceRoot(profileId), output);
+                postToUi(() -> {
+                    setBusy(false);
+                    appendLog("INFO", "Exported profile archive: " + profileId);
+                    Toast.makeText(this, "تم تصدير البروفايل بنجاح.", Toast.LENGTH_LONG).show();
+                });
+            } catch (Exception error) {
+                postToUi(() -> {
+                    setBusy(false);
+                    Toast.makeText(this, "فشل تصدير البروفايل: "
+                            + error.getMessage(), Toast.LENGTH_LONG).show();
+                    appendLog("ERROR", "Profile export failed: " + error);
+                });
+            }
+        });
+    }
+
+    private void promptInstanceName(boolean clone) {
+        promptInstanceName(clone, prefs.getString(PREF_INSTANCE_ID, "default"));
+    }
+
+    private void promptInstanceName(boolean clone, String cloneSourceId) {
+        final String startingSelection = prefs.getString(PREF_INSTANCE_ID, "default");
+        final String sourceId = clone ? cloneSourceId : startingSelection;
+        final String inheritedVersion = profileString("minecraftVersion", "");
+        final int inheritedRam = selectedProfileRamMb();
+        final EditText input = new EditText(this);
+        input.setSingleLine(true);
+        input.setHint("اسم البروفايل (حروف إنجليزية أو أرقام)");
+        new AlertDialog.Builder(this)
+                .setTitle(clone ? "نسخ البروفايل الحالي" : "إنشاء بروفايل")
+                .setView(input)
+                .setNegativeButton("إلغاء", null)
+                .setPositiveButton(clone ? "نسخ" : "إنشاء", (dialog, which) -> {
+                    String name = input.getText().toString().trim();
+                    String id = name.toLowerCase(Locale.ROOT).replaceAll("[^a-z0-9._-]+", "-")
+                            .replaceAll("^-+|-+$", "");
+                    if (id.isEmpty() || !id.matches("[a-z0-9][a-z0-9._-]{0,63}")) {
+                        Toast.makeText(this, "اكتب اسم صالح من حروف إنجليزية أو أرقام.",
+                                Toast.LENGTH_LONG).show();
+                        return;
+                    }
+                    setBusy(true);
+                    executor.execute(() -> {
+                        try {
+                            if (clone) {
+                                instanceManager.cloneInstance(sourceId, id, name);
+                            } else {
+                                instanceManager.createInstance(id, name,
+                                        inheritedVersion, "vanilla", inheritedRam);
+                            }
+                            postToUi(() -> {
+                                boolean selectionUnchanged = startingSelection.equals(
+                                        prefs.getString(PREF_INSTANCE_ID, "default"));
+                                if (selectionUnchanged) {
+                                    prefs.edit().putString(PREF_INSTANCE_ID, id).apply();
+                                    applySelectedProfileSettingsToUi();
+                                }
+                                appendLogToProfile("INFO", (clone ? "تم نسخ" : "تم إنشاء")
+                                        + " البروفايل " + id, id);
+                                setBusy(false);
+                                Toast.makeText(this, "تم تجهيز البروفايل: " + id,
+                                        Toast.LENGTH_LONG).show();
+                                if (currentPage == PAGE_PROFILES) {
+                                    if (selectionUnchanged) showProfileActions(id);
+                                    else showInstanceManager();
+                                }
+                            });
+                        } catch (Exception error) {
+                            postToUi(() -> {
+                                setBusy(false);
+                                Toast.makeText(this, "فشل تجهيز البروفايل: "
+                                        + error.getMessage(), Toast.LENGTH_LONG).show();
+                            });
+                        }
+                    });
+                }).show();
+    }
+
     // ---------- Logs ----------
 
+    private File selectedProfileLogsDirectory() throws IOException {
+        return selectedProfileLogsDirectory(prefs.getString(PREF_INSTANCE_ID, "default"));
+    }
+
+    private File selectedProfileLogsDirectory(String profileId) throws IOException {
+        if (instanceManager == null) throw new IOException("Profile manager is unavailable");
+        return instanceManager.getContentDirectory(profileId, "logs");
+    }
+
+    private File selectedProfileCrashReportsDirectory() throws IOException {
+        return selectedProfileCrashReportsDirectory(prefs.getString(PREF_INSTANCE_ID, "default"));
+    }
+
+    private File selectedProfileCrashReportsDirectory(String profileId) throws IOException {
+        if (instanceManager == null) throw new IOException("Profile manager is unavailable");
+        return instanceManager.getContentDirectory(profileId, "crash-reports");
+    }
+
     private void appendLog(String level, String message) {
+        appendLogToProfile(level, message, prefs.getString(PREF_INSTANCE_ID, "default"));
+    }
+
+    private File safeProfileLogFile(String profileId) throws IOException {
+        File directory = selectedProfileLogsDirectory(profileId);
+        File requested = new File(directory, "launcher.log").getAbsoluteFile();
+        File canonical = requested.getCanonicalFile();
+        if (!requested.equals(canonical)) {
+            if (!requested.delete()) {
+                throw new IOException("تعذر إزالة رابط سجل البروفايل غير الآمن.");
+            }
+        }
+        if (!requested.equals(requested.getCanonicalFile())) {
+            throw new IOException("مسار سجل البروفايل ما زال غير آمن.");
+        }
+        return requested;
+    }
+
+    private void appendLogToProfile(String level, String message, String profileId) {
         String stamp = new SimpleDateFormat("HH:mm:ss", Locale.US).format(new Date());
         String line = stamp + " [" + level + "] " + message;
-        tvLogs.append("\n" + line);
-        try (FileWriter w = new FileWriter(pathManager.getLogFile(), true)) {
-            w.write(line + "\n");
+        if (tvLogs != null && profileId.equals(prefs.getString(PREF_INSTANCE_ID, "default"))) {
+            tvLogs.append("\n" + line);
+        }
+        File sharedLog = pathManager.getLogFile();
+        rotateLogFile(sharedLog, 1024L * 1024L, 2);
+        try (FileWriter writer = new FileWriter(sharedLog, true)) {
+            writer.write(line + "\n");
         } catch (IOException ignored) { }
+        try {
+            File profileLog = safeProfileLogFile(profileId);
+            rotateLogFile(profileLog, 1024L * 1024L, 2);
+            try (FileWriter writer = new FileWriter(profileLog, true)) {
+                writer.write(line + "\n");
+            }
+        } catch (Exception ignored) { }
+    }
+
+    private static void rotateLogFile(File log, long maxBytes, int backups) {
+        if (log == null || !log.isFile() || log.length() < maxBytes) return;
+        File parent = log.getParentFile();
+        if (parent == null) return;
+        for (int index = backups; index >= 1; index--) {
+            File source = index == 1 ? log : new File(parent, log.getName() + "." + (index - 1));
+            File target = new File(parent, log.getName() + "." + index);
+            if (target.exists() && !target.delete()) continue;
+            if (source.exists()) source.renameTo(target);
+        }
+    }
+
+    private static void clearLogFileAndBackups(File log, int backups) throws IOException {
+        if (log == null) return;
+        try (FileWriter writer = new FileWriter(log, false)) {
+            writer.write("");
+        }
+        File parent = log.getParentFile();
+        if (parent == null) return;
+        for (int index = 1; index <= backups; index++) {
+            File backup = new File(parent, log.getName() + "." + index);
+            if (backup.exists() && !backup.delete()) {
+                throw new IOException("تعذر حذف نسخة السجل القديمة: " + backup.getName());
+            }
+        }
+    }
+
+    private void confirmClearLogs() {
+        new AlertDialog.Builder(this)
+                .setTitle("مسح سجلات التشخيص")
+                .setMessage("هيتم مسح سجل اللانشر وسجل البروفايل الحالي والنسخ القديمة. مش هتقدر تسترجعهم بعد المسح.")
+                .setNegativeButton("إلغاء", null)
+                .setPositiveButton("مسح السجلات", (dialog, which) -> clearLogs())
+                .show();
+    }
+
+    private void simulateCrashForLogs() {
+        String simulated = "تم تسجيل خطأ تجريبي لعرض شكل سجل الأعطال. التطبيق نفسه ما اتقفلش.";
+        appendLog("ERROR", "SIMULATED_CRASH: " + simulated);
+        appendLog("ERROR", "java.lang.IllegalStateException: Test crash entry (simulated only)");
+        appendLog("ERROR", "    at com.litejava.launcher.MainActivity.simulateCrashForLogs(MainActivity.java)");
+        Toast.makeText(this, "اتضاف خطأ تجريبي في السجل. مفيش كراش حقيقي حصل.",
+                Toast.LENGTH_LONG).show();
     }
 
     private void clearLogs() {
         tvLogs.setText("");
-        try (FileWriter w = new FileWriter(pathManager.getLogFile(), false)) {
-            w.write("");
+        try {
+            clearLogFileAndBackups(pathManager.getLogFile(), 2);
         } catch (IOException ignored) { }
+        try {
+            clearLogFileAndBackups(
+                    safeProfileLogFile(prefs.getString(PREF_INSTANCE_ID, "default")), 2);
+        } catch (Exception error) {
+            Toast.makeText(this, "تعذر مسح سجل البروفايل: " + error.getMessage(),
+                    Toast.LENGTH_LONG).show();
+        }
         appendLog("INFO", "تم مسح السجل.");
     }
 
@@ -827,47 +4564,97 @@ public class MainActivity extends Activity {
     }
 
     private void shareCrashReport() {
-        File log = new File(android.os.Environment.getExternalStorageDirectory(),
+        final File log = new File(android.os.Environment.getExternalStorageDirectory(),
                 "LiteJavaLauncher/jvm.log");
-        String version = prefs.getString(PREF_MINECRAFT_VERSION, "غير محدد");
-        String javaSelection = prefs.getString(PREF_JAVA_SELECTION, "auto");
-        String javaVersion = "auto".equals(javaSelection) ? "تلقائي" : javaSelection;
-        StringBuilder report = new StringBuilder();
-        report.append("LiteJavaLauncher crash report\n")
-                .append("Device: ").append(Build.MANUFACTURER).append(" ").append(Build.MODEL).append("\n")
-                .append("Android: ").append(Build.VERSION.RELEASE).append(" (API ").append(Build.VERSION.SDK_INT).append(")\n")
-                .append("Minecraft: ").append(version).append("\n")
-                .append("Java selection: ").append(javaVersion).append("\n\n")
-                .append("===== Sanitized jvm.log (last 260 lines) =====\n")
-                .append(readSanitizedTail(log, 260, 42000));
-        if (!log.isFile()) report.append("\n[jvm.log not found]");
-        Intent send = new Intent(Intent.ACTION_SEND);
-        send.setType("text/plain");
-        send.putExtra(Intent.EXTRA_SUBJECT, "LiteJavaLauncher crash report - Minecraft " + version);
-        send.putExtra(Intent.EXTRA_TEXT, report.toString());
-        try {
-            startActivity(Intent.createChooser(send, "مشاركة تقرير الأعطال"));
-        } catch (Exception error) {
-            Toast.makeText(this, "تعذرت مشاركة التقرير: " + error.getMessage(), Toast.LENGTH_LONG).show();
-        }
+        final String version = profileString("minecraftVersion", "").isEmpty()
+                ? "غير محدد" : profileString("minecraftVersion", "");
+        final String javaSelection = profileString("javaRuntime", "auto");
+        final String javaVersion = "auto".equals(javaSelection) ? "تلقائي" : javaSelection;
+        final String profileId = prefs.getString(PREF_INSTANCE_ID, "default");
+        setBusy(true);
+        executor.execute(() -> {
+            StringBuilder report = new StringBuilder();
+            report.append("LiteJavaLauncher crash report\n")
+                    .append("Profile: ").append(profileId).append("\n")
+                    .append("Device: ").append(Build.MANUFACTURER).append(" ").append(Build.MODEL).append("\n")
+                    .append("Android: ").append(Build.VERSION.RELEASE).append(" (API ")
+                    .append(Build.VERSION.SDK_INT).append(")\n")
+                    .append("Minecraft: ").append(version).append("\n")
+                    .append("Java selection: ").append(javaVersion).append("\n\n")
+                    .append("===== Sanitized jvm.log (last 260 lines) =====\n")
+                    .append(readSanitizedTail(log, 260, 30000));
+            if (!log.isFile()) report.append("\n[jvm.log not found]");
+            try {
+                File profileLogs = selectedProfileLogsDirectory(profileId);
+                report.append("\n===== Selected profile launcher.log =====\n")
+                        .append(readSanitizedTail(new File(profileLogs, "launcher.log"), 180, 18000));
+                File gameLog = new File(instanceManager.getGameDirectory(profileId), "logs/latest.log");
+                report.append("\n===== Selected profile Minecraft latest.log =====\n")
+                        .append(readSanitizedTail(gameLog, 220, 26000));
+                File[] crashes = selectedProfileCrashReportsDirectory(profileId).listFiles();
+                if (crashes != null && crashes.length > 0) {
+                    java.util.Arrays.sort(crashes, (a, b) -> Long.compare(b.lastModified(), a.lastModified()));
+                    report.append("\n===== Latest profile crash report =====\n")
+                            .append(readSanitizedTail(crashes[0], 180, 18000));
+                }
+            } catch (Exception profileError) {
+                report.append("\n[Profile diagnostics unavailable: ")
+                        .append(profileError.getClass().getSimpleName()).append("]");
+            }
+            final String reportText = report.toString();
+            postToUi(() -> {
+                setBusy(false);
+                Intent send = new Intent(Intent.ACTION_SEND);
+                send.setType("text/plain");
+                send.putExtra(Intent.EXTRA_SUBJECT,
+                        "LiteJavaLauncher crash report - Minecraft " + version);
+                send.putExtra(Intent.EXTRA_TEXT, reportText);
+                try {
+                    startActivity(Intent.createChooser(send, "مشاركة تقرير الأعطال"));
+                } catch (Exception error) {
+                    Toast.makeText(this, "تعذرت مشاركة التقرير: " + error.getMessage(),
+                            Toast.LENGTH_LONG).show();
+                }
+            });
+        });
     }
 
     private String readSanitizedTail(File file, int maxLines, int maxChars) {
-        if (!file.isFile()) return "[jvm.log not found]";
+        if (file == null || !file.isFile()) return "[jvm.log not found]";
+        try {
+            File requested = file.getAbsoluteFile();
+            File parent = requested.getParentFile();
+            if (parent == null) return "[Unsafe diagnostic path omitted]";
+            File canonicalParent = parent.getCanonicalFile();
+            File canonicalRequested = new File(canonicalParent, requested.getName()).getAbsoluteFile();
+            if (!canonicalRequested.equals(canonicalRequested.getCanonicalFile())) {
+                return "[Unsafe symbolic-link diagnostic file omitted]";
+            }
+        } catch (IOException error) {
+            return "[Unsafe diagnostic path omitted]";
+        }
         ArrayList<String> lines = new ArrayList<>();
-        try (BufferedReader reader = new BufferedReader(
-                new InputStreamReader(new FileInputStream(file), "UTF-8"))) {
-            String line;
-            while ((line = reader.readLine()) != null) {
-                String clean;
-                if (line.matches("(?i).*(access[_-]?token|refresh[_-]?token|client[_-]?secret|authorization|password|passwd|bearer)\\s*[:=].*")) {
-                    clean = "[REDACTED: sensitive value]";
-                } else {
-                    clean = line.replaceAll("(?i)(token|code|secret|password)=([^&\\s]+)", "$1=[REDACTED]")
-                            .replaceAll("[A-Z0-9._%+-]+@[A-Z0-9.-]+\\.[A-Z]{2,}", "[EMAIL REDACTED]");
+        long maxTailBytes = Math.max(64L * 1024L, (long) maxChars * 4L);
+        long originalLength = file.length();
+        long bytesToSkip = Math.max(0L, originalLength - maxTailBytes);
+        try (FileInputStream input = new FileInputStream(file)) {
+            long remaining = bytesToSkip;
+            while (remaining > 0L) {
+                long skipped = input.skip(remaining);
+                if (skipped <= 0L) {
+                    if (input.read() < 0) break;
+                    skipped = 1L;
                 }
-                lines.add(clean);
-                if (lines.size() > maxLines) lines.remove(0);
+                remaining -= skipped;
+            }
+            try (BufferedReader reader = new BufferedReader(
+                    new InputStreamReader(input, "UTF-8"))) {
+                if (bytesToSkip > 0L) reader.readLine();
+                String line;
+                while ((line = reader.readLine()) != null) {
+                    lines.add(sanitizeDiagnosticLine(line));
+                    if (lines.size() > maxLines) lines.remove(0);
+                }
             }
         } catch (IOException error) {
             return "[Unable to read jvm.log: " + error.getClass().getSimpleName() + "]";
@@ -881,6 +4668,7 @@ public class MainActivity extends Activity {
     }
 
     private void chooseLogExport() {
+        pendingLogExportProfileId = prefs.getString(PREF_INSTANCE_ID, "default");
         Intent intent = new Intent(Intent.ACTION_CREATE_DOCUMENT);
         intent.addCategory(Intent.CATEGORY_OPENABLE);
         intent.setType("text/plain");
@@ -890,49 +4678,228 @@ public class MainActivity extends Activity {
 
     @Override protected void onActivityResult(int requestCode, int resultCode, Intent data) {
         super.onActivityResult(requestCode, resultCode, data);
-        if (requestCode == REQ_EXPORT_LOG && resultCode == RESULT_OK && data != null && data.getData() != null) {
-            exportLogTo(data.getData());
+        if (requestCode == REQ_ADD_COSMETIC) {
+            final String type = pendingCosmeticType;
+            pendingCosmeticType = null;
+            if (resultCode == RESULT_OK && data != null && data.getData() != null && type != null) {
+                final Uri uri = data.getData();
+                setBusy(true);
+                executor.execute(() -> {
+                    try {
+                        importCosmetic(uri, type);
+                        postToUi(() -> {
+                            setBusy(false);
+                            appendLog("INFO", "Added " + type + " texture: " + queryDisplayName(uri));
+                            Toast.makeText(this, "اتضافت الصورة للمكتبة بنجاح.",
+                                    Toast.LENGTH_LONG).show();
+                            showCosmeticLibrary(type);
+                        });
+                    } catch (Exception error) {
+                        postToUi(() -> {
+                            setBusy(false);
+                            Toast.makeText(this, "فشلت إضافة الصورة: " + error.getMessage(),
+                                    Toast.LENGTH_LONG).show();
+                        });
+                    }
+                });
+            }
+            return;
+        }
+        if (requestCode == REQ_ADD_CONTENT) {
+            final String type = pendingContentType;
+            final String profileId = pendingContentProfileId;
+            final String loader = pendingContentLoader;
+            pendingContentType = null;
+            pendingContentProfileId = null;
+            pendingContentLoader = null;
+            if (resultCode == RESULT_OK && data != null && data.getData() != null
+                    && type != null && profileId != null) {
+                final Uri uri = data.getData();
+                setBusy(true);
+                executor.execute(() -> {
+                    try {
+                        importProfileContent(uri, type, profileId, loader);
+                        postToUi(() -> {
+                            setBusy(false);
+                            appendLogToProfile("INFO", "Imported content into " + type + ": "
+                                    + queryDisplayName(uri), profileId);
+                            Toast.makeText(this, "تمت إضافة المحتوى للبروفايل " + profileId + ".",
+                                    Toast.LENGTH_LONG).show();
+                            if (profileId.equals(prefs.getString(PREF_INSTANCE_ID, "default"))
+                                    && currentPage == PAGE_CONTENT) {
+                                showContentCategory(type);
+                            }
+                        });
+                    } catch (Exception error) {
+                        postToUi(() -> {
+                            setBusy(false);
+                            appendLogToProfile("ERROR", "Content import failed: " + error, profileId);
+                            Toast.makeText(this, "فشلت إضافة المحتوى: " + error.getMessage(),
+                                    Toast.LENGTH_LONG).show();
+                        });
+                    }
+                });
+            }
+            return;
+        }
+        if (requestCode == REQ_EXPORT_LOG) {
+            String profileId = pendingLogExportProfileId;
+            pendingLogExportProfileId = null;
+            if (resultCode == RESULT_OK && data != null && data.getData() != null
+                    && profileId != null) {
+                exportLogTo(data.getData(), profileId);
+            }
+            return;
+        }
+        if (requestCode == REQ_EXPORT_PROFILE) {
+            String profileId = pendingProfileExportId;
+            pendingProfileExportId = null;
+            if (resultCode == RESULT_OK && data != null && data.getData() != null
+                    && profileId != null) {
+                exportProfileTo(data.getData(), profileId);
+            }
+            return;
+        }
+        if (requestCode == REQ_EXPORT_PROFILE_JSON) {
+            String profileId = pendingProfileJsonExportId;
+            pendingProfileJsonExportId = null;
+            if (resultCode == RESULT_OK && data != null && data.getData() != null
+                    && profileId != null) {
+                exportProfileJsonTo(data.getData(), profileId);
+            }
+            return;
+        }
+        if (requestCode == REQ_IMPORT_PROFILE && resultCode == RESULT_OK
+                && data != null && data.getData() != null) {
+            promptProfileImportName(data.getData());
         }
     }
 
-    private void exportLogTo(Uri uri) {
-        try (OutputStream out = getContentResolver().openOutputStream(uri)) {
-            if (out == null) throw new IOException("تعذر فتح ملف الحفظ");
+    private void exportLogTo(Uri uri, String profileId) {
+        final String fallbackLogs = tvLogs == null ? "" : tvLogs.getText().toString();
+        setBusy(true);
+        executor.execute(() -> {
+            try (OutputStream out = getContentResolver().openOutputStream(uri)) {
+                if (out == null) throw new IOException("تعذر فتح ملف الحفظ");
+                out.write(("LiteJavaLauncher diagnostics\nProfile: " + profileId + "\n")
+                        .getBytes("UTF-8"));
 
-            int exported = 0;
-            exported += copyDiagnosticFile(out, "Launcher activity log",
-                    pathManager.getLogFile()) ? 1 : 0;
-            exported += copyDiagnosticFile(out, "Game process logcat and native/GLFW diagnostics",
-                    GameLog.latestFile(getApplicationContext())) ? 1 : 0;
+                int exported = 0;
+                exported += copyDiagnosticFile(out, "Launcher activity log (sanitized)",
+                        pathManager.getLogFile()) ? 1 : 0;
+                exported += copyDiagnosticFile(out, "Game process logcat and native/GLFW diagnostics (sanitized)",
+                        GameLog.latestFile(getApplicationContext())) ? 1 : 0;
 
-            File sharedRoot = new File(android.os.Environment.getExternalStorageDirectory(),
-                    "LiteJavaLauncher");
-            exported += copyDiagnosticFile(out, "JVM launch and native crash log",
-                    new File(sharedRoot, "jvm.log")) ? 1 : 0;
-            exported += copyDiagnosticFile(out, "Minecraft latest.log",
-                    new File(sharedRoot, "game/logs/latest.log")) ? 1 : 0;
+                File sharedRoot = new File(android.os.Environment.getExternalStorageDirectory(),
+                        "LiteJavaLauncher");
+                exported += copyDiagnosticFile(out, "JVM launch and native crash log (sanitized)",
+                        new File(sharedRoot, "jvm.log")) ? 1 : 0;
+                exported += copySanitizedDiagnosticFile(out, "Selected profile launcher.log",
+                        new File(selectedProfileLogsDirectory(profileId), "launcher.log"), 500, 48000) ? 1 : 0;
+                File profileGame = instanceManager.getGameDirectory(profileId);
+                exported += copySanitizedDiagnosticFile(out, "Selected profile Minecraft latest.log",
+                        new File(profileGame, "logs/latest.log"), 500, 48000) ? 1 : 0;
+                File[] profileCrashes = selectedProfileCrashReportsDirectory(profileId).listFiles();
+                if (profileCrashes != null && profileCrashes.length > 0) {
+                    java.util.Arrays.sort(profileCrashes,
+                            (a, b) -> Long.compare(b.lastModified(), a.lastModified()));
+                    exported += copySanitizedDiagnosticFile(out, "Latest selected profile crash report",
+                            profileCrashes[0], 500, 48000) ? 1 : 0;
+                }
 
-            if (exported == 0) {
-                out.write(tvLogs.getText().toString().getBytes("UTF-8"));
+                if (exported == 0) {
+                    out.write(sanitizeDiagnosticText(fallbackLogs).getBytes("UTF-8"));
+                }
+                final int exportedCount = exported;
+                postToUi(() -> {
+                    setBusy(false);
+                    Toast.makeText(this, "تم تصدير سجل التشخيص المنقّى ("
+                            + exportedCount + " ملفات)", Toast.LENGTH_LONG).show();
+                });
+            } catch (Exception e) {
+                final String errorMessage = e.getMessage();
+                postToUi(() -> {
+                    setBusy(false);
+                    Toast.makeText(this, "فشل التصدير: " + errorMessage,
+                            Toast.LENGTH_LONG).show();
+                });
             }
-            Toast.makeText(this, "تم تصدير سجل التشخيص (" + exported + " ملفات)", Toast.LENGTH_LONG).show();
-        } catch (Exception e) {
-            Toast.makeText(this, "فشل التصدير: " + e.getMessage(), Toast.LENGTH_LONG).show();
-        }
+        });
     }
 
     private boolean copyDiagnosticFile(OutputStream out, String title, File file) throws IOException {
         if (file == null || !file.isFile()) return false;
         out.write(("\n\n===== " + title + " =====\n").getBytes("UTF-8"));
-        try (FileInputStream in = new FileInputStream(file)) {
-            byte[] buffer = new byte[8192];
-            int count;
-            while ((count = in.read(buffer)) != -1) out.write(buffer, 0, count);
+        out.write(readSanitizedTail(file, 500, 48000).getBytes("UTF-8"));
+        return true;
+    }
+
+    private String sanitizeDiagnosticText(String source) {
+        if (source == null || source.isEmpty()) return "";
+        String[] lines = source.split("\\r?\\n", -1);
+        StringBuilder result = new StringBuilder();
+        for (String line : lines) result.append(sanitizeDiagnosticLine(line)).append('\n');
+        return result.toString();
+    }
+
+    private String sanitizeDiagnosticLine(String line) {
+        String sensitiveKey = "(?:x-(?:(?:access|refresh|auth)[_-]?token|api[_-]?key)|access[_-]?token|refresh[_-]?token|token|auth[_-]?code|code|"
+                + "secret|client[_-]?secret|api[_-]?key|authorization|password|passwd|bearer|"
+                + "cookie|set-cookie)";
+        String quotedOrPlainKey = "(?i).*(?:^|[^A-Za-z0-9_.-])[\\\"']?"
+                + sensitiveKey + "[\\\"']?\\s*[:=].*";
+        if (line.matches(quotedOrPlainKey)) {
+            return "[REDACTED: sensitive value]";
         }
+        return line.replaceAll("(?i)((?:access|refresh)[_-]?token|auth[_-]?code|token|code|secret|client[_-]?secret|api[_-]?key|password|passwd|authorization|cookie)=([^&\\s\\\"'}]+)", "$1=[REDACTED]")
+                .replaceAll("(?i)(--(?:access|refresh)?[_-]?(?:token|code|secret|password)\\s+)\\S+", "$1[REDACTED]")
+                .replaceAll("(?i)Bearer\\s+[A-Za-z0-9._~+/=-]+", "Bearer [REDACTED]")
+                .replaceAll("[A-Z0-9._%+-]+@[A-Z0-9.-]+\\.[A-Z]{2,}", "[EMAIL REDACTED]");
+    }
+
+    private boolean copySanitizedDiagnosticFile(OutputStream out, String title, File file,
+                                                int maxLines, int maxChars) throws IOException {
+        if (file == null || !file.isFile()) return false;
+        out.write(("\n\n===== " + title + " (sanitized) =====\n").getBytes("UTF-8"));
+        out.write(readSanitizedTail(file, maxLines, maxChars).getBytes("UTF-8"));
         return true;
     }
 
     // ---------- Helpers ----------
+
+    @Override public void onBackPressed() {
+        if (currentPage == PAGE_CONTENT) {
+            if (!openModrinthCategory.isEmpty()) {
+                String type = openModrinthCategory;
+                if (modrinthVersionsOpen) {
+                    showModrinthBrowser(type, modrinthActiveQuery);
+                } else {
+                    openModrinthCategory = "";
+                    showContentCategory(type);
+                }
+                return;
+            }
+            if (!openContentCategory.isEmpty()) {
+                showContentHub();
+                return;
+            }
+            showLauncherPage(PAGE_HOME);
+            return;
+        }
+        if (currentPage == PAGE_PROFILES) {
+            if (!openProfileActionsId.isEmpty()) {
+                showInstanceManager();
+                return;
+            }
+            showLauncherPage(PAGE_HOME);
+            return;
+        }
+        if (currentPage == PAGE_LIBRARY || currentPage == PAGE_SETTINGS) {
+            showLauncherPage(PAGE_HOME);
+            return;
+        }
+        super.onBackPressed();
+    }
 
     private int totalRamMb() {
         ActivityManager am = (ActivityManager) getSystemService(ACTIVITY_SERVICE);
@@ -948,7 +4915,9 @@ public class MainActivity extends Activity {
 
     @Override protected void onDestroy() {
         saveOfflinePlayerName();
-        super.onDestroy();
+        activityDestroyed = true;
         executor.shutdown();
+        versionExecutor.shutdown();
+        super.onDestroy();
     }
 }
