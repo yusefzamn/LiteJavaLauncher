@@ -96,6 +96,10 @@ public class MainActivity extends Activity {
     private static final String PREF_FPS_LIMIT = "fps_limit";
     private static final String PREF_FPS_VSYNC = "fps_vsync";
     private static final String PREF_GRAPHICS_API = "graphics_api_preference";
+    private static final String PREF_HUD_CONTROL_SCALE = "hud_control_scale_percent";
+    private static final String PREF_HUD_CONTROL_OPACITY = "hud_control_opacity_percent";
+    private static final String PREF_HUD_VIBRATION = "hud_vibration_enabled";
+    private static final String PREF_HUD_TOUCH_FEEDBACK = "hud_touch_feedback";
     private static final String PREF_ACCOUNT = "account_mode";
     private static final String PREF_PLAYER = "offline_player_name";
     private static final int RAM_STEP_MB = 64;
@@ -128,7 +132,7 @@ public class MainActivity extends Activity {
     private String modrinthBrowserProfileId = "";
     private ProgressBar javaProgress, playProgress;
     private AutoCompleteTextView versionPicker;
-    private Button btnPlay, btnRefresh, btnDiagnostics, btnExportLogs, btnClearLogs, btnShareCrashReport;
+    private Button btnPlay, btnRefresh, btnDiagnostics, btnExportLogs, btnClearLogs, btnShareCrashReport, btnSimulateCrash;
     private Button btnInstallJava, btnCheckJava;
     private Button btnInstallFabric, btnInstallQuilt, btnManageMods, btnContentHub;
     private ScrollView mainScroll;
@@ -145,6 +149,9 @@ public class MainActivity extends Activity {
     private CheckBox checkVsync;
     private Spinner graphicsApiPicker;
     private TextView tvGraphicsApiHint;
+    private SeekBar seekHudScale, seekHudOpacity;
+    private TextView tvHudScaleValue, tvHudOpacityValue;
+    private CheckBox checkHudVibration, checkHudTouchFeedback;
     private SeekBar seekRam;
     private Spinner accountModePicker;
     private Spinner offlineAccountsPicker;
@@ -213,6 +220,7 @@ public class MainActivity extends Activity {
         setupScaleFactor();
         setupFpsLimit();
         setupGraphicsApi();
+        setupHudControlsSettings();
         setupPresets();
         setupAccount();
         setupActions();
@@ -333,6 +341,12 @@ public class MainActivity extends Activity {
         checkVsync = findViewById(R.id.checkVsync);
         graphicsApiPicker = findViewById(R.id.graphicsApiPicker);
         tvGraphicsApiHint = findViewById(R.id.tvGraphicsApiHint);
+        seekHudScale = findViewById(R.id.seekHudScale);
+        seekHudOpacity = findViewById(R.id.seekHudOpacity);
+        tvHudScaleValue = findViewById(R.id.tvHudScaleValue);
+        tvHudOpacityValue = findViewById(R.id.tvHudOpacityValue);
+        checkHudVibration = findViewById(R.id.checkHudVibration);
+        checkHudTouchFeedback = findViewById(R.id.checkHudTouchFeedback);
         accountModePicker = findViewById(R.id.accountModePicker);
         offlinePlayerName = findViewById(R.id.offlinePlayerName);
         tvLogs = findViewById(R.id.tvLogs);
@@ -340,6 +354,7 @@ public class MainActivity extends Activity {
         btnExportLogs = findViewById(R.id.btnExportLogs);
         btnClearLogs = findViewById(R.id.btnClearLogs);
         btnShareCrashReport = findViewById(R.id.btnShareCrashReport);
+        btnSimulateCrash = findViewById(R.id.btnSimulateCrash);
         btnInstallFabric = findViewById(R.id.btnInstallFabric);
         btnInstallQuilt = findViewById(R.id.btnInstallQuilt);
         btnManageMods = findViewById(R.id.btnManageMods);
@@ -590,6 +605,53 @@ public class MainActivity extends Activity {
     private void showRam(int mb) {
         tvRamValue.setText("حد الذاكرة للعبة: " + mb + " MB");
         seekRam.setContentDescription("الرام المخصصة للعبة: " + mb + " ميجابايت");
+    }
+
+    private void setupHudControlsSettings() {
+        if (seekHudScale == null || seekHudOpacity == null
+                || tvHudScaleValue == null || tvHudOpacityValue == null
+                || checkHudVibration == null || checkHudTouchFeedback == null) return;
+
+        int savedScale = Math.max(50, Math.min(150,
+                prefs.getInt(PREF_HUD_CONTROL_SCALE, 100)));
+        seekHudScale.setMax(100);
+        seekHudScale.setProgress(savedScale - 50);
+        tvHudScaleValue.setText("حجم الأزرار: " + savedScale + "%");
+        seekHudScale.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
+            @Override public void onProgressChanged(SeekBar bar, int progress, boolean fromUser) {
+                int value = 50 + progress;
+                tvHudScaleValue.setText("حجم الأزرار: " + value + "%");
+                if (fromUser) prefs.edit().putInt(PREF_HUD_CONTROL_SCALE, value).apply();
+            }
+            @Override public void onStartTrackingTouch(SeekBar bar) { }
+            @Override public void onStopTrackingTouch(SeekBar bar) { }
+        });
+
+        int savedOpacity = Math.max(10, Math.min(100,
+                prefs.getInt(PREF_HUD_CONTROL_OPACITY, 100)));
+        seekHudOpacity.setMax(90);
+        seekHudOpacity.setProgress(savedOpacity - 10);
+        tvHudOpacityValue.setText("شفافية الأزرار: " + savedOpacity + "%");
+        seekHudOpacity.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
+            @Override public void onProgressChanged(SeekBar bar, int progress, boolean fromUser) {
+                int value = 10 + progress;
+                tvHudOpacityValue.setText("شفافية الأزرار: " + value + "%");
+                if (fromUser) prefs.edit().putInt(PREF_HUD_CONTROL_OPACITY, value).apply();
+            }
+            @Override public void onStartTrackingTouch(SeekBar bar) { }
+            @Override public void onStopTrackingTouch(SeekBar bar) { }
+        });
+
+        checkHudVibration.setChecked(prefs.getBoolean(PREF_HUD_VIBRATION, true));
+        checkHudVibration.setOnCheckedChangeListener((button, checked) -> {
+            prefs.edit().putBoolean(PREF_HUD_VIBRATION, checked).apply();
+            appendLog("INFO", checked ? "تم تفعيل اهتزاز أزرار اللمس." : "تم إيقاف اهتزاز أزرار اللمس.");
+        });
+        checkHudTouchFeedback.setChecked(prefs.getBoolean(PREF_HUD_TOUCH_FEEDBACK, false));
+        checkHudTouchFeedback.setOnCheckedChangeListener((button, checked) -> {
+            prefs.edit().putBoolean(PREF_HUD_TOUCH_FEEDBACK, checked).apply();
+            appendLog("INFO", checked ? "تم تفعيل التأثير البصري عند الضغط." : "تم إيقاف التأثير البصري عند الضغط.");
+        });
     }
 
     private void setupPresets() {
@@ -881,6 +943,7 @@ public class MainActivity extends Activity {
         btnExportLogs.setOnClickListener(v -> chooseLogExport());
         btnClearLogs.setOnClickListener(v -> confirmClearLogs());
         btnShareCrashReport.setOnClickListener(v -> confirmShareCrashReport());
+        if (btnSimulateCrash != null) btnSimulateCrash.setOnClickListener(v -> simulateCrashForLogs());
     }
 
 
@@ -3128,7 +3191,12 @@ public class MainActivity extends Activity {
         setControlEnabled(btnExportLogs, !value);
         setControlEnabled(btnClearLogs, !value);
         setControlEnabled(btnShareCrashReport, !value);
+        setControlEnabled(btnSimulateCrash, !value);
         setControlEnabled(versionPicker, !value && !versionsLoading);
+        setControlEnabled(seekHudScale, !value);
+        setControlEnabled(seekHudOpacity, !value);
+        setControlEnabled(checkHudVibration, !value);
+        setControlEnabled(checkHudTouchFeedback, !value);
         setControlEnabled(javaVersionPicker, !value);
         setControlEnabled(seekRam, !value);
         setControlEnabled(seekScale, !value);
@@ -4433,6 +4501,15 @@ public class MainActivity extends Activity {
                 .setNegativeButton("إلغاء", null)
                 .setPositiveButton("مسح السجلات", (dialog, which) -> clearLogs())
                 .show();
+    }
+
+    private void simulateCrashForLogs() {
+        String simulated = "تم تسجيل خطأ تجريبي لعرض شكل سجل الأعطال. التطبيق نفسه ما اتقفلش.";
+        appendLog("ERROR", "SIMULATED_CRASH: " + simulated);
+        appendLog("ERROR", "java.lang.IllegalStateException: Test crash entry (simulated only)");
+        appendLog("ERROR", "    at com.litejava.launcher.MainActivity.simulateCrashForLogs(MainActivity.java)");
+        Toast.makeText(this, "اتضاف خطأ تجريبي في السجل. مفيش كراش حقيقي حصل.",
+                Toast.LENGTH_LONG).show();
     }
 
     private void clearLogs() {
