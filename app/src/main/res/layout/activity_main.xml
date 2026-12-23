@@ -323,7 +323,7 @@
                 android:textColor="#F5FFF7"
                 android:textColorHint="#809989"
                 android:textSize="14sp" />
-<Button android:id="@+id/btnAddProfile" android:layout_width="54dp" android:layout_height="50dp" android:layout_marginLeft="8dp" android:background="@drawable/bg_btn_play" android:text="+" android:textColor="#07150D" android:textSize="25sp" android:textStyle="bold" android:contentDescription="إضافة بروفايل أو إصدار جديد" android:allCaps="false" />
+<Button android:id="@+id/btnAddProfile" android:layout_width="54dp" android:layout_height="50dp" android:layout_marginLeft="8dp" android:background="@drawable/bg_btn_play" android:text="+" android:textColor="#07150D" android:textSize="25sp" android:textStyle="bold" android:contentDescription="إضافة بروفايل أو إصدار جديد" android:textAllCaps="false" />
 </LinearLayout>
 
             <Button
@@ -1086,8 +1086,8 @@
 <TextView android:id="@+id/tvDockProfile" android:layout_width="match_parent" android:layout_height="wrap_content" android:text="البروفايل الأساسي" android:textColor="#F1FFF4" android:textStyle="bold" android:textSize="13sp" android:maxLines="1" android:ellipsize="end" />
 <TextView android:id="@+id/tvDockAccount" android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="3dp" android:text="Offline • 512 MB RAM" android:textColor="#8FAF9A" android:textSize="10sp" android:maxLines="1" />
 </LinearLayout>
-<Button android:id="@+id/btnDockProfilePicker" android:layout_width="48dp" android:layout_height="42dp" android:background="@drawable/bg_btn_secondary" android:text="▼" android:textColor="#D8F8DE" android:textSize="14sp" android:allCaps="false" android:contentDescription="اختيار بروفايل تاني" />
-<Button android:id="@+id/btnDockProfileDetails" android:layout_width="48dp" android:layout_height="42dp" android:layout_marginLeft="6dp" android:background="@drawable/bg_btn_secondary" android:text="⚙" android:textColor="#D8F8DE" android:textSize="18sp" android:allCaps="false" android:contentDescription="تفاصيل العزل المستقل للبروفايل" />
+<Button android:id="@+id/btnDockProfilePicker" android:layout_width="48dp" android:layout_height="42dp" android:background="@drawable/bg_btn_secondary" android:text="▼" android:textColor="#D8F8DE" android:textSize="14sp" android:textAllCaps="false" android:contentDescription="اختيار بروفايل تاني" />
+<Button android:id="@+id/btnDockProfileDetails" android:layout_width="48dp" android:layout_height="42dp" android:layout_marginLeft="6dp" android:background="@drawable/bg_btn_secondary" android:text="⚙" android:textColor="#D8F8DE" android:textSize="18sp" android:textAllCaps="false" android:contentDescription="تفاصيل العزل المستقل للبروفايل" />
 </LinearLayout>
     </LinearLayout>
 
