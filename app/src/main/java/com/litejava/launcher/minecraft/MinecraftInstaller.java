@@ -52,6 +52,59 @@ public final class MinecraftInstaller {
         return id != null && id.matches("[A-Za-z0-9._+-]{1,128}");
     }
 
+    private File getVersionsDirectory(boolean create) throws IOException {
+        File canonicalGameRoot = gameDir.getCanonicalFile();
+        File requested = new File(canonicalGameRoot, "versions").getAbsoluteFile();
+        File versions = requested.getCanonicalFile();
+        if (!requested.equals(versions) || versions.getParentFile() == null
+                || !versions.getParentFile().equals(canonicalGameRoot)) {
+            throw new IOException("مجلد إصدارات Minecraft يحتوي على رابط رمزي غير آمن.");
+        }
+        if (!versions.isDirectory() && create && !versions.mkdirs()) {
+            throw new IOException("تعذر إنشاء مجلد إصدارات Minecraft.");
+        }
+        return versions;
+    }
+
+    private File getVersionDirectory(String versionId, boolean create) throws IOException {
+        if (!isSafeVersionId(versionId)) {
+            throw new IllegalArgumentException("معرّف إصدار Minecraft غير صالح.");
+        }
+        File versions = getVersionsDirectory(create);
+        if (!versions.isDirectory()) {
+            throw new IOException("مجلد إصدارات Minecraft غير موجود.");
+        }
+        File requested = new File(versions, versionId).getAbsoluteFile();
+        File directory = requested.getCanonicalFile();
+        if (!requested.equals(directory) || directory.getParentFile() == null
+                || !directory.getParentFile().equals(versions)) {
+            throw new IOException("مجلد إصدار Minecraft يشير إلى رابط رمزي أو مسار غير آمن.");
+        }
+        if (!directory.isDirectory() && create && !directory.mkdirs()) {
+            throw new IOException("تعذر إنشاء مجلد الإصدار " + versionId);
+        }
+        if (!directory.isDirectory()) {
+            throw new IOException("مجلد الإصدار غير موجود: " + versionId);
+        }
+        return directory;
+    }
+
+    private static File safeChildFile(File parent, String name) throws IOException {
+        if (parent == null || name == null
+                || !name.matches("[A-Za-z0-9._+-]{1,180}")
+                || ".".equals(name) || "..".equals(name)) {
+            throw new IOException("اسم ملف إصدار Minecraft غير صالح.");
+        }
+        File canonicalParent = parent.getCanonicalFile();
+        File requested = new File(canonicalParent, name).getAbsoluteFile();
+        File canonical = requested.getCanonicalFile();
+        if (!requested.equals(canonical) || canonical.getParentFile() == null
+                || !canonical.getParentFile().equals(canonicalParent)) {
+            throw new IOException("ملف إصدار Minecraft يشير إلى رابط رمزي أو مسار غير آمن.");
+        }
+        return requested;
+    }
+
     /** Returns Mojang versions plus valid versions already present on local storage. */
     public List<VersionInfo> listAllVersions() throws Exception {
         List<VersionInfo> result = new ArrayList<>();
@@ -100,7 +153,7 @@ public final class MinecraftInstaller {
             progress("جارٍ فحص الإصدارات المثبتة محلياً...");
         }
 
-        File versionsDir = new File(gameDir, "versions");
+        File versionsDir = getVersionsDirectory(false);
         File[] localDirs = versionsDir.listFiles();
         if (localDirs != null) {
             for (File dir : localDirs) {
@@ -162,8 +215,8 @@ public final class MinecraftInstaller {
         if (!isSafeVersionId(version.id)) {
             throw new IllegalArgumentException("معرّف إصدار Minecraft غير صالح.");
         }
-        File versionDir = new File(new File(gameDir, "versions"), version.id);
-        File metadataFile = new File(versionDir, version.id + ".json");
+        File versionDir = getVersionDirectory(version.id, true);
+        File metadataFile = safeChildFile(versionDir, version.id + ".json");
         JSONObject metadata = null;
         if (metadataFile.isFile()) {
             try {
@@ -205,9 +258,8 @@ public final class MinecraftInstaller {
         if (!isSafeVersionId(version.id)) {
             throw new IllegalArgumentException("معرّف إصدار Minecraft غير صالح.");
         }
-        File versionDir = new File(new File(gameDir, "versions"), version.id);
-        if (!versionDir.exists() && !versionDir.mkdirs()) throw new IOException("تعذر إنشاء مجلد الإصدار");
-        File metadataFile = new File(versionDir, version.id + ".json");
+        File versionDir = getVersionDirectory(version.id, true);
+        File metadataFile = safeChildFile(versionDir, version.id + ".json");
         JSONObject metadata = null;
         if (metadataFile.isFile()) {
             try {
@@ -237,13 +289,14 @@ public final class MinecraftInstaller {
         }
         JSONObject client = downloads.getJSONObject("client");
         progress("تنزيل ملف اللعبة الأساسي " + version.id + "...");
-        download(client.getString("url"), new File(versionDir, version.id + ".jar"), client.optString("sha1", null));
+        File clientJar = safeChildFile(versionDir, version.id + ".jar");
+        download(client.getString("url"), clientJar, client.optString("sha1", null));
 
         downloadLibraries(metadata.optJSONArray("libraries"), versionDir);
         JSONObject lock = new JSONObject();
         lock.put("id", version.id);
         lock.put("clientSha1", client.optString("sha1", ""));
-        writeJson(new File(versionDir, "lock.json"), lock.toString());
+        writeJson(safeChildFile(versionDir, "lock.json"), lock.toString());
         downloadAssets(metadata.optJSONObject("assetIndex"));
         try {
             saveDownloadVerificationCache();
@@ -301,10 +354,7 @@ public final class MinecraftInstaller {
         if (metadata == null || !isSafeVersionId(versionId)) {
             throw new IllegalArgumentException("بيانات مكتبات المحمّل غير صالحة.");
         }
-        File versionDir = new File(new File(gameDir, "versions"), versionId);
-        if (!versionDir.isDirectory() && !versionDir.mkdirs()) {
-            throw new IOException("تعذر إنشاء مجلد مكتبات الإصدار " + versionId);
-        }
+        File versionDir = getVersionDirectory(versionId, true);
         downloadLibraries(metadata.optJSONArray("libraries"), versionDir);
         saveDownloadVerificationCache();
     }
