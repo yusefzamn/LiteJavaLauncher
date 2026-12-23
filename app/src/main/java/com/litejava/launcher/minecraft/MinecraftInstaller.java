@@ -623,11 +623,14 @@ public final class MinecraftInstaller {
                 throw new IOException("فشل التحقق SHA-1 للملف: " + safeTarget.getName());
             }
 
-            if (safeTarget.exists() && !safeTarget.delete()) {
-                throw new IOException("تعذر استبدال " + safeTarget.getName());
-            }
-            if (!temp.renameTo(safeTarget)) {
-                throw new IOException("تعذر حفظ " + safeTarget.getName());
+            // Re-check both entries immediately before the atomic same-filesystem replace.
+            safeGameFile(safeTarget);
+            safeGameFile(temp);
+            try {
+                android.system.Os.rename(temp.getAbsolutePath(), safeTarget.getAbsolutePath());
+            } catch (android.system.ErrnoException renameError) {
+                throw new IOException("تعذر اعتماد الملف المكتمل: " + safeTarget.getName(),
+                        renameError);
             }
             installed = true;
             if (expectedSha1 != null && !expectedSha1.isEmpty()) {
@@ -692,9 +695,26 @@ public final class MinecraftInstaller {
         if (parent == null || !parent.isDirectory()) {
             throw new IOException("مجلد ملف Minecraft غير موجود.");
         }
-        try (Writer writer = new OutputStreamWriter(new FileOutputStream(safe, false), "UTF-8")) {
+        File temporary = safeGameFile(new File(parent, safe.getName() + ".part"));
+        try (FileOutputStream output = new FileOutputStream(temporary, false)) {
+            Writer writer = new OutputStreamWriter(output, "UTF-8");
             writer.write(s);
             writer.flush();
+            output.getFD().sync();
+        }
+        try {
+            safeGameFile(safe);
+            safeGameFile(temporary);
+            android.system.Os.rename(temporary.getAbsolutePath(), safe.getAbsolutePath());
+        } catch (android.system.ErrnoException renameError) {
+            if (temporary.exists() && !temporary.delete()) {
+                renameError.addSuppressed(new IOException("تعذر حذف ملف JSON المؤقت."));
+            }
+            throw new IOException("تعذر حفظ بيانات Minecraft بصورة ذرّية: " + safe.getName(),
+                    renameError);
+        } catch (IOException validationError) {
+            if (temporary.exists()) temporary.delete();
+            throw validationError;
         }
     }
     private void progress(String s) { if (listener != null) listener.onProgress(s); }
