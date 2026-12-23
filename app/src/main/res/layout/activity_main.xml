@@ -338,7 +338,7 @@
                 android:textColor="#C4E4D0"
                 android:textSize="13sp" />
 
-            
+
 
             <LinearLayout
                 android:id="@+id/homeLoaderActions"
