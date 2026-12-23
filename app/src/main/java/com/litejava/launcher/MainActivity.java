@@ -1908,7 +1908,7 @@ public class MainActivity extends Activity {
 
     private void downloadModrinthVersion(String contentType, String title, String gameVersion,
                                         String loader, JSONObject version) {
-        if (contentDownloadBusy) return;
+        if (busy || contentDownloadBusy) return;
         final String targetProfileId = modrinthBrowserProfileId;
         if (targetProfileId.isEmpty()
                 || !targetProfileId.equals(prefs.getString(PREF_INSTANCE_ID, "default"))) {
@@ -1917,6 +1917,7 @@ public class MainActivity extends Activity {
             return;
         }
         contentDownloadBusy = true;
+        setBusy(true);
         TextView status = new TextView(this);
         status.setText("جاري تنزيل " + title + " والتحقق من الملفات...");
         status.setTextColor(0xFF8AE9AD);
@@ -1931,6 +1932,7 @@ public class MainActivity extends Activity {
                         version, directory, contentType, loader, gameVersion);
                 postToUi(() -> {
                     contentDownloadBusy = false;
+                    setBusy(false);
                     appendLogToProfile("INFO", "Installed Modrinth content " + title + ": " + installed,
                             targetProfileId);
                     Toast.makeText(this, "تم تجهيز " + installed.size() + " ملف جديد أو موجود في البروفايل "
@@ -1943,6 +1945,7 @@ public class MainActivity extends Activity {
             } catch (Exception error) {
                 postToUi(() -> {
                     contentDownloadBusy = false;
+                    setBusy(false);
                     status.setText("فشل التنزيل: " + error.getMessage());
                     appendLogToProfile("ERROR", "Modrinth install failed: " + error.getMessage(), targetProfileId);
                     Toast.makeText(this, "فشل تنزيل المحتوى: " + error.getMessage(),
