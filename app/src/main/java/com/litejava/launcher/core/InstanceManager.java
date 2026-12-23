@@ -197,6 +197,11 @@ public final class InstanceManager {
         metadata.put("minecraftVersion", cleanVersion);
         metadata.put("loader", cleanLoader);
         metadata.put("ramMb", ramMb);
+        JSONObject settings = metadata.optJSONObject("settings");
+        if (settings != null) {
+            settings.put("minecraftVersion", cleanVersion);
+            metadata.put("settings", settings);
+        }
         metadata.put("updatedAt", System.currentTimeMillis());
         writeMetadata(root, metadata);
     }
