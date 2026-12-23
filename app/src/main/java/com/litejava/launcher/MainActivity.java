@@ -762,6 +762,7 @@ public class MainActivity extends Activity {
                 bindingOfflineAccount = true;
                 offlinePlayerName.setText(selected);
                 bindingOfflineAccount = false;
+                updateProfileDockSummary();
             }
             @Override public void onNothingSelected(AdapterView<?> parent) { }
         });
@@ -858,6 +859,7 @@ public class MainActivity extends Activity {
                     persistOfflineAccounts();
                     refreshOfflineAccountPicker();
                     offlinePlayerName.setText(name);
+                    updateProfileDockSummary();
                     appendLog("INFO", "تمت إضافة حساب Offline: " + name);
                 }).show();
     }
@@ -880,6 +882,7 @@ public class MainActivity extends Activity {
                     persistOfflineAccounts();
                     refreshOfflineAccountPicker();
                     offlinePlayerName.setText(next);
+                    updateProfileDockSummary();
                     appendLog("INFO", "تم حذف حساب Offline من القائمة: " + selected);
                 }).show();
     }
@@ -906,6 +909,7 @@ public class MainActivity extends Activity {
                     .putString(PREF_PLAYER, name).apply();
             persistOfflineAccounts();
             refreshOfflineAccountPicker();
+            updateProfileDockSummary();
             appendLog("INFO", "تم تحديث اسم حساب Offline إلى " + name);
         } else {
             prefs.edit().putString(PREF_PLAYER, selected).apply();
