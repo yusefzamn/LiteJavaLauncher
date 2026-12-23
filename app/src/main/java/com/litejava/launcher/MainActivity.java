@@ -1373,8 +1373,8 @@ public class MainActivity extends Activity {
     }
 
     private boolean isSupportedModrinthLoader(String loader) {
-        return "fabric".equals(loader) || "quilt".equals(loader)
-                || "forge".equals(loader) || "neoforge".equals(loader);
+        // These are the loaders with launcher-owned install and launch preparation paths.
+        return "fabric".equals(loader) || "quilt".equals(loader);
     }
 
     private String selectedMinecraftGameVersion() {
@@ -1928,6 +1928,12 @@ public class MainActivity extends Activity {
     }
 
     private void openContentPicker(String type) {
+        if ("mods".equals(type) && !isSupportedModrinthLoader(currentProfileLoader())) {
+            Toast.makeText(this,
+                    "استيراد المودات متاح حاليًا لبروفايلات Fabric وQuilt المثبتة فقط.",
+                    Toast.LENGTH_LONG).show();
+            return;
+        }
         pendingContentType = type;
         Intent intent = new Intent(Intent.ACTION_OPEN_DOCUMENT);
         intent.addCategory(Intent.CATEGORY_OPENABLE);
@@ -2001,10 +2007,6 @@ public class MainActivity extends Activity {
         if ("quilt".equals(loader)) {
             return zip.getEntry("quilt.mod.json") != null
                     || zip.getEntry("fabric.mod.json") != null;
-        }
-        if ("forge".equals(loader)) return zip.getEntry("META-INF/mods.toml") != null;
-        if ("neoforge".equals(loader)) {
-            return zip.getEntry("META-INF/neoforge.mods.toml") != null;
         }
         return false;
     }
@@ -2565,6 +2567,21 @@ public class MainActivity extends Activity {
             Toast.makeText(this, "اختر إصداراً من القائمة أولاً", Toast.LENGTH_LONG).show();
             return;
         }
+        String selectedLoader = "fabric".equals(choice.type) ? "fabric"
+                : "quilt".equals(choice.type) ? "quilt" : "vanilla";
+        String profileLoader = currentProfileLoader();
+        if (!"vanilla".equals(profileLoader) && !isSupportedModrinthLoader(profileLoader)) {
+            Toast.makeText(this,
+                    "اللودر " + profileLoader + " لسه مش مدعوم في مسار التشغيل الحالي. استخدم Vanilla أو Fabric أو Quilt.",
+                    Toast.LENGTH_LONG).show();
+            return;
+        }
+        if (!selectedLoader.equals(profileLoader)) {
+            Toast.makeText(this,
+                    "إصدار اللعبة المختار مش مطابق للودر المسجل في البروفايل (" + profileLoader + "). اختار الإصدار الصحيح أو ثبّت اللودر.",
+                    Toast.LENGTH_LONG).show();
+            return;
+        }
         final String launchInstanceId = prefs.getString(PREF_INSTANCE_ID, "default");
         final String launchJavaSelection = profileString("javaRuntime", "auto");
         final int launchRamMb = selectedProfileRamMb();
@@ -2898,7 +2915,7 @@ public class MainActivity extends Activity {
 
             EditText loader = new EditText(this);
             loader.setSingleLine(true);
-            loader.setHint("نوع اللودر: vanilla / fabric / quilt / forge / neoforge");
+            loader.setHint("نوع اللودر: vanilla / fabric / quilt (Forge وNeoForge لسه مش جاهزين للتشغيل)");
             loader.setText(metadata.optString("loader", "vanilla"));
             form.addView(loader);
 
