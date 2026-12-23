@@ -1020,13 +1020,20 @@ public class MainActivity extends Activity {
     }
 
     private String currentProfileLoader() {
+        String loader = "vanilla";
         try {
             String id = prefs.getString(PREF_INSTANCE_ID, "default");
-            return instanceManager.getMetadata(id).optString("loader", "vanilla")
+            loader = instanceManager.getMetadata(id).optString("loader", "vanilla")
                     .trim().toLowerCase(Locale.ROOT);
-        } catch (Exception ignored) {
-            return "vanilla";
-        }
+        } catch (Exception ignored) { }
+        if (!"vanilla".equals(loader)) return loader;
+
+        String versionId = profileString("minecraftVersion", "");
+        if (versionId.startsWith("fabric-loader-")) return "fabric";
+        if (versionId.startsWith("quilt-loader-")) return "quilt";
+        if (versionId.startsWith("neoforge-") || versionId.contains("-neoforge-")) return "neoforge";
+        if (versionId.startsWith("forge-") || versionId.contains("-forge-")) return "forge";
+        return loader;
     }
 
     private boolean isSupportedModrinthLoader(String loader) {
@@ -1035,16 +1042,45 @@ public class MainActivity extends Activity {
     }
 
     private String selectedMinecraftGameVersion() {
-        String selected = profileString("minecraftVersion", "");
-        if (selected.isEmpty() && versionPicker != null) {
-            selected = versionPicker.getText().toString().trim();
-        }
-        if (selected == null) return "";
+        String selected = versionPicker == null ? "" : versionPicker.getText().toString().trim();
+        if (selected.isEmpty()) selected = profileString("minecraftVersion", "");
+        if (selected == null || selected.isEmpty()) return "";
         selected = selected.replaceFirst("\\s+\\([^)]*\\)$", "");
-        java.util.regex.Matcher matcher = java.util.regex.Pattern
+
+        // Loader profiles expose their actual Mojang version through inheritsFrom.
+        if (selected.matches("[A-Za-z0-9._-]{1,128}")) {
+            File gameRoot = new File(android.os.Environment.getExternalStorageDirectory(),
+                    "LiteJavaLauncher/game");
+            File jsonFile = new File(new File(new File(gameRoot, "versions"), selected),
+                    selected + ".json");
+            if (jsonFile.isFile() && jsonFile.length() <= 4L * 1024L * 1024L) {
+                try (BufferedReader reader = new BufferedReader(
+                        new InputStreamReader(new FileInputStream(jsonFile), "UTF-8"))) {
+                    StringBuilder json = new StringBuilder();
+                    char[] buffer = new char[8192];
+                    int count;
+                    while ((count = reader.read(buffer)) != -1) {
+                        json.append(buffer, 0, count);
+                        if (json.length() > 4 * 1024 * 1024) break;
+                    }
+                    String inherited = new JSONObject(json.toString()).optString("inheritsFrom", "");
+                    if (inherited.matches("\\d+\\.\\d+(?:\\.\\d+)?")) return inherited;
+                } catch (Exception ignored) { }
+            }
+        }
+
+        if (selected.matches("\\d+\\.\\d+(?:\\.\\d+)?")) return selected;
+        String loader = currentProfileLoader();
+        if ("forge".equals(loader) || "neoforge".equals(loader)) {
+            java.util.regex.Matcher prefix = java.util.regex.Pattern
+                    .compile("^(\\d+\\.\\d+(?:\\.\\d+)?)-(?:forge|neoforge)-")
+                    .matcher(selected);
+            if (prefix.find()) return prefix.group(1);
+        }
+        java.util.regex.Matcher suffix = java.util.regex.Pattern
                 .compile("(\\d+\\.\\d+(?:\\.\\d+)?)$")
                 .matcher(selected);
-        return matcher.find() ? matcher.group(1) : "";
+        return suffix.find() ? suffix.group(1) : "";
     }
 
     private String modrinthProjectType(String contentType) {
