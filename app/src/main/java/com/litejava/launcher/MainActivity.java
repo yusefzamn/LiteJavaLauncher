@@ -100,6 +100,7 @@ public class MainActivity extends Activity {
     private static final int RAM_MIN_MB = 512;
     private static final String CONTENT_RESERVATION_MARKER =
             "LITEJAVA_CONTENT_TARGET_RESERVATION_V1\\n";
+    private static final String WORLD_RESERVATION_MAGIC = "LITEJAVA_WORLD_RESERVATION_V1\\n";
 
     private TextView tvDeviceInfo, tvJavaStatus, tvPlayStatus, tvRamValue, tvConfigSummary, tvLogs;
     private TextView tvDashboardProfile, tvDashboardVersion, tvDashboardRam, tvDashboardJava;
@@ -2390,7 +2391,9 @@ public class MainActivity extends Activity {
                             offset += count;
                         }
                     }
-                    if (data.length != 0 && !targetName.equals(new String(data, "UTF-8"))) continue;
+                    String expectedMarker = WORLD_RESERVATION_MAGIC + targetName;
+                    String actualMarker = new String(data, "UTF-8");
+                    if (!expectedMarker.startsWith(actualMarker)) continue;
                     File target = new File(directory, targetName).getAbsoluteFile();
                     if (!target.equals(target.getCanonicalFile())
                             || !directory.equals(target.getParentFile())) continue;
@@ -2543,7 +2546,7 @@ public class MainActivity extends Activity {
                 reserved = reservation.createNewFile();
                 if (!reserved) continue;
                 try (FileOutputStream output = new FileOutputStream(reservation, false)) {
-                    output.write(candidateName.getBytes("UTF-8"));
+                    output.write((WORLD_RESERVATION_MAGIC + candidateName).getBytes("UTF-8"));
                     output.flush();
                     output.getFD().sync();
                 }
@@ -2593,10 +2596,9 @@ public class MainActivity extends Activity {
                     offset += count;
                 }
             }
-            if (data.length == 0
-                    || targetName.equals(new String(data, "UTF-8"))) {
-                canonical.delete();
-            }
+            String expected = WORLD_RESERVATION_MAGIC + targetName;
+            String actual = new String(data, "UTF-8");
+            if (expected.startsWith(actual)) canonical.delete();
         } catch (IOException ignored) { }
     }
 
