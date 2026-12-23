@@ -1196,16 +1196,17 @@ public class MainActivity extends Activity {
 
     private void showContentCategory(String type) {
         modrinthRequestSequence++;
+        final String profileId = prefs.getString(PREF_INSTANCE_ID, "default");
         try {
             showLauncherPage(PAGE_CONTENT);
             contentScreenContent.removeAllViews();
-            File directory = getProfileContentDirectory(type);
+            File directory = instanceManager.getContentDirectory(profileId, type);
             if (!directory.isDirectory() && !directory.mkdirs()) {
                 throw new IOException("تعذر إنشاء مجلد المحتوى");
             }
             File[] entries = listProfileContent(type, directory);
             addScreenIntro(contentScreenContent, contentTypeLabel(type),
-                    "محتوى البروفايل الحالي • " + entries.length + " عنصر");
+                    "محتوى البروفايل " + profileId + " • " + entries.length + " عنصر");
 
             Button back = createScreenButton("← كل الأقسام", false, v -> showContentHub());
             contentScreenContent.addView(back);
@@ -1234,7 +1235,8 @@ public class MainActivity extends Activity {
                 for (File entry : entries) {
                     String detail = entry.isDirectory() ? "عالم محفوظ" : readableFileSize(entry.length());
                     LinearLayout card = createLauncherPickerCard("▣", entry.getName(), detail);
-                    card.setOnClickListener(v -> chooseContentRemoval(type, new File[] {entry}));
+                    card.setOnClickListener(v -> chooseContentRemoval(
+                            type, new File[] {entry}, profileId));
                     LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(
                             LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
                     params.bottomMargin = uiDp(8);
@@ -1775,7 +1777,7 @@ public class MainActivity extends Activity {
         return "العوالم والخرائط";
     }
 
-    private void chooseContentRemoval(String type, File[] entries) {
+    private void chooseContentRemoval(String type, File[] entries, String profileId) {
         String[] names = new String[entries.length];
         for (int i = 0; i < entries.length; i++) names[i] = entries[i].getName();
         new AlertDialog.Builder(this)
@@ -1785,22 +1787,43 @@ public class MainActivity extends Activity {
                     File target = entries[which];
                     new AlertDialog.Builder(this)
                             .setTitle("تأكيد الحذف")
-                            .setMessage("هيتم حذف " + target.getName() + " من البروفايل الحالي.")
+                            .setMessage("هيتم حذف " + target.getName()
+                                    + " من البروفايل " + profileId + ".")
                             .setNegativeButton("إلغاء", null)
                             .setPositiveButton("حذف", (confirm, selected) -> {
-                                try {
-                                    File root = getProfileContentDirectory(type).getCanonicalFile();
-                                    File canonical = target.getCanonicalFile();
-                                    if (!canonical.getParentFile().equals(root)) {
-                                        throw new IOException("مسار العنصر غير آمن");
+                                setBusy(true);
+                                executor.execute(() -> {
+                                    try {
+                                        File root = instanceManager.getContentDirectory(
+                                                profileId, type).getCanonicalFile();
+                                        File requested = target.getAbsoluteFile();
+                                        File canonical = target.getCanonicalFile();
+                                        if (!requested.equals(canonical)
+                                                || canonical.getParentFile() == null
+                                                || !canonical.getParentFile().equals(root)) {
+                                            throw new IOException("مسار العنصر غير آمن أو رابط رمزي");
+                                        }
+                                        deleteContentTree(canonical);
+                                        runOnUiThread(() -> {
+                                            appendLogToProfile("INFO", "Removed " + type + ": "
+                                                    + target.getName(), profileId);
+                                            setBusy(false);
+                                            Toast.makeText(this, "تم حذف العنصر من البروفايل "
+                                                    + profileId + ".", Toast.LENGTH_SHORT).show();
+                                            if (currentPage == PAGE_CONTENT
+                                                    && profileId.equals(prefs.getString(
+                                                            PREF_INSTANCE_ID, "default"))) {
+                                                showContentCategory(type);
+                                            }
+                                        });
+                                    } catch (Exception error) {
+                                        runOnUiThread(() -> {
+                                            setBusy(false);
+                                            Toast.makeText(this, "فشل الحذف: "
+                                                    + error.getMessage(), Toast.LENGTH_LONG).show();
+                                        });
                                     }
-                                    deleteContentTree(canonical);
-                                    appendLog("INFO", "Removed " + type + ": " + target.getName());
-                                    showContentCategory(type);
-                                } catch (Exception error) {
-                                    Toast.makeText(this, "فشل الحذف: " + error.getMessage(),
-                                            Toast.LENGTH_LONG).show();
-                                }
+                                });
                             }).show();
                 })
                 .setNegativeButton("إلغاء", null)
