@@ -3,7 +3,7 @@
     android:id="@+id/mainScroll"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
-    android:background="#0B1110"
+    android:background="#080E0B"
     android:fillViewport="true"
     android:overScrollMode="never">
 
@@ -19,7 +19,7 @@
 
         <FrameLayout
             android:layout_width="match_parent"
-            android:layout_height="190dp"
+            android:layout_height="214dp"
             android:background="@drawable/bg_launcher_hero">
 
             <ImageView
@@ -28,7 +28,7 @@
                 android:layout_height="match_parent"
                 android:scaleType="centerCrop"
                 android:contentDescription="عالم Minecraft"
-                android:alpha="0.22" />
+                android:alpha="0.18" />
 
             <LinearLayout
                 android:layout_width="match_parent"
@@ -40,8 +40,23 @@
                 <TextView
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
+                    android:background="@drawable/bg_btn_secondary"
+                    android:paddingLeft="11dp"
+                    android:paddingTop="6dp"
+                    android:paddingRight="11dp"
+                    android:paddingBottom="6dp"
+                    android:text="MINECRAFT JAVA  •  ANDROID"
+                    android:textColor="#D5F5DF"
+                    android:textSize="10sp"
+                    android:textStyle="bold"
+                    android:letterSpacing="0.08" />
+
+                <TextView
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="15dp"
                     android:text="LITEJAVA"
-                    android:textColor="#A7F3C0"
+                    android:textColor="#8AE9AD"
                     android:textSize="12sp"
                     android:textStyle="bold"
                     android:letterSpacing="0.18" />
@@ -51,7 +66,7 @@
                     android:layout_height="wrap_content"
                     android:layout_marginTop="7dp"
                     android:text="عالمك.. على مزاجك"
-                    android:textColor="#FFFFFF"
+                    android:textColor="#F5FFF7"
                     android:textSize="25sp"
                     android:textStyle="bold" />
 
@@ -59,7 +74,7 @@
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
                     android:layout_marginTop="5dp"
-                    android:text="جهّز لعبتك وادخل المغامرة"
+                    android:text="جهّز نسختك، واختار عالمك، وابدأ المغامرة"
                     android:textColor="#C8DED2"
                     android:textSize="13sp" />
 
@@ -84,10 +99,10 @@
                 android:layout_width="0dp"
                 android:layout_height="42dp"
                 android:layout_weight="1"
-                android:background="@drawable/bg_btn_secondary"
+                android:background="@drawable/bg_btn_primary"
                 android:text="الرئيسية"
                 android:textAllCaps="false"
-                android:textColor="#A7F3C0"
+                android:textColor="#8AE9AD"
                 android:textSize="11sp" />
 
             <View android:layout_width="5dp" android:layout_height="1dp" />
@@ -100,7 +115,7 @@
                 android:background="@drawable/bg_btn_secondary"
                 android:text="البروفايلات"
                 android:textAllCaps="false"
-                android:textColor="#DCEBE1"
+                android:textColor="#D7E9DC"
                 android:textSize="11sp" />
 
             <View android:layout_width="5dp" android:layout_height="1dp" />
@@ -113,7 +128,7 @@
                 android:background="@drawable/bg_btn_secondary"
                 android:text="المحتوى"
                 android:textAllCaps="false"
-                android:textColor="#DCEBE1"
+                android:textColor="#D7E9DC"
                 android:textSize="11sp" />
 
             <View android:layout_width="5dp" android:layout_height="1dp" />
@@ -126,16 +141,30 @@
                 android:background="@drawable/bg_btn_secondary"
                 android:text="الإعدادات"
                 android:textAllCaps="false"
-                android:textColor="#DCEBE1"
+                android:textColor="#D7E9DC"
                 android:textSize="11sp" />
         </LinearLayout>
 
         <TextView
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="12dp"
+            android:gravity="center"
+            android:text="بروفايلات مستقلة  •  تحكم في الأداء  •  محتوى لعبك"
+            android:textColor="#8DA797"
+            android:textSize="11sp" />
+
+        <TextView
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
-            android:layout_marginTop="22dp"
-            android:text="يلا نلعب؟"
-            android:textColor="#F0F7F2"
+            android:layout_marginTop="20dp"
+            android:background="@drawable/bg_btn_secondary"
+            android:paddingLeft="12dp"
+            android:paddingTop="7dp"
+            android:paddingRight="12dp"
+            android:paddingBottom="7dp"
+            android:text="ابدأ المغامرة"
+            android:textColor="#F3F8F4"
             android:textSize="21sp"
             android:textStyle="bold" />
 
@@ -151,7 +180,7 @@
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:text="اختار إصدار اللعبة"
-                android:textColor="#DCEBE1"
+                android:textColor="#D7E9DC"
                 android:textSize="14sp"
                 android:textStyle="bold" />
 
@@ -164,8 +193,8 @@
                 android:hint="اختار إصدار Minecraft"
                 android:paddingLeft="14dp"
                 android:paddingRight="14dp"
-                android:textColor="#FFFFFF"
-                android:textColorHint="#82968A"
+                android:textColor="#F5FFF7"
+                android:textColorHint="#809989"
                 android:textSize="14sp" />
 
             <Button
@@ -176,7 +205,7 @@
                 android:background="@drawable/bg_btn_secondary"
                 android:text="تحديث قائمة الإصدارات"
                 android:textAllCaps="false"
-                android:textColor="#CDE5D5"
+                android:textColor="#C4E4D0"
                 android:textSize="13sp" />
 
             <Button
@@ -187,7 +216,7 @@
                 android:background="@drawable/bg_btn_play"
                 android:text="▶   العب دلوقتي"
                 android:textAllCaps="false"
-                android:textColor="#07140D"
+                android:textColor="#07150D"
                 android:textSize="17sp"
                 android:textStyle="bold" />
 
@@ -205,7 +234,7 @@
                     android:background="@drawable/bg_btn_secondary"
                     android:text="تثبيت Fabric"
                     android:textAllCaps="false"
-                    android:textColor="#CDE5D5"
+                    android:textColor="#C4E4D0"
                     android:textSize="13sp" />
 
                 <View
@@ -220,7 +249,7 @@
                     android:background="@drawable/bg_btn_secondary"
                     android:text="إدارة المودات"
                     android:textAllCaps="false"
-                    android:textColor="#CDE5D5"
+                    android:textColor="#C4E4D0"
                     android:textSize="13sp" />
             </LinearLayout>
 
@@ -232,7 +261,7 @@
                 android:background="@drawable/bg_btn_secondary"
                 android:text="مركز المحتوى: مودات • موارد • شيدرز • عوالم"
                 android:textAllCaps="false"
-                android:textColor="#A7F3C0"
+                android:textColor="#8AE9AD"
                 android:textSize="13sp" />
 
             <TextView
@@ -240,7 +269,7 @@
                 android:layout_height="wrap_content"
                 android:layout_marginTop="5dp"
                 android:text="المرحلة الأولى: Fabric ومودات Fabric بصيغة JAR."
-                android:textColor="#9DB6A5"
+                android:textColor="#91AA99"
                 android:textSize="11sp" />
 
             <ProgressBar
@@ -249,7 +278,7 @@
                 android:layout_width="match_parent"
                 android:layout_height="5dp"
                 android:layout_marginTop="12dp"
-                android:progressTint="#55D98A"
+                android:progressTint="#7BE5A3"
                 android:visibility="gone" />
 
             <TextView
@@ -258,7 +287,7 @@
                 android:layout_height="wrap_content"
                 android:layout_marginTop="8dp"
                 android:text=""
-                android:textColor="#9DB6A5"
+                android:textColor="#91AA99"
                 android:textSize="12sp" />
         </LinearLayout>
 
@@ -266,9 +295,14 @@
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
             android:layout_marginTop="22dp"
+            android:background="@drawable/bg_btn_secondary"
+            android:paddingLeft="12dp"
+            android:paddingTop="7dp"
+            android:paddingRight="12dp"
+            android:paddingBottom="7dp"
             android:text="حالة جهازك"
-            android:textColor="#F0F7F2"
-            android:textSize="18sp"
+            android:textColor="#E9F6EC"
+            android:textSize="15sp"
             android:textStyle="bold" />
 
         <LinearLayout
@@ -283,7 +317,7 @@
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:text="معلومات الجهاز"
-                android:textColor="#A7F3C0"
+                android:textColor="#8AE9AD"
                 android:textSize="13sp"
                 android:textStyle="bold" />
 
@@ -292,7 +326,7 @@
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:layout_marginTop="8dp"
-                android:textColor="#E1EEE5"
+                android:textColor="#E5F2E9"
                 android:textSize="13sp" />
 
             <View
@@ -300,13 +334,13 @@
                 android:layout_height="1dp"
                 android:layout_marginTop="13dp"
                 android:layout_marginBottom="13dp"
-                android:background="#293B31" />
+                android:background="#294535" />
 
             <TextView
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:text="حالة Java"
-                android:textColor="#A7F3C0"
+                android:textColor="#8AE9AD"
                 android:textSize="13sp"
                 android:textStyle="bold" />
 
@@ -316,7 +350,7 @@
                 android:layout_height="wrap_content"
                 android:layout_marginTop="7dp"
                 android:text="جاري الفحص..."
-                android:textColor="#B7CBBE"
+                android:textColor="#B0C8B7"
                 android:textSize="12sp" />
 
             <ProgressBar
@@ -325,7 +359,7 @@
                 android:layout_width="match_parent"
                 android:layout_height="5dp"
                 android:layout_marginTop="9dp"
-                android:progressTint="#55D98A"
+                android:progressTint="#7BE5A3"
                 android:visibility="gone" />
 
             <TextView
@@ -333,7 +367,7 @@
                 android:layout_height="wrap_content"
                 android:layout_marginTop="14dp"
                 android:text="مدير إصدارات Java"
-                android:textColor="#A7F3C0"
+                android:textColor="#8AE9AD"
                 android:textSize="14sp"
                 android:textStyle="bold" />
 
@@ -352,7 +386,7 @@
                 android:layout_height="wrap_content"
                 android:layout_marginTop="8dp"
                 android:text="Java 8 • Java 17 • Java 21 • Java 25"
-                android:textColor="#B7CBBE"
+                android:textColor="#B0C8B7"
                 android:textSize="12sp" />
 
             <LinearLayout
@@ -369,7 +403,7 @@
                     android:background="@drawable/bg_btn_play"
                     android:text="تثبيت النسخة"
                     android:textAllCaps="false"
-                    android:textColor="#0E1711"
+                    android:textColor="#07150D"
                     android:textStyle="bold" />
 
                 <View
@@ -384,7 +418,7 @@
                     android:background="@drawable/bg_input_minecraft"
                     android:text="فحص النسخة"
                     android:textAllCaps="false"
-                    android:textColor="#E1EEE5"
+                    android:textColor="#E5F2E9"
                     android:textStyle="bold" />
             </LinearLayout>
         </LinearLayout>
@@ -394,9 +428,14 @@
             android:layout_height="wrap_content"
             android:layout_marginTop="22dp"
             android:id="@+id/navSettingsAnchor"
+            android:background="@drawable/bg_btn_secondary"
+            android:paddingLeft="12dp"
+            android:paddingTop="7dp"
+            android:paddingRight="12dp"
+            android:paddingBottom="7dp"
             android:text="ظبط أداء اللعبة"
-            android:textColor="#F0F7F2"
-            android:textSize="18sp"
+            android:textColor="#E9F6EC"
+            android:textSize="15sp"
             android:textStyle="bold" />
 
         <LinearLayout
@@ -412,7 +451,7 @@
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:text="الرامات المخصصة للعبة: 512 MB"
-                android:textColor="#E1EEE5"
+                android:textColor="#E5F2E9"
                 android:textSize="14sp"
                 android:textStyle="bold" />
 
@@ -423,8 +462,8 @@
                 android:layout_marginTop="10dp"
                 android:paddingStart="4dp"
                 android:paddingEnd="4dp"
-                android:progressTint="#55D98A"
-                android:thumbTint="#A7F3C0" />
+                android:progressTint="#7BE5A3"
+                android:thumbTint="#8AE9AD" />
 
             <TextView
                 android:id="@+id/tvScaleValue"
@@ -432,7 +471,7 @@
                 android:layout_height="wrap_content"
                 android:layout_marginTop="14dp"
                 android:text="عامل تحجيم العرض: 60% (0.60x)"
-                android:textColor="#E1EEE5"
+                android:textColor="#E5F2E9"
                 android:textSize="14sp"
                 android:textStyle="bold" />
             <SeekBar
@@ -441,14 +480,14 @@
                 android:layout_height="48dp"
                 android:layout_marginTop="7dp"
                 android:max="75"
-                android:progressTint="#55D98A"
-                android:thumbTint="#A7F3C0" />
+                android:progressTint="#7BE5A3"
+                android:thumbTint="#8AE9AD" />
             <TextView
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:layout_marginTop="4dp"
                 android:text="من 25% إلى 100%. يحسب حجم سطح الرسم من مساحة اللعبة الفعلية، وتستخدم اللمسات عامل التحجيم نفسه."
-                android:textColor="#9DB6A5"
+                android:textColor="#91AA99"
                 android:textSize="12sp" />
 
             <TextView
@@ -456,7 +495,7 @@
                 android:layout_height="wrap_content"
                 android:layout_marginTop="14dp"
                 android:text="محدد الإطارات FPS"
-                android:textColor="#E1EEE5"
+                android:textColor="#E5F2E9"
                 android:textSize="14sp"
                 android:textStyle="bold" />
 
@@ -465,7 +504,7 @@
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:layout_marginTop="5dp"
-                android:textColor="#A7F3C0"
+                android:textColor="#8AE9AD"
                 android:textSize="13sp"
                 android:textStyle="bold" />
 
@@ -475,24 +514,24 @@
                 android:layout_height="48dp"
                 android:layout_marginTop="4dp"
                 android:max="5"
-                android:progressTint="#55D98A"
-                android:thumbTint="#A7F3C0" />
+                android:progressTint="#7BE5A3"
+                android:thumbTint="#8AE9AD" />
 
             <CheckBox
                 android:id="@+id/checkVsync"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:layout_marginTop="4dp"
-                android:buttonTint="#55D98A"
+                android:buttonTint="#7BE5A3"
                 android:text="مزامنة الشاشة VSync"
-                android:textColor="#E1EEE5"
+                android:textColor="#E5F2E9"
                 android:textSize="13sp" />
 
             <TextView
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:text="يُطبّق الحد عند تشغيل اللعبة. عند تفعيل VSync يتولى معدل تحديث الشاشة تنظيم الإطارات."
-                android:textColor="#9DB6A5"
+                android:textColor="#91AA99"
                 android:textSize="11sp" />
 
             <TextView
@@ -500,7 +539,7 @@
                 android:layout_height="wrap_content"
                 android:layout_marginTop="14dp"
                 android:text="واجهة الرسوميات (Minecraft 26.2+)"
-                android:textColor="#E1EEE5"
+                android:textColor="#E5F2E9"
                 android:textSize="14sp"
                 android:textStyle="bold" />
 
@@ -518,7 +557,7 @@
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:layout_marginTop="5dp"
-                android:textColor="#9DB6A5"
+                android:textColor="#91AA99"
                 android:textSize="11sp" />
 
             <TextView
@@ -526,7 +565,7 @@
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:layout_marginTop="10dp"
-                android:textColor="#9DB6A5"
+                android:textColor="#91AA99"
                 android:textSize="12sp" />
 
         </LinearLayout>
@@ -535,9 +574,14 @@
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
             android:layout_marginTop="22dp"
+            android:background="@drawable/bg_btn_secondary"
+            android:paddingLeft="12dp"
+            android:paddingTop="7dp"
+            android:paddingRight="12dp"
+            android:paddingBottom="7dp"
             android:text="حساب اللاعب"
-            android:textColor="#F0F7F2"
-            android:textSize="18sp"
+            android:textColor="#E9F6EC"
+            android:textSize="15sp"
             android:textStyle="bold" />
 
         <LinearLayout
@@ -552,7 +596,10 @@
                 android:id="@+id/accountModePicker"
                 android:layout_width="match_parent"
                 android:layout_height="48dp"
-                android:layout_marginTop="2dp" />
+                android:layout_marginTop="2dp"
+                android:background="@drawable/bg_input_minecraft"
+                android:paddingStart="10dp"
+                android:paddingEnd="10dp" />
 
             <EditText
                 android:id="@+id/offlinePlayerName"
@@ -564,8 +611,8 @@
                 android:maxLength="16"
                 android:paddingLeft="14dp"
                 android:paddingRight="14dp"
-                android:textColor="#FFFFFF"
-                android:textColorHint="#82968A"
+                android:textColor="#F5FFF7"
+                android:textColorHint="#809989"
                 android:textSize="14sp" />
         </LinearLayout>
 
@@ -573,9 +620,14 @@
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
             android:layout_marginTop="22dp"
+            android:background="@drawable/bg_btn_secondary"
+            android:paddingLeft="12dp"
+            android:paddingTop="7dp"
+            android:paddingRight="12dp"
+            android:paddingBottom="7dp"
             android:text="أدوات ومتابعة"
-            android:textColor="#F0F7F2"
-            android:textSize="18sp"
+            android:textColor="#E9F6EC"
+            android:textSize="15sp"
             android:textStyle="bold" />
 
         <LinearLayout
@@ -590,7 +642,7 @@
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:text="سجل نشاط اللانشر"
-                android:textColor="#A7F3C0"
+                android:textColor="#8AE9AD"
                 android:textSize="13sp"
                 android:textStyle="bold" />
 
@@ -598,7 +650,7 @@
                 android:layout_width="match_parent"
                 android:layout_height="160dp"
                 android:layout_marginTop="10dp"
-                android:background="#0A100D">
+                android:background="@drawable/bg_input_minecraft">
 
                 <TextView
                     android:id="@+id/tvLogs"
@@ -606,7 +658,7 @@
                     android:layout_height="wrap_content"
                     android:padding="10dp"
                     android:text="جاهز."
-                    android:textColor="#AFC5B5"
+                    android:textColor="#A5BFAE"
                     android:textSize="11sp"
                     android:fontFamily="monospace" />
             </ScrollView>
@@ -625,7 +677,7 @@
                     android:background="@drawable/bg_btn_secondary"
                     android:text="فحص Java"
                     android:textAllCaps="false"
-                    android:textColor="#CDE5D5"
+                    android:textColor="#C4E4D0"
                     android:textSize="12sp" />
 
                 <View
@@ -640,7 +692,7 @@
                     android:background="@drawable/bg_btn_secondary"
                     android:text="تصدير السجل"
                     android:textAllCaps="false"
-                    android:textColor="#CDE5D5"
+                    android:textColor="#C4E4D0"
                     android:textSize="12sp" />
 
                 <View
@@ -655,7 +707,7 @@
                     android:background="@drawable/bg_btn_secondary"
                     android:text="مسح"
                     android:textAllCaps="false"
-                    android:textColor="#CDE5D5"
+                    android:textColor="#C4E4D0"
                     android:textSize="12sp" />
             </LinearLayout>
         </LinearLayout>
@@ -668,7 +720,7 @@
             android:background="@drawable/bg_btn_play"
             android:text="مشاركة تقرير الأعطال المنقّى"
             android:textAllCaps="false"
-            android:textColor="#07140D"
+            android:textColor="#07150D"
             android:textStyle="bold" />
 
         <TextView
@@ -677,7 +729,7 @@
             android:layout_marginTop="20dp"
             android:gravity="center"
             android:text="صُنع لعشاق Minecraft"
-            android:textColor="#61796A"
+            android:textColor="#708D79"
             android:textSize="11sp" />
 
     </LinearLayout>

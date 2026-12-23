@@ -502,17 +502,40 @@ public class MainActivity extends Activity {
         btnInstallFabric.setOnClickListener(v -> installFabricForSelectedVersion());
         btnManageMods.setOnClickListener(v -> showModsManager());
         btnContentHub.setOnClickListener(v -> showContentHub());
-        navHome.setOnClickListener(v -> mainScroll.smoothScrollTo(0, 0));
-        navProfiles.setOnClickListener(v -> showInstanceManager());
-        navContent.setOnClickListener(v -> showContentHub());
-        navSettings.setOnClickListener(v -> mainScroll.smoothScrollTo(0,
-                findViewById(R.id.navSettingsAnchor).getTop()));
+        navHome.setOnClickListener(v -> {
+            selectNavigation(navHome);
+            mainScroll.smoothScrollTo(0, 0);
+        });
+        navProfiles.setOnClickListener(v -> {
+            selectNavigation(navProfiles);
+            showInstanceManager();
+        });
+        navContent.setOnClickListener(v -> {
+            selectNavigation(navContent);
+            showContentHub();
+        });
+        navSettings.setOnClickListener(v -> {
+            selectNavigation(navSettings);
+            mainScroll.smoothScrollTo(0, findViewById(R.id.navSettingsAnchor).getTop());
+        });
+        selectNavigation(navHome);
         btnDiagnostics.setOnClickListener(v -> runDiagnostics());
         btnInstallJava.setOnClickListener(v -> installSelectedJava());
         btnCheckJava.setOnClickListener(v -> runDiagnostics());
         btnExportLogs.setOnClickListener(v -> chooseLogExport());
         btnClearLogs.setOnClickListener(v -> clearLogs());
         btnShareCrashReport.setOnClickListener(v -> confirmShareCrashReport());
+    }
+
+    private void selectNavigation(Button selected) {
+        Button[] tabs = {navHome, navProfiles, navContent, navSettings};
+        for (Button tab : tabs) {
+            boolean active = tab == selected;
+            tab.setBackgroundResource(active
+                    ? R.drawable.bg_btn_primary : R.drawable.bg_btn_secondary);
+            tab.setTextColor(active ? 0xFFC9F5D5 : 0xFF9EB5A5);
+            tab.setAlpha(active ? 1.0f : 0.84f);
+        }
     }
 
     private MinecraftInstaller createMinecraftInstaller() {
