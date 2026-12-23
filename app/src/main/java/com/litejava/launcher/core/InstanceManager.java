@@ -132,6 +132,10 @@ public final class InstanceManager {
 
     public File getGameDirectory(String id) throws IOException {
         File profileRoot = instanceRoot(id);
+        if (!profileRoot.isDirectory()) {
+            throw new IOException("Profile does not exist: " + id);
+        }
+        readMetadata(profileRoot);
         File requested = new File(profileRoot, ".minecraft");
         File game = requested.getCanonicalFile();
         requireInside(profileRoot, game);
