@@ -2371,6 +2371,34 @@ public class MainActivity extends Activity {
         int cleaned = 0;
         for (File entry : entries) {
             String name = entry.getName().toLowerCase(Locale.ROOT);
+            if (name.startsWith(".world-reservation-") && name.endsWith(".tmp")) {
+                try {
+                    File marker = entry.getAbsoluteFile();
+                    if (!marker.equals(marker.getCanonicalFile()) || marker.length() > 128L) continue;
+                    byte[] data = new byte[(int) marker.length()];
+                    try (InputStream input = new FileInputStream(marker)) {
+                        int offset = 0;
+                        while (offset < data.length) {
+                            int count = input.read(data, offset, data.length - offset);
+                            if (count < 0) throw new IOException("Incomplete world reservation marker");
+                            offset += count;
+                        }
+                    }
+                    String targetName = new String(data, "UTF-8");
+                    if (!targetName.matches("[A-Za-z0-9][A-Za-z0-9._-]{0,99}")
+                            || !marker.equals(worldReservationFile(directory, targetName))
+                            || !marker.equals(marker.getCanonicalFile())) continue;
+                    File target = new File(directory, targetName).getAbsoluteFile();
+                    if (!target.equals(target.getCanonicalFile())
+                            || !directory.equals(target.getParentFile())) continue;
+                    if (target.isDirectory() && isDirectoryEmpty(target)) {
+                        if (!target.delete()) continue;
+                    }
+                    if (!target.exists() && marker.delete()) cleaned++;
+                    else if (target.isDirectory() && !isDirectoryEmpty(target) && marker.delete()) cleaned++;
+                } catch (IOException ignored) { }
+                continue;
+            }
             if (!(name.endsWith(".jar") || name.endsWith(".zip"))) continue;
             try {
                 if (isOwnedContentReservation(entry) && entry.delete()) cleaned++;
@@ -2392,10 +2420,12 @@ public class MainActivity extends Activity {
         }
 
         File target = reserveUniqueContentDirectory(safeSaves, base);
+        File reservation = worldReservationFile(safeSaves, target.getName());
         File staging = new File(safeSaves, ".import-" + java.util.UUID.randomUUID())
                 .getAbsoluteFile();
         if (!staging.equals(staging.getCanonicalFile()) || !staging.mkdirs()) {
             deleteEmptyDirectory(target);
+            deleteWorldReservation(reservation);
             throw new IOException("تعذر تجهيز مجلد استيراد العالم بشكل آمن");
         }
         boolean done = false;
@@ -2478,6 +2508,7 @@ public class MainActivity extends Activity {
                 throw new IOException("تعذر اعتماد العالم المستورد.", renameError);
             }
             done = true;
+            deleteWorldReservation(reservation);
             if (!worldRoot.equals(staging) && staging.exists()) {
                 try { deleteContentTree(staging); } catch (IOException ignored) { }
             }
@@ -2487,6 +2518,7 @@ public class MainActivity extends Activity {
                     try { deleteContentTree(staging); } catch (Exception ignored) { }
                 }
                 deleteEmptyDirectory(target);
+                deleteWorldReservation(reservation);
             }
         }
     }
@@ -2500,22 +2532,52 @@ public class MainActivity extends Activity {
         for (int index = 0; index < 10000; index++) {
             String candidateName = index == 0 ? name : name + "-" + index;
             File candidate = new File(parent, candidateName).getAbsoluteFile();
-            if (!candidate.equals(candidate.getCanonicalFile())) {
+            File reservation = worldReservationFile(parent, candidateName);
+            if (!candidate.equals(candidate.getCanonicalFile())
+                    || !reservation.equals(reservation.getCanonicalFile())) {
                 throw new IOException("اسم مجلد العالم يشير إلى مسار غير آمن.");
             }
-            if (candidate.mkdir()) {
+            if (candidate.exists()) continue;
+            boolean reserved = false;
+            try {
+                reserved = reservation.createNewFile();
+                if (!reserved) continue;
+                try (FileOutputStream output = new FileOutputStream(reservation, false)) {
+                    output.write(candidateName.getBytes("UTF-8"));
+                    output.flush();
+                    output.getFD().sync();
+                }
+                if (!candidate.mkdir()) {
+                    deleteWorldReservation(reservation);
+                    if (candidate.exists()) continue;
+                    throw new IOException("تعذر تجهيز مجلد حفظ العالم.");
+                }
                 if (!candidate.equals(candidate.getCanonicalFile())
-                        || !parent.equals(candidate.getCanonicalFile().getParentFile())) {
+                        || !parent.equals(candidate.getCanonicalFile().getParentFile())
+                        || !reservation.equals(reservation.getCanonicalFile())) {
                     deleteEmptyDirectory(candidate);
+                    deleteWorldReservation(reservation);
                     throw new IOException("تغير مسار مجلد العالم أثناء إنشائه.");
                 }
                 return candidate;
-            }
-            if (!candidate.exists()) {
-                throw new IOException("تعذر تجهيز مجلد حفظ العالم.");
+            } catch (IOException error) {
+                if (reserved) deleteWorldReservation(reservation);
+                throw new IOException("تعذر حجز اسم مجلد العالم بأمان.", error);
             }
         }
         throw new IOException("تعذر العثور على اسم متاح لحفظ العالم.");
+    }
+
+    private File worldReservationFile(File savesDirectory, String targetName) {
+        return new File(savesDirectory, ".world-reservation-" + targetName + ".tmp")
+                .getAbsoluteFile();
+    }
+
+    private void deleteWorldReservation(File reservation) {
+        if (reservation == null || !reservation.isFile()) return;
+        try {
+            if (reservation.equals(reservation.getCanonicalFile())) reservation.delete();
+        } catch (IOException ignored) { }
     }
 
     private boolean isDirectoryEmpty(File directory) {
