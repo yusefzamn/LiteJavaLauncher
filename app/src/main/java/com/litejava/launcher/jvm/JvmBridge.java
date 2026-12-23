@@ -132,7 +132,7 @@ public final class JvmBridge {
             throw new IllegalStateException("بيانات الإصدار لا تحتوي على downloads.client");
         }
 
-        File jar = new File(versionDir, versionDir.getName() + ".jar");
+        File jar = safeVersionFile(versionDir, versionDir.getName() + ".jar");
         String expectedSha1 = client.optString("sha1", "");
         long expectedSize = client.optLong("size", -1L);
         String mainEntry = mainClass.replace('.', '/') + ".class";
@@ -163,7 +163,7 @@ public final class JvmBridge {
         if (parent != null && !parent.isDirectory() && !parent.mkdirs()) {
             throw new java.io.IOException("تعذر إنشاء مجلد ملف اللعبة: " + parent);
         }
-        File temp = new File(jar.getPath() + ".repair.part");
+        File temp = safeVersionFile(versionDir, jar.getName() + ".repair.part");
         if (temp.exists() && !temp.delete()) {
             throw new java.io.IOException("تعذر حذف ملف إصلاح Minecraft المؤقت: " + temp);
         }
@@ -572,11 +572,28 @@ private static void installLibGl(Context context, File destDir) throws Exception
             profileLaunchLogFile = requestedProfileLog;
             rotateLaunchLogFile(profileLaunchLogFile, 2L * 1024L * 1024L, 2);
             appendLaunchLog(log, "INSTANCE: id=" + instanceId + " gameDir=" + profileGameDir);
-            File versionDir = new File(new File(gameDir, "versions"), versionId);
+            if (versionId == null || !versionId.matches("[A-Za-z0-9._+-]{1,128}")) {
+                return launchFailure(log, "معرّف إصدار Minecraft غير صالح.");
+            }
+            File requestedVersionsDir = new File(gameDir, "versions").getAbsoluteFile();
+            File versionsDir = requestedVersionsDir.getCanonicalFile();
+            if (!requestedVersionsDir.equals(versionsDir)
+                    || versionsDir.getParentFile() == null
+                    || !versionsDir.getParentFile().equals(gameDir)
+                    || !versionsDir.isDirectory()) {
+                return launchFailure(log, "مجلد إصدارات Minecraft غير موجود أو غير آمن.");
+            }
+            File versionDir;
+            File metadataFile;
+            try {
+                versionDir = safeVersionDirectory(versionsDir, versionId);
+                metadataFile = safeVersionFile(versionDir, versionId + ".json");
+            } catch (IOException unsafeVersionPath) {
+                return launchFailure(log, unsafeVersionPath.getMessage());
+            }
 
             stage = "check-version-metadata";
             appendLaunchLog(log, "BEGIN: " + stage);
-            File metadataFile = new File(versionDir, versionId + ".json");
             if (!metadataFile.isFile()) {
                 return launchFailure(log, "الإصدار " + versionId
                         + " غير منزّل: " + metadataFile);
@@ -588,7 +605,7 @@ private static void installLibGl(Context context, File destDir) throws Exception
             String id = versionDir.getName();
             JSONObject rawMeta = new JSONObject(readAll(metadataFile));
             ResolvedVersion resolvedVersion = resolveVersionMetadata(
-                    new File(gameDir, "versions"), id, rawMeta, 0,
+                    versionsDir, id, rawMeta, 0,
                     new java.util.HashSet<String>());
             JSONObject meta = resolvedVersion.metadata;
             JSONObject clientMeta = resolvedVersion.clientMetadata;
@@ -1057,6 +1074,47 @@ private static void installLibGl(Context context, File destDir) throws Exception
                 + " enableVsync=" + vsync + " (Minecraft options.txt)";
     }
 
+    private static File safeVersionDirectory(File versionsDir, String versionId)
+            throws IOException {
+        if (versionsDir == null || versionId == null
+                || !versionId.matches("[A-Za-z0-9._+-]{1,128}")) {
+            throw new IOException("معرّف مجلد الإصدار غير صالح.");
+        }
+        File canonicalVersions = versionsDir.getCanonicalFile();
+        if (!versionsDir.getAbsoluteFile().equals(canonicalVersions)
+                || !canonicalVersions.isDirectory()) {
+            throw new IOException("مجلد إصدارات Minecraft غير موجود أو غير آمن.");
+        }
+        File requested = new File(canonicalVersions, versionId).getAbsoluteFile();
+        File canonical = requested.getCanonicalFile();
+        if (!requested.equals(canonical) || canonical.getParentFile() == null
+                || !canonical.getParentFile().equals(canonicalVersions)
+                || !canonical.isDirectory()) {
+            throw new IOException("مجلد الإصدار " + versionId + " غير موجود أو يحتوي على رابط رمزي.");
+        }
+        return canonical;
+    }
+
+    private static File safeVersionFile(File versionDir, String fileName)
+            throws IOException {
+        if (versionDir == null || fileName == null
+                || !fileName.matches("[A-Za-z0-9._+-]{1,180}")
+                || ".".equals(fileName) || "..".equals(fileName)) {
+            throw new IOException("اسم ملف بيانات الإصدار غير صالح.");
+        }
+        File canonicalDir = versionDir.getCanonicalFile();
+        if (!versionDir.getAbsoluteFile().equals(canonicalDir) || !canonicalDir.isDirectory()) {
+            throw new IOException("مجلد ملف الإصدار غير آمن.");
+        }
+        File requested = new File(canonicalDir, fileName).getAbsoluteFile();
+        File canonical = requested.getCanonicalFile();
+        if (!requested.equals(canonical) || canonical.getParentFile() == null
+                || !canonical.getParentFile().equals(canonicalDir)) {
+            throw new IOException("ملف الإصدار " + fileName + " يشير إلى مسار غير آمن.");
+        }
+        return requested;
+    }
+
     private static final class ResolvedVersion {
         final JSONObject metadata;
         final JSONObject clientMetadata;
@@ -1083,16 +1141,18 @@ private static void installLibGl(Context context, File destDir) throws Exception
             throw new IllegalStateException("تم اكتشاف حلقة في inheritsFrom عند " + versionId);
         }
 
+        File currentVersionDir = safeVersionDirectory(versionsDir, versionId);
         JSONObject downloads = current.optJSONObject("downloads");
         if (downloads != null && downloads.optJSONObject("client") != null) {
-            return new ResolvedVersion(current, current, new File(versionsDir, versionId));
+            return new ResolvedVersion(current, current, currentVersionDir);
         }
 
         String parentId = current.optString("inheritsFrom", "");
         if (parentId.isEmpty() || !parentId.matches("[A-Za-z0-9._+-]{1,128}")) {
             throw new IllegalStateException("بيانات الإصدار لا تحتوي على downloads.client أو inheritsFrom صالح.");
         }
-        File parentFile = new File(new File(versionsDir, parentId), parentId + ".json");
+        File parentDir = safeVersionDirectory(versionsDir, parentId);
+        File parentFile = safeVersionFile(parentDir, parentId + ".json");
         if (!parentFile.isFile()) {
             throw new IllegalStateException("الإصدار الأب " + parentId + " غير مثبت: " + parentFile);
         }
