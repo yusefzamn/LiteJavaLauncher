@@ -3168,31 +3168,31 @@ public class MainActivity extends Activity {
         setBusy(true);
         executor.execute(() -> {
             StringBuilder report = new StringBuilder();
-            report.append("LiteJavaLauncher crash report\\n")
-                    .append("Profile: ").append(profileId).append("\\n")
-                    .append("Device: ").append(Build.MANUFACTURER).append(" ").append(Build.MODEL).append("\\n")
+            report.append("LiteJavaLauncher crash report\n")
+                    .append("Profile: ").append(profileId).append("\n")
+                    .append("Device: ").append(Build.MANUFACTURER).append(" ").append(Build.MODEL).append("\n")
                     .append("Android: ").append(Build.VERSION.RELEASE).append(" (API ")
-                    .append(Build.VERSION.SDK_INT).append(")\\n")
-                    .append("Minecraft: ").append(version).append("\\n")
-                    .append("Java selection: ").append(javaVersion).append("\\n\\n")
-                    .append("===== Sanitized jvm.log (last 260 lines) =====\\n")
+                    .append(Build.VERSION.SDK_INT).append(")\n")
+                    .append("Minecraft: ").append(version).append("\n")
+                    .append("Java selection: ").append(javaVersion).append("\n\n")
+                    .append("===== Sanitized jvm.log (last 260 lines) =====\n")
                     .append(readSanitizedTail(log, 260, 30000));
-            if (!log.isFile()) report.append("\\n[jvm.log not found]");
+            if (!log.isFile()) report.append("\n[jvm.log not found]");
             try {
                 File profileLogs = selectedProfileLogsDirectory(profileId);
-                report.append("\\n===== Selected profile launcher.log =====\\n")
+                report.append("\n===== Selected profile launcher.log =====\n")
                         .append(readSanitizedTail(new File(profileLogs, "launcher.log"), 180, 18000));
                 File gameLog = new File(instanceManager.getGameDirectory(profileId), "logs/latest.log");
-                report.append("\\n===== Selected profile Minecraft latest.log =====\\n")
+                report.append("\n===== Selected profile Minecraft latest.log =====\n")
                         .append(readSanitizedTail(gameLog, 220, 26000));
                 File[] crashes = selectedProfileCrashReportsDirectory(profileId).listFiles();
                 if (crashes != null && crashes.length > 0) {
                     java.util.Arrays.sort(crashes, (a, b) -> Long.compare(b.lastModified(), a.lastModified()));
-                    report.append("\\n===== Latest profile crash report =====\\n")
+                    report.append("\n===== Latest profile crash report =====\n")
                             .append(readSanitizedTail(crashes[0], 180, 18000));
                 }
             } catch (Exception profileError) {
-                report.append("\\n[Profile diagnostics unavailable: ")
+                report.append("\n[Profile diagnostics unavailable: ")
                         .append(profileError.getClass().getSimpleName()).append("]");
             }
             final String reportText = report.toString();
