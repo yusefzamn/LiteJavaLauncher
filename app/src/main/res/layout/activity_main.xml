@@ -341,10 +341,12 @@
             
 
             <LinearLayout
+                android:id="@+id/homeLoaderActions"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:layout_marginTop="9dp"
-                android:orientation="horizontal">
+                android:orientation="horizontal"
+                android:visibility="gone">
 
                 <Button
                     android:id="@+id/btnInstallFabric"
@@ -406,6 +408,7 @@
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:layout_marginTop="5dp"
+                android:visibility="gone"
                 android:text="تثبيت Fabric وQuilt متاح لإصدارات Minecraft المستقرة فقط. المودات تتطلب بروفايل Fabric أو Quilt."
                 android:textColor="#91AA99"
                 android:textSize="11sp" />
