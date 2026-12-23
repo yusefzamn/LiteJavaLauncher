@@ -1258,21 +1258,132 @@ public class MainActivity extends Activity {
         }
     }
 
-    private String currentProfileLoader() {
-        String loader = "vanilla";
-        try {
-            String id = prefs.getString(PREF_INSTANCE_ID, "default");
-            loader = instanceManager.getMetadata(id).optString("loader", "vanilla")
-                    .trim().toLowerCase(Locale.ROOT);
-        } catch (Exception ignored) { }
-        if (!"vanilla".equals(loader)) return loader;
+    private File safeSharedVersionFile(String versionId, String extension) throws IOException {
+        if (versionId == null || !versionId.matches("[A-Za-z0-9._+-]{1,128}")
+                || (!".json".equals(extension) && !".jar".equals(extension))) {
+            throw new IOException("معرّف ملف إصدار Minecraft غير صالح.");
+        }
+        File requestedGameRoot = new File(
+                android.os.Environment.getExternalStorageDirectory(), "LiteJavaLauncher/game")
+                .getAbsoluteFile();
+        File gameRoot = requestedGameRoot.getCanonicalFile();
+        if (!requestedGameRoot.equals(gameRoot) || !gameRoot.isDirectory()) {
+            throw new IOException("مجلد Minecraft المشترك غير موجود أو غير آمن.");
+        }
 
+        File requestedVersions = new File(gameRoot, "versions").getAbsoluteFile();
+        File versions = requestedVersions.getCanonicalFile();
+        if (!requestedVersions.equals(versions) || versions.getParentFile() == null
+                || !versions.getParentFile().equals(gameRoot) || !versions.isDirectory()) {
+            throw new IOException("مجلد إصدارات Minecraft غير موجود أو غير آمن.");
+        }
+
+        File requestedDirectory = new File(versions, versionId).getAbsoluteFile();
+        File versionDirectory = requestedDirectory.getCanonicalFile();
+        if (!requestedDirectory.equals(versionDirectory)
+                || versionDirectory.getParentFile() == null
+                || !versionDirectory.getParentFile().equals(versions)
+                || !versionDirectory.isDirectory()) {
+            throw new IOException("مجلد إصدار Minecraft غير موجود أو غير آمن.");
+        }
+
+        File requestedFile = new File(versionDirectory, versionId + extension).getAbsoluteFile();
+        File versionFile = requestedFile.getCanonicalFile();
+        if (!requestedFile.equals(versionFile) || versionFile.getParentFile() == null
+                || !versionFile.getParentFile().equals(versionDirectory)) {
+            throw new IOException("ملف إصدار Minecraft يشير إلى رابط رمزي أو مسار غير آمن.");
+        }
+        return requestedFile;
+    }
+
+    private JSONObject readSharedVersionMetadata(String versionId) throws IOException {
+        File metadataFile = safeSharedVersionFile(versionId, ".json");
+        if (!metadataFile.isFile() || metadataFile.length() <= 0
+                || metadataFile.length() > 4L * 1024L * 1024L) {
+            throw new IOException("بيانات إصدار Minecraft غير موجودة أو حجمها غير صالح.");
+        }
+        StringBuilder json = new StringBuilder();
+        try (BufferedReader reader = new BufferedReader(
+                new InputStreamReader(new FileInputStream(metadataFile), "UTF-8"))) {
+            char[] buffer = new char[8192];
+            int count;
+            while ((count = reader.read(buffer)) != -1) {
+                json.append(buffer, 0, count);
+                if (json.length() > 4 * 1024 * 1024) {
+                    throw new IOException("ملف بيانات إصدار Minecraft أكبر من الحد المسموح.");
+                }
+            }
+        }
+        JSONObject metadata;
+        try {
+            metadata = new JSONObject(json.toString());
+        } catch (Exception error) {
+            throw new IOException("ملف بيانات إصدار Minecraft غير صالح.", error);
+        }
+        if (!versionId.equals(metadata.optString("id", ""))) {
+            throw new IOException("معرّف ملف الإصدار لا يطابق اسم مجلده.");
+        }
+        return metadata;
+    }
+
+    private boolean hasValidVanillaParent(JSONObject loaderMetadata) {
+        if (loaderMetadata == null) return false;
+        String parent = loaderMetadata.optString("inheritsFrom", "");
+        if (!parent.matches("[A-Za-z0-9._+-]{1,128}")) return false;
+        try {
+            JSONObject parentMetadata = readSharedVersionMetadata(parent);
+            JSONObject downloads = parentMetadata.optJSONObject("downloads");
+            return "release".equals(parentMetadata.optString("type", ""))
+                    && downloads != null && downloads.has("client")
+                    && safeSharedVersionFile(parent, ".jar").isFile();
+        } catch (Exception ignored) {
+            return false;
+        }
+    }
+
+    private String detectInstalledLoader(JSONObject metadata) throws IOException {
+        if (metadata == null) return "unknown";
+        if (FabricInstaller.isFabricProfile(metadata)) {
+            return hasValidVanillaParent(metadata) ? "fabric" : "unknown";
+        }
+        if (QuiltInstaller.isQuiltProfile(metadata)) {
+            return hasValidVanillaParent(metadata) ? "quilt" : "unknown";
+        }
+
+        boolean forge = false;
+        boolean neoForge = false;
+        JSONArray libraries = metadata.optJSONArray("libraries");
+        if (libraries != null) {
+            for (int i = 0; i < libraries.length(); i++) {
+                JSONObject library = libraries.optJSONObject(i);
+                String name = library == null ? "" : library.optString("name", "");
+                if (name.startsWith("net.neoforged:neoforge:")) neoForge = true;
+                if (name.startsWith("net.minecraftforge:forge:")) forge = true;
+            }
+        }
+        if (neoForge || forge) {
+            if (!hasValidVanillaParent(metadata)) return "unknown";
+            return neoForge ? "neoforge" : "forge";
+        }
+
+        JSONObject downloads = metadata.optJSONObject("downloads");
+        String id = metadata.optString("id", "");
+        if ("release".equals(metadata.optString("type", ""))
+                && downloads != null && downloads.has("client")
+                && safeSharedVersionFile(id, ".jar").isFile()) {
+            return "vanilla";
+        }
+        return "unknown";
+    }
+
+    private String currentProfileLoader() {
         String versionId = profileString("minecraftVersion", "");
-        if (versionId.startsWith("fabric-loader-")) return "fabric";
-        if (versionId.startsWith("quilt-loader-")) return "quilt";
-        if (versionId.startsWith("neoforge-") || versionId.contains("-neoforge-")) return "neoforge";
-        if (versionId.startsWith("forge-") || versionId.contains("-forge-")) return "forge";
-        return loader;
+        if (versionId.isEmpty()) return "unknown";
+        try {
+            return detectInstalledLoader(readSharedVersionMetadata(versionId));
+        } catch (Exception ignored) {
+            return "unknown";
+        }
     }
 
     private boolean isSupportedModrinthLoader(String loader) {
@@ -1286,40 +1397,18 @@ public class MainActivity extends Activity {
         if (selected == null || selected.isEmpty()) return "";
         selected = selected.replaceFirst("\\s+\\([^)]*\\)$", "");
 
-        // Loader profiles expose their actual Mojang version through inheritsFrom.
-        if (selected.matches("[A-Za-z0-9._-]{1,128}")) {
-            File gameRoot = new File(android.os.Environment.getExternalStorageDirectory(),
-                    "LiteJavaLauncher/game");
-            File jsonFile = new File(new File(new File(gameRoot, "versions"), selected),
-                    selected + ".json");
-            if (jsonFile.isFile() && jsonFile.length() <= 4L * 1024L * 1024L) {
-                try (BufferedReader reader = new BufferedReader(
-                        new InputStreamReader(new FileInputStream(jsonFile), "UTF-8"))) {
-                    StringBuilder json = new StringBuilder();
-                    char[] buffer = new char[8192];
-                    int count;
-                    while ((count = reader.read(buffer)) != -1) {
-                        json.append(buffer, 0, count);
-                        if (json.length() > 4 * 1024 * 1024) break;
-                    }
-                    String inherited = new JSONObject(json.toString()).optString("inheritsFrom", "");
-                    if (inherited.matches("\\d+\\.\\d+(?:\\.\\d+)?")) return inherited;
-                } catch (Exception ignored) { }
-            }
-        }
-
+        // Plain Mojang version IDs remain searchable even before their first installation.
         if (selected.matches("\\d+\\.\\d+(?:\\.\\d+)?")) return selected;
-        String loader = currentProfileLoader();
-        if ("forge".equals(loader) || "neoforge".equals(loader)) {
-            java.util.regex.Matcher prefix = java.util.regex.Pattern
-                    .compile("^(\\d+\\.\\d+(?:\\.\\d+)?)-(?:forge|neoforge)-")
-                    .matcher(selected);
-            if (prefix.find()) return prefix.group(1);
-        }
-        java.util.regex.Matcher suffix = java.util.regex.Pattern
-                .compile("(\\d+\\.\\d+(?:\\.\\d+)?)$")
-                .matcher(selected);
-        return suffix.find() ? suffix.group(1) : "";
+
+        try {
+            JSONObject metadata = readSharedVersionMetadata(selected);
+            String parent = metadata.optString("inheritsFrom", "");
+            if (parent.matches("\\d+\\.\\d+(?:\\.\\d+)?")
+                    && hasValidVanillaParent(metadata)) {
+                return parent;
+            }
+        } catch (Exception ignored) { }
+        return "";
     }
 
     private String modrinthProjectType(String contentType) {
@@ -2388,32 +2477,21 @@ public class MainActivity extends Activity {
     private boolean metadataUsesLibrary(String versionId, String prefix, int depth) {
         if (depth > 8 || versionId == null
                 || !versionId.matches("[A-Za-z0-9._+-]{1,128}")) return false;
-        File metadataFile = new File(
-                new File(new File(android.os.Environment.getExternalStorageDirectory(),
-                        "LiteJavaLauncher/game"), "versions/" + versionId),
-                versionId + ".json");
-        try (FileInputStream in = new FileInputStream(metadataFile)) {
-            byte[] buffer = new byte[(int) Math.min(metadataFile.length(), 2 * 1024 * 1024)];
-            int count = in.read(buffer);
-            if (count > 0) {
-                JSONObject metadata = new JSONObject(new String(buffer, 0, count, "UTF-8"));
-                JSONArray libraries = metadata.optJSONArray("libraries");
-                if (libraries != null) {
-                    for (int i = 0; i < libraries.length(); i++) {
-                        JSONObject library = libraries.optJSONObject(i);
-                        if (library != null
-                                && library.optString("name", "").startsWith(prefix)) return true;
-                    }
-                }
-                String parent = metadata.optString("inheritsFrom", "");
-                if (!parent.isEmpty() && !parent.equals(versionId)) {
-                    return metadataUsesLibrary(parent, prefix, depth + 1);
+        try {
+            JSONObject metadata = readSharedVersionMetadata(versionId);
+            JSONArray libraries = metadata.optJSONArray("libraries");
+            if (libraries != null) {
+                for (int i = 0; i < libraries.length(); i++) {
+                    JSONObject library = libraries.optJSONObject(i);
+                    if (library != null
+                            && library.optString("name", "").startsWith(prefix)) return true;
                 }
             }
-        } catch (Exception error) {
-            appendLog("WARN", "تعذر قراءة بيانات محرك الرسوم للإصدار "
-                    + versionId + ": " + error.getMessage());
-        }
+            String parent = metadata.optString("inheritsFrom", "");
+            if (!parent.isEmpty() && !parent.equals(versionId)) {
+                return metadataUsesLibrary(parent, prefix, depth + 1);
+            }
+        } catch (Exception ignored) { }
         if ("org.lwjgl:lwjgl:3.".equals(prefix)) {
             java.util.regex.Matcher matcher = java.util.regex.Pattern
                     .compile("^1\\.(\\d+)").matcher(versionId);
@@ -2487,46 +2565,40 @@ public class MainActivity extends Activity {
     }
 
     private MinecraftInstaller.VersionInfo selectedVersion() {
-        String text = versionPicker.getText().toString().trim();
-        for (MinecraftInstaller.VersionInfo v : versions) {
-            if (v.toString().equals(text) || v.id.equals(text)) return v;
-        }
-
-        // The saved version can be launched from local metadata before the remote list loads.
-        String candidate = text.isEmpty()
-                ? profileString("minecraftVersion", "") : text;
-        if (candidate.isEmpty()
-                || !candidate.matches("[A-Za-z0-9._-]+")) return null;
-
-        File gameDir = new File(android.os.Environment.getExternalStorageDirectory(),
-                "LiteJavaLauncher/game");
-        File versionDir = new File(new File(gameDir, "versions"), candidate);
-        File metadataFile = new File(versionDir, candidate + ".json");
-        if (!metadataFile.isFile()) return null;
-
-        String type;
-        try (FileInputStream in = new FileInputStream(metadataFile)) {
-            byte[] buffer = new byte[(int) Math.min(metadataFile.length(), 1024 * 1024)];
-            int count = in.read(buffer);
-            if (count <= 0) return null;
-            JSONObject metadata = new JSONObject(new String(buffer, 0, count, "UTF-8"));
-            boolean fabric = FabricInstaller.isFabricProfile(metadata);
-            boolean quilt = QuiltInstaller.isQuiltProfile(metadata);
-            type = fabric ? "fabric" : quilt ? "quilt" : metadata.optString("type", "");
-            if (fabric || quilt) {
-                String parent = metadata.optString("inheritsFrom", "");
-                if (!parent.matches("[A-Za-z0-9._-]{1,128}")) return null;
-                File parentJar = new File(new File(new File(gameDir, "versions"), parent),
-                        parent + ".jar");
-                if (!parentJar.isFile()) return null;
-            } else if (!new File(versionDir, candidate + ".jar").isFile()
-                    || !"release".equals(type)) {
-                return null;
+        String selectedText = versionPicker.getText().toString().trim();
+        String candidate = "";
+        for (MinecraftInstaller.VersionInfo version : versions) {
+            if (version.toString().equals(selectedText) || version.id.equals(selectedText)) {
+                candidate = version.id;
+                break;
             }
+        }
+        if (candidate.isEmpty()) {
+            candidate = selectedText.isEmpty()
+                    ? profileString("minecraftVersion", "") : selectedText;
+        }
+        if (candidate.isEmpty()
+                || !candidate.matches("[A-Za-z0-9._+-]{1,128}")) return null;
+
+        try {
+            JSONObject metadata = readSharedVersionMetadata(candidate);
+            String installedLoader = detectInstalledLoader(metadata);
+            if ("unknown".equals(installedLoader)
+                    || "forge".equals(installedLoader)
+                    || "neoforge".equals(installedLoader)) return null;
+
+            if ("fabric".equals(installedLoader) || "quilt".equals(installedLoader)) {
+                String parent = metadata.optString("inheritsFrom", "");
+                if (!hasValidVanillaParent(metadata)) return null;
+                return new MinecraftInstaller.VersionInfo(candidate, installedLoader, "");
+            }
+
+            if (!"vanilla".equals(installedLoader)
+                    || !safeSharedVersionFile(candidate, ".jar").isFile()) return null;
+            return new MinecraftInstaller.VersionInfo(candidate, "release", "");
         } catch (Exception ignored) {
             return null;
         }
-        return new MinecraftInstaller.VersionInfo(candidate, type, "");
     }
 
     /** Main action: make sure Java and the selected version are ready, then open the game. */
@@ -2541,6 +2613,12 @@ public class MainActivity extends Activity {
         String selectedLoader = "fabric".equals(choice.type) ? "fabric"
                 : "quilt".equals(choice.type) ? "quilt" : "vanilla";
         String profileLoader = currentProfileLoader();
+        if ("unknown".equals(profileLoader)) {
+            Toast.makeText(this,
+                    "مش قادر أتحقق من ملف اللودر أو نسخة Minecraft الأساسية داخل البروفايل. أعد تثبيت الإصدار أو اللودر.",
+                    Toast.LENGTH_LONG).show();
+            return;
+        }
         if (!"vanilla".equals(profileLoader) && !isSupportedModrinthLoader(profileLoader)) {
             Toast.makeText(this,
                     "اللودر " + profileLoader + " لسه مش مدعوم في مسار التشغيل الحالي. استخدم Vanilla أو Fabric أو Quilt.",
