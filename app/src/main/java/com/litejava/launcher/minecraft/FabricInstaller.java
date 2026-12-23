@@ -17,6 +17,7 @@ import java.util.List;
 /** Installs official Fabric client profiles through the Fabric Meta v2 API. */
 public final class FabricInstaller {
     private static final String META = "https://meta.fabricmc.net/v2/versions/loader/";
+    private static final int MAX_META_RESPONSE_BYTES = 4 * 1024 * 1024;
     private final MinecraftInstaller minecraft;
     private final File gameDir;
 
@@ -192,8 +193,12 @@ public final class FabricInstaller {
     private HttpURLConnection open(String address) throws Exception {
         URL current = new URL(address);
         for (int redirects = 0; redirects <= 5; redirects++) {
+            String host = current.getHost();
             if (!"https".equalsIgnoreCase(current.getProtocol())
-                    || current.getUserInfo() != null) {
+                    || current.getUserInfo() != null
+                    || host == null
+                    || !("meta.fabricmc.net".equalsIgnoreCase(host)
+                    || host.toLowerCase(java.util.Locale.ROOT).endsWith(".fabricmc.net"))) {
                 throw new IOException("تم رفض رابط أو تحويل Fabric Meta غير آمن.");
             }
             HttpURLConnection connection = (HttpURLConnection) current.openConnection();
@@ -233,7 +238,14 @@ public final class FabricInstaller {
         java.io.ByteArrayOutputStream output = new java.io.ByteArrayOutputStream();
         byte[] buffer = new byte[8192];
         int count;
-        while ((count = input.read(buffer)) != -1) output.write(buffer, 0, count);
+        long total = 0L;
+        while ((count = input.read(buffer)) != -1) {
+            total += count;
+            if (total > MAX_META_RESPONSE_BYTES) {
+                throw new IOException("Fabric Meta response exceeds the allowed size.");
+            }
+            output.write(buffer, 0, count);
+        }
         return output.toString("UTF-8");
     }
 
@@ -264,13 +276,13 @@ public final class FabricInstaller {
             output.flush();
             output.getFD().sync();
         }
-        if (safeTarget.exists() && !safeTarget.delete()) {
+        // POSIX rename replaces the old file atomically; preserve the last good
+        // loader profile if the temporary write or final rename fails.
+        try {
+            android.system.Os.rename(temp.getAbsolutePath(), safeTarget.getAbsolutePath());
+        } catch (android.system.ErrnoException error) {
             temp.delete();
-            throw new IOException("تعذر استبدال ملف إعداد Fabric.");
-        }
-        if (!temp.renameTo(safeTarget)) {
-            temp.delete();
-            throw new IOException("تعذر حفظ ملف إعداد Fabric.");
+            throw new IOException("تعذر حفظ ملف إعداد Fabric بصورة ذرّية.", error);
         }
     }
 }
