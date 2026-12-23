@@ -536,11 +536,20 @@ public class MainActivity extends Activity {
     private void setupAccount() {
         ArrayAdapter<String> modeAdapter = new ArrayAdapter<>(this,
                 android.R.layout.simple_spinner_item,
-                new String[] {"لاعب محلي (Offline)", "تسجيل Microsoft"});
+                new String[] {"لاعب محلي (Offline)"});
         modeAdapter.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item);
         accountModePicker.setAdapter(modeAdapter);
-        accountModePicker.setSelection(Math.max(0, Math.min(1, prefs.getInt(PREF_ACCOUNT, 0))));
+        accountModePicker.setSelection(0);
+        prefs.edit().putInt(PREF_ACCOUNT, 0).apply();
         loadOfflineAccounts();
+
+        TextView accountModeHint = new TextView(this);
+        accountModeHint.setText("تسجيل Microsoft لسه مش متاح. تقدر تستخدم أكتر من حساب Offline وتبدّل بينهم.");
+        accountModeHint.setTextColor(0xFF91AA99);
+        accountModeHint.setTextSize(11);
+        accountModeHint.setPadding(0, uiDp(6), 0, uiDp(2));
+        ((LinearLayout) offlinePlayerName.getParent()).addView(accountModeHint,
+                ((LinearLayout) offlinePlayerName.getParent()).indexOfChild(offlinePlayerName) + 1);
 
         LinearLayout accountCard = (LinearLayout) offlinePlayerName.getParent();
         TextView accountLabel = new TextView(this);
