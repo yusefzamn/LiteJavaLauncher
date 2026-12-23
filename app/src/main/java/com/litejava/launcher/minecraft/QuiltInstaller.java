@@ -42,6 +42,36 @@ public final class QuiltInstaller {
                 "LiteJavaLauncher/game");
     }
 
+    private File getVersionDirectory(String versionId, boolean create) throws IOException {
+        requireSafeId(versionId);
+        File canonicalGameRoot = gameDir.getCanonicalFile();
+        File requestedVersions = new File(canonicalGameRoot, "versions").getAbsoluteFile();
+        File versions = requestedVersions.getCanonicalFile();
+        if (!requestedVersions.equals(versions) || versions.getParentFile() == null
+                || !versions.getParentFile().equals(canonicalGameRoot)) {
+            throw new IOException("مجلد إصدارات Minecraft يحتوي على رابط رمزي غير آمن.");
+        }
+        if (!versions.isDirectory() && create && !versions.mkdirs()) {
+            throw new IOException("تعذر إنشاء مجلد إصدارات Minecraft.");
+        }
+        if (!versions.isDirectory()) {
+            throw new IOException("مجلد إصدارات Minecraft غير موجود.");
+        }
+        File requested = new File(versions, versionId).getAbsoluteFile();
+        File directory = requested.getCanonicalFile();
+        if (!requested.equals(directory) || directory.getParentFile() == null
+                || !directory.getParentFile().equals(versions)) {
+            throw new IOException("مجلد الإصدار يشير إلى مسار غير آمن.");
+        }
+        if (!directory.isDirectory() && create && !directory.mkdirs()) {
+            throw new IOException("تعذر إنشاء مجلد الإصدار " + versionId);
+        }
+        if (!directory.isDirectory()) {
+            throw new IOException("مجلد الإصدار غير موجود: " + versionId);
+        }
+        return directory;
+    }
+
     /** Returns Quilt loader builds compatible with the selected official Minecraft release. */
     public List<LoaderVersion> listLoaderVersions(String minecraftVersion) throws Exception {
         requireSafeId(minecraftVersion);
@@ -79,10 +109,7 @@ public final class QuiltInstaller {
 
         String profileId = profile.optString("id", "");
         requireSafeId(profileId);
-        File versionDir = new File(new File(gameDir, "versions"), profileId);
-        if (!versionDir.isDirectory() && !versionDir.mkdirs()) {
-            throw new IOException("تعذر إنشاء مجلد إصدار Quilt.");
-        }
+        File versionDir = getVersionDirectory(profileId, true);
 
         minecraft.installLibraries(profile, profileId);
         writeAtomically(new File(versionDir, profileId + ".json"), profile.toString());
@@ -92,10 +119,11 @@ public final class QuiltInstaller {
     /** Revalidates the installed profile and repairs its vanilla parent and libraries. */
     public void prepareForLaunch(String profileId) throws Exception {
         requireSafeId(profileId);
-        File profileFile = new File(new File(gameDir, "versions/" + profileId),
-                profileId + ".json");
-        if (!profileFile.isFile()) {
-            throw new IOException("ملف إعداد Quilt غير موجود: " + profileId);
+        File versionDir = getVersionDirectory(profileId, false);
+        File profileFile = new File(versionDir, profileId + ".json");
+        if (!profileFile.isFile()
+                || !profileFile.getAbsoluteFile().equals(profileFile.getCanonicalFile())) {
+            throw new IOException("ملف إعداد Quilt غير موجود أو غير آمن: " + profileId);
         }
         JSONObject profile = new JSONObject(readText(profileFile));
         if (!isQuiltProfile(profile)) {
@@ -185,21 +213,31 @@ public final class QuiltInstaller {
     }
 
     private static void writeAtomically(File target, String content) throws IOException {
-        File parent = target.getParentFile();
-        if (parent != null && !parent.isDirectory() && !parent.mkdirs()) {
-            throw new IOException("تعذر إنشاء مجلد ملف إعداد Quilt.");
+        if (target == null || target.getParentFile() == null) {
+            throw new IOException("مسار ملف إعداد Quilt غير صالح.");
         }
-        File temp = new File(target.getPath() + ".part");
-        try (FileOutputStream output = new FileOutputStream(temp)) {
+        File parent = target.getParentFile().getCanonicalFile();
+        if (!parent.isDirectory() || !target.getParentFile().getAbsoluteFile().equals(parent)) {
+            throw new IOException("مجلد ملف إعداد Quilt غير آمن.");
+        }
+        File safeTarget = new File(parent, target.getName()).getAbsoluteFile();
+        if (!safeTarget.equals(safeTarget.getCanonicalFile())) {
+            throw new IOException("ملف إعداد Quilt يشير إلى رابط رمزي.");
+        }
+        File temp = new File(parent, target.getName() + ".part").getAbsoluteFile();
+        if (!temp.equals(temp.getCanonicalFile())) {
+            throw new IOException("ملف Quilt المؤقت يشير إلى رابط رمزي.");
+        }
+        try (FileOutputStream output = new FileOutputStream(temp, false)) {
             output.write(content.getBytes("UTF-8"));
             output.flush();
             output.getFD().sync();
         }
-        if (target.exists() && !target.delete()) {
+        if (safeTarget.exists() && !safeTarget.delete()) {
             temp.delete();
             throw new IOException("تعذر استبدال ملف إعداد Quilt.");
         }
-        if (!temp.renameTo(target)) {
+        if (!temp.renameTo(safeTarget)) {
             temp.delete();
             throw new IOException("تعذر حفظ ملف إعداد Quilt.");
         }
