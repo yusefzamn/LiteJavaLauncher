@@ -1669,12 +1669,10 @@ public class MainActivity extends Activity {
             return;
         }
         if ("mods".equals(contentType) && !isSupportedModrinthLoader(loader)) {
-            status.setText("المودات محتاجة لودر مثبت ومسجل في البروفايل. ثبّت Fabric من الرئيسية الأول.");
-            Button installFabric = createScreenButton("تثبيت Fabric للإصدار المختار", true, v -> {
-                showLauncherPage(PAGE_HOME);
-                installFabricForSelectedVersion();
-            });
-            contentScreenContent.addView(installFabric);
+            status.setText("مركز المودات بيدعم حاليًا Fabric وQuilt بس. ثبّت واحد منهم من الرئيسية الأول.");
+            Button installLoader = createScreenButton("العودة للرئيسية لتثبيت Fabric أو Quilt", true,
+                    v -> showLauncherPage(PAGE_HOME));
+            contentScreenContent.addView(installLoader);
             searchButton.setEnabled(false);
             return;
         }
