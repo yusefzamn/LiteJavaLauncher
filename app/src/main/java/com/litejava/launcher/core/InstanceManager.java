@@ -127,7 +127,13 @@ public final class InstanceManager {
 
     public File getInstanceRoot(String id) throws IOException {
         validateId(id);
-        return instanceRoot(id);
+        File root = instanceRoot(id);
+        if (!root.isDirectory()) throw new IOException("Profile does not exist: " + id);
+        JSONObject metadata = readMetadata(root);
+        if (!id.equals(metadata.optString("id", ""))) {
+            throw new IOException("Profile metadata ID does not match its folder");
+        }
+        return root;
     }
 
     public File getGameDirectory(String id) throws IOException {
@@ -135,7 +141,10 @@ public final class InstanceManager {
         if (!profileRoot.isDirectory()) {
             throw new IOException("Profile does not exist: " + id);
         }
-        readMetadata(profileRoot);
+        JSONObject metadata = readMetadata(profileRoot);
+        if (!id.equals(metadata.optString("id", ""))) {
+            throw new IOException("Profile metadata ID does not match its folder");
+        }
         File requested = new File(profileRoot, ".minecraft");
         File game = requested.getCanonicalFile();
         requireInside(profileRoot, game);
@@ -170,15 +179,16 @@ public final class InstanceManager {
         List<String> ids = new ArrayList<>();
         for (File child : children) {
             try {
-                if (!child.getName().matches("[A-Za-z0-9][A-Za-z0-9._-]{0,63}")
+                String id = child.getName();
+                if (!id.matches("[A-Za-z0-9][A-Za-z0-9._-]{0,63}")
                         || !child.isDirectory()
                         || !child.getAbsoluteFile().equals(child.getCanonicalFile())) continue;
-                File metadata = new File(child, "instance.json");
-                if (metadata.isFile()
-                        && metadata.getAbsoluteFile().equals(metadata.getCanonicalFile())) {
-                    ids.add(child.getName());
-                }
-            } catch (IOException ignored) { }
+                File metadataFile = new File(child, "instance.json");
+                if (!metadataFile.isFile()
+                        || !metadataFile.getAbsoluteFile().equals(metadataFile.getCanonicalFile())) continue;
+                JSONObject metadata = readMetadata(child);
+                if (id.equals(metadata.optString("id", ""))) ids.add(id);
+            } catch (Exception ignored) { }
         }
         Collections.sort(ids);
         return ids;
@@ -292,7 +302,13 @@ public final class InstanceManager {
     }
 
     public JSONObject getMetadata(String id) throws IOException {
-        return readMetadata(instanceRoot(id));
+        File root = instanceRoot(id);
+        if (!root.isDirectory()) throw new IOException("Profile does not exist: " + id);
+        JSONObject metadata = readMetadata(root);
+        if (!id.equals(metadata.optString("id", ""))) {
+            throw new IOException("Profile metadata ID does not match its folder");
+        }
+        return metadata;
     }
 
     private File instanceRoot(String id) throws IOException {
