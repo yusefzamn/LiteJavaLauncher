@@ -784,18 +784,38 @@ private static void installLibGl(Context context, File destDir) throws Exception
                 info.lowMemory);
     }
 
+    private static File safeProfileGameFile(File gameDir, String fileName) throws IOException {
+        if (gameDir == null || fileName == null
+                || !fileName.matches("[A-Za-z0-9._-]{1,128}")
+                || ".".equals(fileName) || "..".equals(fileName)) {
+            throw new IOException("اسم ملف البروفايل غير صالح.");
+        }
+        File absoluteGameDir = gameDir.getAbsoluteFile();
+        File canonicalGameDir = gameDir.getCanonicalFile();
+        if (!absoluteGameDir.equals(canonicalGameDir) || !canonicalGameDir.isDirectory()) {
+            throw new IOException("مجلد اللعبة الخاص بالبروفايل غير آمن.");
+        }
+        File requested = new File(canonicalGameDir, fileName).getAbsoluteFile();
+        File canonical = requested.getCanonicalFile();
+        if (!requested.equals(canonical) || canonical.getParentFile() == null
+                || !canonical.getParentFile().equals(canonicalGameDir)) {
+            throw new IOException("ملف " + fileName + " يشير لمسار خارج البروفايل أو رابط رمزي.");
+        }
+        return requested;
+    }
+
     /**
      * Applies conservative chunk/render defaults once. Existing unrelated options are preserved,
      * and a marker prevents later launches from overwriting the player's settings.
      */
     private static String applyWeakDeviceOptions(File gameDir) throws Exception {
-        File marker = new File(gameDir, ".litejava-performance-applied-v1");
-        if (marker.isFile()) return "إعدادات الأداء مطبقة مسبقاً؛ لم يتم تغيير إعدادات اللاعب.";
         if (!gameDir.isDirectory() && !gameDir.mkdirs()) {
             throw new IllegalStateException("تعذر إنشاء مجلد اللعبة لضبط الأداء: " + gameDir);
         }
+        File marker = safeProfileGameFile(gameDir, ".litejava-performance-applied-v1");
+        if (marker.isFile()) return "إعدادات الأداء مطبقة مسبقاً؛ لم يتم تغيير إعدادات اللاعب.";
 
-        File options = new File(gameDir, "options.txt");
+        File options = safeProfileGameFile(gameDir, "options.txt");
         List<String> lines = new ArrayList<>();
         if (options.isFile()) {
             try (BufferedReader reader = new BufferedReader(
@@ -924,7 +944,7 @@ private static void installLibGl(Context context, File destDir) throws Exception
         if (!gameDir.isDirectory() && !gameDir.mkdirs()) {
             throw new IllegalStateException("تعذر إنشاء مجلد اللعبة لإعداد Graphics API: " + gameDir);
         }
-        File options = new File(gameDir, "options.txt");
+        File options = safeProfileGameFile(gameDir, "options.txt");
         List<String> lines = new ArrayList<>();
         if (options.isFile()) {
             try (BufferedReader reader = new BufferedReader(
