@@ -98,6 +98,8 @@ public class MainActivity extends Activity {
     private static final String PREF_PLAYER = "offline_player_name";
     private static final int RAM_STEP_MB = 64;
     private static final int RAM_MIN_MB = 512;
+    private static final String CONTENT_RESERVATION_MARKER =
+            "LITEJAVA_CONTENT_TARGET_RESERVATION_V1\\n";
 
     private TextView tvDeviceInfo, tvJavaStatus, tvPlayStatus, tvRamValue, tvConfigSummary, tvLogs;
     private TextView tvDashboardProfile, tvDashboardVersion, tvDashboardRam, tvDashboardJava;
@@ -229,6 +231,7 @@ public class MainActivity extends Activity {
                         try {
                             File contentDirectory = instanceManager.getContentDirectory(profileId, type);
                             cleaned += ModrinthClient.cleanupInterruptedInstalls(contentDirectory);
+                            cleaned += cleanupInterruptedManualImports(contentDirectory);
                         } catch (Exception unsafeContentPath) {
                             String warning = "Skipped interrupted content cleanup for " + type + ": "
                                     + unsafeContentPath.getMessage();
@@ -2131,7 +2134,9 @@ public class MainActivity extends Activity {
 
         File target = uniqueContentTarget(directory, safe).getAbsoluteFile();
         if (!directory.equals(target.getParentFile())
-                || !target.equals(target.getCanonicalFile()) || target.exists()) {
+                || !target.equals(target.getCanonicalFile())
+                || !isOwnedContentReservation(target)) {
+            deleteOwnedContentReservation(target);
             throw new IOException("مسار الملف النهائي غير آمن أو مستخدم بالفعل.");
         }
         File temporary = new File(directory, ".import-" + java.util.UUID.randomUUID()
@@ -2153,6 +2158,7 @@ public class MainActivity extends Activity {
             }
         } catch (Exception error) {
             temporary.delete();
+            deleteOwnedContentReservation(target);
             throw error;
         }
 
@@ -2170,20 +2176,24 @@ public class MainActivity extends Activity {
             }
         } catch (IOException error) {
             temporary.delete();
+            deleteOwnedContentReservation(target);
             throw error;
         }
         try {
             if (!directory.equals(directory.getCanonicalFile())
                     || !temporary.equals(temporary.getCanonicalFile())
-                    || !target.equals(target.getCanonicalFile()) || target.exists()) {
-                throw new IOException("تغير مسار الاستيراد أو ظهر ملف بنفس الاسم قبل الحفظ.");
+                    || !target.equals(target.getCanonicalFile())
+                    || !isOwnedContentReservation(target)) {
+                throw new IOException("تغير مسار الاستيراد أو حجز الملف قبل الحفظ.");
             }
             android.system.Os.rename(temporary.getAbsolutePath(), target.getAbsolutePath());
         } catch (android.system.ErrnoException renameError) {
             temporary.delete();
+            deleteOwnedContentReservation(target);
             throw new IOException("تعذر اعتماد الملف في مجلد " + type, renameError);
         } catch (IOException validationError) {
             temporary.delete();
+            deleteOwnedContentReservation(target);
             throw validationError;
         }
     }
@@ -2294,15 +2304,79 @@ public class MainActivity extends Activity {
         }
     }
 
-    private File uniqueContentTarget(File directory, String name) {
-        File target = new File(directory, name);
-        String suffix = "";
+    private File uniqueContentTarget(File directory, String name) throws IOException {
+        if (directory == null || !directory.isDirectory()
+                || !directory.equals(directory.getCanonicalFile())) {
+            throw new IOException("مجلد المحتوى غير آمن لحجز اسم ملف.");
+        }
         int dot = name.lastIndexOf('.');
         String stem = dot > 0 ? name.substring(0, dot) : name;
         String extension = dot > 0 ? name.substring(dot) : "";
-        int index = 1;
-        while (target.exists()) target = new File(directory, stem + "-" + index++ + extension);
-        return target;
+        for (int suffix = 0; suffix < 10000; suffix++) {
+            String candidateName = suffix == 0 ? name : stem + "-" + suffix + extension;
+            File candidate = new File(directory, candidateName).getAbsoluteFile();
+            if (!directory.equals(candidate.getParentFile())
+                    || !candidate.equals(candidate.getCanonicalFile())) {
+                throw new IOException("مسار ملف المحتوى النهائي غير آمن.");
+            }
+            try {
+                if (candidate.createNewFile()) {
+                    try (FileOutputStream output = new FileOutputStream(candidate, false)) {
+                        output.write(CONTENT_RESERVATION_MARKER.getBytes("UTF-8"));
+                        output.flush();
+                        output.getFD().sync();
+                    } catch (IOException markerError) {
+                        if (candidate.isFile() && candidate.length() == 0L) candidate.delete();
+                        throw markerError;
+                    }
+                    return candidate;
+                }
+            } catch (IOException error) {
+                throw new IOException("تعذر حجز اسم الملف: " + candidateName, error);
+            }
+        }
+        throw new IOException("تعذر العثور على اسم متاح للملف.");
+    }
+
+    private boolean isOwnedContentReservation(File file) throws IOException {
+        if (file == null || !file.isFile() || !file.equals(file.getCanonicalFile())) return false;
+        byte[] expected = CONTENT_RESERVATION_MARKER.getBytes("UTF-8");
+        if (file.length() != expected.length) return false;
+        byte[] actual = new byte[expected.length];
+        try (InputStream input = new FileInputStream(file)) {
+            int offset = 0;
+            while (offset < actual.length) {
+                int count = input.read(actual, offset, actual.length - offset);
+                if (count < 0) return false;
+                offset += count;
+            }
+            return input.read() < 0 && java.util.Arrays.equals(actual, expected);
+        }
+    }
+
+    private void deleteOwnedContentReservation(File file) {
+        if (file == null) return;
+        try {
+            if (isOwnedContentReservation(file)) file.delete();
+        } catch (IOException ignored) { }
+    }
+
+    private int cleanupInterruptedManualImports(File directory) throws IOException {
+        if (directory == null || !directory.equals(directory.getAbsoluteFile().getCanonicalFile())
+                || !directory.isDirectory()) {
+            throw new IOException("مجلد الاستيراد اليدوي غير آمن.");
+        }
+        File[] entries = directory.listFiles();
+        if (entries == null) return 0;
+        int cleaned = 0;
+        for (File entry : entries) {
+            String name = entry.getName().toLowerCase(Locale.ROOT);
+            if (!(name.endsWith(".jar") || name.endsWith(".zip"))) continue;
+            try {
+                if (isOwnedContentReservation(entry) && entry.delete()) cleaned++;
+            } catch (IOException ignored) { }
+        }
+        return cleaned;
     }
 
     private void importWorldArchive(Uri uri, String archiveName, File savesDirectory,
