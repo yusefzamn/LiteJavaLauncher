@@ -175,6 +175,15 @@ public class MainActivity extends Activity {
         setContentView(R.layout.activity_main);
         bindViews();
 
+        // V2 profile and cosmetic roots live in shared external storage.
+        // Request the legacy storage permission before constructing their managers.
+        if (!ensureStoragePermissions()) {
+            if (tvPlayStatus != null) {
+                tvPlayStatus.setText("اسمح بصلاحية الملفات علشان نجهز بروفايلات Minecraft.");
+            }
+            return;
+        }
+
         prefs = getSharedPreferences(PREFS, MODE_PRIVATE);
         pathManager = new PathManager(getFilesDir());
         pathManager.ensureDirectoriesExist();
@@ -285,12 +294,13 @@ public class MainActivity extends Activity {
         super.onRequestPermissionsResult(requestCode, permissions, grantResults);
         if (requestCode == REQ_STORAGE_PERMISSION) {
             if (hasStoragePermissions()) {
-                appendLog("INFO", "تم منح صلاحية قراءة وكتابة الملفات.");
-                loadVersions();
+                // Re-run the complete startup now that profile storage is accessible.
+                recreate();
             } else {
                 Toast.makeText(this,
-                        "يحتاج المشغّل صلاحية الملفات لتنزيل وتشغيل إصدارات Minecraft.",
+                        "لازم تسمح بصلاحية الملفات علشان المشغّل يفتح البروفايلات.",
                         Toast.LENGTH_LONG).show();
+                finish();
             }
         }
     }
