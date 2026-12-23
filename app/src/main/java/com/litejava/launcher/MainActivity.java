@@ -105,6 +105,7 @@ public class MainActivity extends Activity {
     private int currentPage = PAGE_HOME;
     private int modrinthRequestSequence = 0;
     private boolean contentDownloadBusy = false;
+    private String modrinthBrowserProfileId = "";
     private ProgressBar javaProgress, playProgress;
     private AutoCompleteTextView versionPicker;
     private Button btnPlay, btnRefresh, btnDiagnostics, btnExportLogs, btnClearLogs, btnShareCrashReport;
@@ -1098,6 +1099,7 @@ public class MainActivity extends Activity {
         if (!"mods".equals(contentType) && !"resourcepacks".equals(contentType)
                 && !"shaderpacks".equals(contentType)) return;
         showLauncherPage(PAGE_CONTENT);
+        modrinthBrowserProfileId = prefs.getString(PREF_INSTANCE_ID, "default");
         contentScreenContent.removeAllViews();
         String label = contentTypeLabel(contentType);
         addScreenIntro(contentScreenContent, "اكتشف " + label,
@@ -1286,6 +1288,15 @@ public class MainActivity extends Activity {
 
     private void confirmModrinthInstall(String contentType, String title, String gameVersion,
                                         String loader, JSONObject version) {
+        String activeProfile = prefs.getString(PREF_INSTANCE_ID, "default");
+        if (!activeProfile.equals(modrinthBrowserProfileId)
+                || !loader.equals(currentProfileLoader())
+                || !gameVersion.equals(selectedMinecraftGameVersion())) {
+            Toast.makeText(this, "البروفايل أو توافق اللعبة اتغيّر. اعمل بحث جديد قبل التثبيت.",
+                    Toast.LENGTH_LONG).show();
+            showContentHub();
+            return;
+        }
         String versionNumber = version.optString("version_number", "نسخة");
         int dependencies = countRequiredDependencies(version.optJSONArray("dependencies"));
         String message = "هيتم تنزيل " + title + " (" + versionNumber + ") داخل البروفايل الحالي."
@@ -1303,6 +1314,13 @@ public class MainActivity extends Activity {
     private void downloadModrinthVersion(String contentType, String title, String gameVersion,
                                         String loader, JSONObject version) {
         if (contentDownloadBusy) return;
+        final String targetProfileId = modrinthBrowserProfileId;
+        if (targetProfileId.isEmpty()
+                || !targetProfileId.equals(prefs.getString(PREF_INSTANCE_ID, "default"))) {
+            Toast.makeText(this, "البروفايل اتغيّر. افتح البحث من جديد.", Toast.LENGTH_LONG).show();
+            showContentHub();
+            return;
+        }
         contentDownloadBusy = true;
         TextView status = new TextView(this);
         status.setText("جاري تنزيل " + title + " والتحقق من الملفات...");
@@ -1313,7 +1331,7 @@ public class MainActivity extends Activity {
         appendLog("INFO", "Starting Modrinth download: " + title);
         executor.execute(() -> {
             try {
-                File directory = getProfileContentDirectory(contentType);
+                File directory = instanceManager.getContentDirectory(targetProfileId, contentType);
                 List<String> installed = ModrinthClient.installVersion(
                         version, directory, contentType, loader, gameVersion);
                 runOnUiThread(() -> {
