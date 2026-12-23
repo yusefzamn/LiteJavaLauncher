@@ -797,6 +797,37 @@ public final class ModrinthClient {
         return value.toString();
     }
 
+    /**
+     * Removes only Modrinth staging folders and zero-byte target reservations left
+     * by a force-stopped install. Completed files with content are preserved.
+     */
+    public static int cleanupInterruptedInstalls(File targetDirectory) throws IOException {
+        if (targetDirectory == null) throw new IOException("مجلد المحتوى غير محدد.");
+        File requested = targetDirectory.getAbsoluteFile();
+        File target = requested.getCanonicalFile();
+        if (!requested.equals(target) || !target.isDirectory()) {
+            throw new IOException("مجلد المحتوى غير موجود أو غير آمن.");
+        }
+        int cleaned = 0;
+        File[] children = target.listFiles();
+        if (children == null) return 0;
+        for (File child : children) {
+            String name = child.getName();
+            if (name.matches("\\.modrinth-[A-Fa-f0-9-]{36}")) {
+                deleteTree(child);
+                if (!child.exists()) cleaned++;
+                continue;
+            }
+            String lower = name.toLowerCase(Locale.ROOT);
+            if ((lower.endsWith(".jar") || lower.endsWith(".zip"))
+                    && child.isFile() && child.length() == 0L
+                    && child.equals(child.getCanonicalFile())) {
+                if (child.delete()) cleaned++;
+            }
+        }
+        return cleaned;
+    }
+
     private static void deleteTree(File directory) {
         if (directory == null || !directory.exists()) return;
         File canonical;
