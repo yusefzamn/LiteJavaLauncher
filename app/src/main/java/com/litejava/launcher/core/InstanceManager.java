@@ -28,10 +28,22 @@ public final class InstanceManager {
 
     public InstanceManager(File launcherDataRoot) throws IOException {
         if (launcherDataRoot == null) throw new IllegalArgumentException("launcherDataRoot is null");
-        File requestedDataRoot = launcherDataRoot.getAbsoluteFile();
-        File dataRoot = launcherDataRoot.getCanonicalFile();
-        if (!requestedDataRoot.equals(dataRoot) || !dataRoot.isDirectory()) {
+        File originalDataRoot = launcherDataRoot.getAbsoluteFile();
+        File parent = originalDataRoot.getParentFile();
+        if (parent == null || !parent.isDirectory()) {
+            throw new IOException("Launcher data parent directory is unavailable");
+        }
+        File canonicalParent = parent.getCanonicalFile();
+        File requestedDataRoot = new File(canonicalParent, originalDataRoot.getName()).getAbsoluteFile();
+        File dataRoot = requestedDataRoot.getCanonicalFile();
+        if (!requestedDataRoot.equals(dataRoot)) {
             throw new IOException("Symbolic links are not allowed for launcher data root");
+        }
+        if (!dataRoot.isDirectory() && !dataRoot.mkdirs()) {
+            throw new IOException("Cannot create launcher data directory: " + dataRoot);
+        }
+        if (!requestedDataRoot.equals(dataRoot.getCanonicalFile())) {
+            throw new IOException("Launcher data root changed while it was being created");
         }
         File requestedRoot = new File(dataRoot, "instances").getAbsoluteFile();
         File root = requestedRoot.getCanonicalFile();
