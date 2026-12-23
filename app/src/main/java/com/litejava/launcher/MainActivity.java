@@ -1231,6 +1231,8 @@ public class MainActivity extends Activity {
     private void showContentHub() {
         openContentCategory = "";
         openModrinthCategory = "";
+        modrinthVersionsOpen = false;
+        modrinthActiveQuery = "";
         modrinthRequestSequence++;
         if (contentScreenContent == null) return;
         contentScreenContent.removeAllViews();
@@ -1293,6 +1295,8 @@ public class MainActivity extends Activity {
     private void showContentCategory(String type) {
         openContentCategory = type == null ? "" : type;
         openModrinthCategory = "";
+        modrinthVersionsOpen = false;
+        modrinthActiveQuery = "";
         modrinthRequestSequence++;
         final String profileId = prefs.getString(PREF_INSTANCE_ID, "default");
         try {
