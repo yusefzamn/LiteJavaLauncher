@@ -659,6 +659,11 @@ public final class MinecraftInstaller {
             properties.store(output, comment);
             output.flush();
             output.getFD().sync();
+        } catch (IOException writeError) {
+            if (temporary.exists() && !temporary.delete()) {
+                writeError.addSuppressed(new IOException("تعذر حذف ملف التحقق المؤقت."));
+            }
+            throw writeError;
         }
         try {
             safeGameFile(safeTarget);
@@ -727,6 +732,11 @@ public final class MinecraftInstaller {
             writer.write(s);
             writer.flush();
             output.getFD().sync();
+        } catch (IOException writeError) {
+            if (temporary.exists() && !temporary.delete()) {
+                writeError.addSuppressed(new IOException("تعذر حذف ملف JSON المؤقت."));
+            }
+            throw writeError;
         }
         try {
             safeGameFile(safe);
