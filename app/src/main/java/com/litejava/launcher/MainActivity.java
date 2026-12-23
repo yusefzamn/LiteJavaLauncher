@@ -19,6 +19,7 @@ import android.provider.OpenableColumns;
 import android.view.View;
 import android.view.Gravity;
 import android.graphics.drawable.Drawable;
+import android.graphics.BitmapFactory;
 import android.widget.ArrayAdapter;
 import android.widget.AdapterView;
 import android.widget.AutoCompleteTextView;
@@ -47,6 +48,7 @@ import com.litejava.launcher.performance.WeakDeviceConfig;
 import org.json.JSONArray;
 import org.json.JSONObject;
 import java.io.File;
+import java.io.ByteArrayOutputStream;
 import java.io.BufferedReader;
 import java.io.InputStreamReader;
 import java.io.InputStream;
@@ -64,6 +66,10 @@ import java.util.Properties;
 import java.util.zip.ZipFile;
 import java.util.zip.ZipInputStream;
 import java.util.zip.ZipEntry;
+import java.net.HttpURLConnection;
+import java.net.URL;
+import java.net.URLEncoder;
+import java.security.MessageDigest;
 import java.util.HashSet;
 import java.util.Set;
 import java.util.concurrent.ExecutorService;
@@ -82,6 +88,8 @@ public class MainActivity extends Activity {
     private String pendingContentLoader;
     private String pendingLogExportProfileId;
     private String pendingCosmeticType;
+    private String openCosmeticCatalogType = "";
+    private int cosmeticCatalogRequestSequence = 0;
     private CosmeticLibraryManager cosmeticLibraryManager;
     private String pendingProfileExportId;
     private String pendingProfileJsonExportId;
@@ -171,6 +179,7 @@ public class MainActivity extends Activity {
     private boolean versionsLoading;
     private final ExecutorService executor = Executors.newSingleThreadExecutor();
     private final ExecutorService versionExecutor = Executors.newSingleThreadExecutor();
+    private final ExecutorService imageExecutor = Executors.newFixedThreadPool(2);
     private final List<MinecraftInstaller.VersionInfo> versions = new ArrayList<>();
     private volatile boolean activityDestroyed;
 
@@ -1743,8 +1752,9 @@ public class MainActivity extends Activity {
             }
             String name = file.getName().toLowerCase(Locale.ROOT);
             if ("saves".equals(type)) return file.isDirectory() && new File(file, "level.dat").isFile();
-            if ("mods".equals(type)) return file.isFile() && name.endsWith(".jar");
-            return file.isFile() && name.endsWith(".zip");
+            if ("mods".equals(type)) return file.isFile()
+                    && (name.endsWith(".jar") || name.endsWith(".jar.disabled"));
+            return file.isFile() && (name.endsWith(".zip") || name.endsWith(".zip.disabled"));
         });
         if (files == null) return new File[0];
         java.util.Arrays.sort(files, (a, b) -> a.getName().compareToIgnoreCase(b.getName()));
@@ -1817,15 +1827,20 @@ public class MainActivity extends Activity {
                 contentScreenContent.addView(createLauncherPickerCard(
                         "＋", "المكان لسه فاضي", "اضغط إضافة من الجهاز عشان تبدأ."));
             } else {
+                JSONObject contentMetadata = readContentPresentationMetadata(directory);
                 for (File entry : entries) {
-                    String detail = entry.isDirectory() ? "عالم محفوظ" : readableFileSize(entry.length());
-                    LinearLayout card = createLauncherPickerCard("▣", entry.getName(), detail);
-                    makeCardActionable(card, entry.getName(), detail,
-                            v -> chooseContentRemoval(type, new File[] {entry}, profileId));
-                    LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(
-                            LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
-                    params.bottomMargin = uiDp(8);
-                    contentScreenContent.addView(card, params);
+                    if ("saves".equals(type)) {
+                        String detail = "عالم محفوظ";
+                        LinearLayout card = createLauncherPickerCard("▣", entry.getName(), detail);
+                        makeCardActionable(card, entry.getName(), detail,
+                                v -> chooseContentRemoval(type, new File[] {entry}, profileId));
+                        LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(
+                                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+                        params.bottomMargin = uiDp(8);
+                        contentScreenContent.addView(card, params);
+                    } else {
+                        addProfileContentCard(type, entry, profileId, contentMetadata);
+                    }
                 }
             }
         } catch (Exception error) {
@@ -1910,9 +1925,12 @@ public class MainActivity extends Activity {
         try {
             JSONObject parentMetadata = readSharedVersionMetadata(parent);
             JSONObject downloads = parentMetadata.optJSONObject("downloads");
+            JSONObject client = downloads == null ? null : downloads.optJSONObject("client");
+            String clientUrl = client == null ? "" : client.optString("url", "");
+            // Search/filter only needs a verified vanilla parent descriptor. Its JAR may
+            // be fetched later by the launch preparation path.
             return "release".equals(parentMetadata.optString("type", ""))
-                    && downloads != null && downloads.has("client")
-                    && safeSharedVersionFile(parent, ".jar").isFile();
+                    && client != null && clientUrl.startsWith("https://");
         } catch (Exception ignored) {
             return false;
         }
@@ -2011,16 +2029,29 @@ public class MainActivity extends Activity {
     }
 
     private String selectedMinecraftGameVersion() {
-        String selected = versionPicker == null ? "" : versionPicker.getText().toString().trim();
-        if (selected.isEmpty()) selected = profileString("minecraftVersion", "");
-        if (selected == null || selected.isEmpty()) return "";
-        selected = selected.replaceFirst("\\s+\\([^)]*\\)$", "");
+        // AutoCompleteTextView holds a display label, not necessarily the saved version ID.
+        String selectedText = versionPicker == null ? "" : versionPicker.getText().toString().trim();
+        String selectedId = "";
+        if (!selectedText.isEmpty()) {
+            for (MinecraftInstaller.VersionInfo version : versions) {
+                if (version.toString().equals(selectedText) || version.id.equals(selectedText)) {
+                    selectedId = version.id;
+                    break;
+                }
+            }
+        }
+        // Persisted profile selection is authoritative while the versions list is loading.
+        if (selectedId.isEmpty()) selectedId = profileString("minecraftVersion", "").trim();
+        if (selectedId.isEmpty() && !selectedText.isEmpty()) {
+            String candidate = selectedText.split("\\s+·\\s+", 2)[0].trim();
+            if (candidate.matches("[A-Za-z0-9._+-]{1,128}")) selectedId = candidate;
+        }
+        if (selectedId.isEmpty()) return "";
 
-        // Mojang release, preview, and snapshot IDs remain searchable before first install.
-        if (isPlainMinecraftVersionId(selected)) return selected;
+        if (isPlainMinecraftVersionId(selectedId)) return selectedId;
         try {
-            JSONObject metadata = readSharedVersionMetadata(selected);
-            String parent = metadata.optString("inheritsFrom", "");
+            JSONObject metadata = readSharedVersionMetadata(selectedId);
+            String parent = metadata.optString("inheritsFrom", "").trim();
             if (isPlainMinecraftVersionId(parent) && hasValidVanillaParent(metadata)) {
                 return parent;
             }
@@ -2555,6 +2586,486 @@ public class MainActivity extends Activity {
         if ("resourcepacks".equals(type)) return "حزم الموارد";
         if ("shaderpacks".equals(type)) return "الشيدرز";
         return "العوالم والخرائط";
+    }
+
+
+    // ---------- Profile content thumbnails and enable/disable controls ----------
+
+    private String contentEntryKey(File entry) {
+        if (entry == null) return "";
+        String name = entry.getName();
+        return name.endsWith(".disabled")
+                ? name.substring(0, name.length() - ".disabled".length()) : name;
+    }
+
+    private JSONObject readContentPresentationMetadata(File directory) {
+        try {
+            File requested = new File(directory, ".litejava-content-metadata.json").getAbsoluteFile();
+            File metadataFile = requested.getCanonicalFile();
+            if (!requested.equals(metadataFile) || !directory.getCanonicalFile().equals(metadataFile.getParentFile())
+                    || !metadataFile.isFile() || metadataFile.length() > 1024L * 1024L) {
+                return new JSONObject();
+            }
+            byte[] bytes = new byte[(int) metadataFile.length()];
+            try (InputStream input = new FileInputStream(metadataFile)) {
+                int offset = 0;
+                while (offset < bytes.length) {
+                    int count = input.read(bytes, offset, bytes.length - offset);
+                    if (count < 0) return new JSONObject();
+                    offset += count;
+                }
+            }
+            return new JSONObject(new String(bytes, "UTF-8"));
+        } catch (Exception ignored) {
+            return new JSONObject();
+        }
+    }
+
+    private void writeContentPresentationMetadata(File directory, JSONObject root) throws IOException {
+        File requested = new File(directory, ".litejava-content-metadata.json").getAbsoluteFile();
+        File target = requested.getCanonicalFile();
+        File temporary = new File(directory, ".litejava-content-metadata.tmp").getAbsoluteFile();
+        if (!requested.equals(target) || !directory.getCanonicalFile().equals(target.getParentFile())
+                || !temporary.equals(temporary.getCanonicalFile())) {
+            throw new IOException("مسار بيانات صور المحتوى غير آمن.");
+        }
+        byte[] bytes = (root.toString(2) + "\n").getBytes("UTF-8");
+        try (FileOutputStream output = new FileOutputStream(temporary, false)) {
+            output.write(bytes);
+            output.flush();
+            output.getFD().sync();
+        }
+        try {
+            if (!directory.equals(directory.getCanonicalFile())
+                    || !temporary.equals(temporary.getCanonicalFile())
+                    || !target.equals(target.getCanonicalFile())) {
+                throw new IOException("تغير مسار بيانات صور المحتوى.");
+            }
+            android.system.Os.rename(temporary.getAbsolutePath(), target.getAbsolutePath());
+        } catch (android.system.ErrnoException error) {
+            temporary.delete();
+            throw new IOException("تعذر حفظ بيانات صور المحتوى.", error);
+        } catch (IOException error) {
+            temporary.delete();
+            throw error;
+        }
+    }
+
+    private void saveContentPresentationMetadata(String profileId, String type,
+                                                 List<String> filenames, String title,
+                                                 String projectId, String iconUrl) throws IOException {
+        File directory = instanceManager.getContentDirectory(profileId, type);
+        JSONObject root = readContentPresentationMetadata(directory);
+        JSONObject files = root.optJSONObject("files");
+        if (files == null) files = new JSONObject();
+        JSONObject metadata = new JSONObject();
+        try {
+            metadata.put("title", title == null ? "" : title);
+            metadata.put("projectId", projectId == null ? "" : projectId);
+            metadata.put("iconUrl", normalizeThumbnailUrl(iconUrl));
+            metadata.put("source", "modrinth");
+            for (String filename : filenames) {
+                if (filename == null || filename.isEmpty()
+                        || filename.contains("/") || filename.contains("\\")) continue;
+                String key = filename.endsWith(".disabled")
+                        ? filename.substring(0, filename.length() - ".disabled".length()) : filename;
+                files.put(key, metadata);
+            }
+            root.put("schema", 1);
+            root.put("files", files);
+        } catch (org.json.JSONException error) {
+            throw new IOException("تعذر تجهيز بيانات صورة المحتوى.", error);
+        }
+        writeContentPresentationMetadata(directory, root);
+    }
+
+    private void removeContentPresentationMetadata(String profileId, String type,
+                                                   String filename) throws IOException {
+        File directory = instanceManager.getContentDirectory(profileId, type);
+        JSONObject root = readContentPresentationMetadata(directory);
+        JSONObject files = root.optJSONObject("files");
+        if (files == null) return;
+        files.remove(contentEntryKey(new File(filename)));
+        root.put("files", files);
+        writeContentPresentationMetadata(directory, root);
+    }
+
+    private void addProfileContentCard(String type, File entry, String profileId,
+                                       JSONObject metadataRoot) {
+        LinearLayout card = new LinearLayout(this);
+        card.setOrientation(LinearLayout.HORIZONTAL);
+        card.setGravity(Gravity.CENTER_VERTICAL);
+        card.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);
+        card.setPadding(uiDp(10), uiDp(9), uiDp(10), uiDp(9));
+        card.setBackgroundResource(R.drawable.bg_picker_card);
+
+        boolean enabled = !entry.getName().endsWith(".disabled");
+        String baseName = contentEntryKey(entry);
+        String detail = readableFileSize(entry.length()) + (enabled ? "  •  شغال" : "  •  متوقف");
+        JSONObject files = metadataRoot == null ? null : metadataRoot.optJSONObject("files");
+        JSONObject metadata = files == null ? null : files.optJSONObject(baseName);
+        String iconUrl = metadata == null ? "" : metadata.optString("iconUrl", "");
+        String displayName = metadata == null ? baseName : metadata.optString("title", baseName);
+        if (displayName.trim().isEmpty()) displayName = baseName;
+
+        // In RTL order the first control is the far-right action.
+        Button delete = new Button(this);
+        delete.setText("حذف");
+        delete.setTextSize(10);
+        delete.setAllCaps(false);
+        delete.setTextColor(0xFFFFC2C2);
+        delete.setMinWidth(0);
+        delete.setPadding(uiDp(5), 0, uiDp(5), 0);
+        delete.setBackgroundResource(R.drawable.bg_dashboard_tile_danger);
+        LinearLayout.LayoutParams deleteParams = new LinearLayout.LayoutParams(uiDp(54), uiDp(42));
+        deleteParams.setMargins(0, 0, uiDp(6), 0);
+        card.addView(delete, deleteParams);
+
+        Button toggle = new Button(this);
+        toggle.setText(enabled ? "إيقاف" : "تفعيل");
+        toggle.setTextSize(10);
+        toggle.setAllCaps(false);
+        toggle.setTextColor(0xFFBFEBCB);
+        toggle.setMinWidth(0);
+        toggle.setPadding(uiDp(4), 0, uiDp(4), 0);
+        toggle.setBackgroundResource(R.drawable.bg_dashboard_tile);
+        LinearLayout.LayoutParams toggleParams = new LinearLayout.LayoutParams(uiDp(62), uiDp(42));
+        toggleParams.setMargins(0, 0, uiDp(7), 0);
+        card.addView(toggle, toggleParams);
+
+        LinearLayout labels = new LinearLayout(this);
+        labels.setOrientation(LinearLayout.VERTICAL);
+        labels.setGravity(Gravity.CENTER_VERTICAL);
+        TextView name = new TextView(this);
+        name.setText(displayName);
+        name.setTextColor(0xFFF1F8F2);
+        name.setTextSize(12);
+        name.setTypeface(android.graphics.Typeface.DEFAULT, android.graphics.Typeface.BOLD);
+        name.setMaxLines(2);
+        name.setEllipsize(android.text.TextUtils.TruncateAt.END);
+        TextView size = new TextView(this);
+        size.setText(detail);
+        size.setTextColor(0xFF9FB5A4);
+        size.setTextSize(10);
+        LinearLayout.LayoutParams sizeParams = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        sizeParams.topMargin = uiDp(4);
+        labels.addView(name);
+        labels.addView(size, sizeParams);
+        card.addView(labels, new LinearLayout.LayoutParams(0,
+                LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
+
+        ImageView preview = new ImageView(this);
+        preview.setScaleType(ImageView.ScaleType.FIT_CENTER);
+        preview.setBackgroundResource(R.drawable.bg_input_minecraft);
+        preview.setPadding(uiDp(3), uiDp(3), uiDp(3), uiDp(3));
+        LinearLayout.LayoutParams imageParams = new LinearLayout.LayoutParams(uiDp(58), uiDp(58));
+        imageParams.setMargins(uiDp(10), 0, 0, 0);
+        card.addView(preview, imageParams);
+        bindContentThumbnail(preview, iconUrl, entry, type);
+
+        delete.setOnClickListener(v -> confirmDeleteProfileContent(type, entry, profileId));
+        toggle.setOnClickListener(v -> toggleProfileContent(type, entry, profileId));
+        LinearLayout.LayoutParams cardParams = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        cardParams.bottomMargin = uiDp(8);
+        contentScreenContent.addView(card, cardParams);
+    }
+
+    private void confirmDeleteProfileContent(String type, File entry, String profileId) {
+        new AlertDialog.Builder(this)
+                .setTitle("حذف العنصر؟")
+                .setMessage("هيتم حذف " + contentEntryKey(entry) + " من البروفايل " + profileId + ".")
+                .setNegativeButton("إلغاء", null)
+                .setPositiveButton("حذف", (dialog, which) -> {
+                    setBusy(true);
+                    executor.execute(() -> {
+                        try {
+                            File root = instanceManager.getContentDirectory(profileId, type).getCanonicalFile();
+                            File requested = entry.getAbsoluteFile();
+                            File canonical = entry.getCanonicalFile();
+                            if (!requested.equals(canonical) || canonical.getParentFile() == null
+                                    || !canonical.getParentFile().equals(root)) {
+                                throw new IOException("مسار العنصر غير آمن أو رابط رمزي");
+                            }
+                            deleteContentTree(canonical);
+                            removeContentPresentationMetadata(profileId, type, entry.getName());
+                            postToUi(() -> {
+                                setBusy(false);
+                                Toast.makeText(this, "تم حذف العنصر.", Toast.LENGTH_SHORT).show();
+                                if (currentPage == PAGE_CONTENT && profileId.equals(
+                                        prefs.getString(PREF_INSTANCE_ID, "default"))) {
+                                    showContentCategory(type);
+                                }
+                            });
+                        } catch (Exception error) {
+                            postToUi(() -> {
+                                setBusy(false);
+                                Toast.makeText(this, "فشل الحذف: " + error.getMessage(),
+                                        Toast.LENGTH_LONG).show();
+                            });
+                        }
+                    });
+                }).show();
+    }
+
+    private void toggleProfileContent(String type, File entry, String profileId) {
+        if (busy) return;
+        try {
+            File directory = instanceManager.getContentDirectory(profileId, type).getCanonicalFile();
+            File source = entry.getAbsoluteFile();
+            if (!source.equals(source.getCanonicalFile())
+                    || !directory.equals(source.getCanonicalFile().getParentFile())) {
+                throw new IOException("مسار المحتوى غير آمن.");
+            }
+            String name = entry.getName();
+            boolean currentlyEnabled = !name.endsWith(".disabled");
+            String destinationName = currentlyEnabled
+                    ? name + ".disabled" : name.substring(0, name.length() - ".disabled".length());
+            File destination = new File(directory, destinationName).getAbsoluteFile();
+            if (!destination.equals(destination.getCanonicalFile())
+                    || !directory.equals(destination.getParentFile()) || destination.exists()) {
+                throw new IOException("فيه ملف تاني بنفس الاسم؛ مش هغيّر حالة العنصر.");
+            }
+            android.system.Os.rename(source.getAbsolutePath(), destination.getAbsolutePath());
+            appendLogToProfile("INFO", (currentlyEnabled ? "Disabled " : "Enabled ")
+                    + type + ": " + destinationName, profileId);
+            Toast.makeText(this, currentlyEnabled ? "تم إيقاف العنصر." : "تم تفعيل العنصر.",
+                    Toast.LENGTH_SHORT).show();
+            showContentCategory(type);
+        } catch (Exception error) {
+            Toast.makeText(this, "تعذر تغيير حالة العنصر: " + error.getMessage(),
+                    Toast.LENGTH_LONG).show();
+        }
+    }
+
+    private LinearLayout createPreviewPickerCard(String title, String subtitle,
+                                                 String imageUrl, File localFile, String type) {
+        LinearLayout card = createLauncherPickerCard("▣", title, subtitle);
+        View glyph = card.getChildAt(0);
+        if (glyph != null) glyph.setVisibility(View.GONE);
+        ImageView preview = new ImageView(this);
+        preview.setScaleType(ImageView.ScaleType.CENTER_CROP);
+        preview.setBackgroundResource(R.drawable.bg_input_minecraft);
+        LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(uiDp(48), uiDp(48));
+        params.setMargins(0, 0, uiDp(12), 0);
+        card.addView(preview, 0, params);
+        bindContentThumbnail(preview, imageUrl, localFile, type);
+        return card;
+    }
+
+    private void bindContentThumbnail(ImageView target, String imageUrl,
+                                      File localFile, String type) {
+        if (target == null) return;
+        String safeUrl = normalizeThumbnailUrl(imageUrl);
+        String tag = !safeUrl.isEmpty() ? safeUrl
+                : (localFile == null ? "" : localFile.getAbsolutePath());
+        target.setTag(tag);
+        target.setImageDrawable(null);
+        imageExecutor.execute(() -> {
+            android.graphics.Bitmap bitmap = null;
+            try {
+                if (!safeUrl.isEmpty()) bitmap = downloadThumbnailBitmap(safeUrl, 128);
+                if (bitmap == null && localFile != null && localFile.isFile()) {
+                    bitmap = decodeContentThumbnail(localFile, type, 128);
+                }
+            } catch (Exception ignored) { }
+            final android.graphics.Bitmap result = bitmap;
+            postToUi(() -> {
+                if (tag.equals(target.getTag()) && result != null) target.setImageBitmap(result);
+            });
+        });
+    }
+
+    private String normalizeThumbnailUrl(String value) {
+        if (value == null || value.trim().isEmpty()) return "";
+        try {
+            URL url = new URL(value.trim());
+            if (!"https".equalsIgnoreCase(url.getProtocol())) return "";
+            String host = url.getHost().toLowerCase(Locale.ROOT);
+            boolean allowed = "mosaicary.com".equals(host) || host.endsWith(".mosaicary.com")
+                    || "cdn.modrinth.com".equals(host) || "cdn-raw.modrinth.com".equals(host)
+                    || "textures.minecraft.net".equals(host);
+            return allowed ? url.toString() : "";
+        } catch (Exception ignored) {
+            return "";
+        }
+    }
+
+    private android.graphics.Bitmap downloadThumbnailBitmap(String imageUrl, int maxEdge) {
+        String safeUrl = normalizeThumbnailUrl(imageUrl);
+        if (safeUrl.isEmpty()) return null;
+        File directory = new File(getCacheDir(), "content-thumbnails");
+        if (!directory.isDirectory() && !directory.mkdirs()) return null;
+        File cached = new File(directory, sha256Hex(safeUrl) + ".img");
+        if (cached.isFile() && cached.length() > 0L) return decodeBitmapFile(cached, maxEdge);
+        HttpURLConnection connection = null;
+        File temporary = new File(directory, cached.getName() + ".part");
+        try {
+            connection = (HttpURLConnection) new URL(safeUrl).openConnection();
+            connection.setConnectTimeout(10000);
+            connection.setReadTimeout(15000);
+            connection.setInstanceFollowRedirects(true);
+            connection.setRequestProperty("User-Agent", "LiteJavaLauncher/2.0 (+https://github.com/yusefzamn/LiteJavaLauncher)");
+            int code = connection.getResponseCode();
+            if (code != HttpURLConnection.HTTP_OK
+                    || normalizeThumbnailUrl(connection.getURL().toString()).isEmpty()) return null;
+            int length = connection.getContentLength();
+            if (length > 3 * 1024 * 1024) return null;
+            long total = 0L;
+            try (InputStream input = connection.getInputStream();
+                 FileOutputStream output = new FileOutputStream(temporary, false)) {
+                byte[] buffer = new byte[8192];
+                int count;
+                while ((count = input.read(buffer)) != -1) {
+                    total += count;
+                    if (total > 3L * 1024L * 1024L) throw new IOException("الصورة أكبر من الحد.");
+                    output.write(buffer, 0, count);
+                }
+                output.flush();
+                output.getFD().sync();
+            }
+            if (total <= 0L) return null;
+            android.system.Os.rename(temporary.getAbsolutePath(), cached.getAbsolutePath());
+            return decodeBitmapFile(cached, maxEdge);
+        } catch (Exception ignored) {
+            temporary.delete();
+            return null;
+        } finally {
+            if (connection != null) connection.disconnect();
+        }
+    }
+
+    private android.graphics.Bitmap decodeBitmapFile(File file, int maxEdge) {
+        if (file == null || !file.isFile()) return null;
+        BitmapFactory.Options bounds = new BitmapFactory.Options();
+        bounds.inJustDecodeBounds = true;
+        BitmapFactory.decodeFile(file.getAbsolutePath(), bounds);
+        if (bounds.outWidth < 1 || bounds.outHeight < 1) return null;
+        int sample = 1;
+        while (Math.max(bounds.outWidth / (sample * 2), bounds.outHeight / (sample * 2)) > maxEdge) {
+            sample *= 2;
+        }
+        BitmapFactory.Options options = new BitmapFactory.Options();
+        options.inSampleSize = sample;
+        options.inPreferredConfig = android.graphics.Bitmap.Config.ARGB_8888;
+        return BitmapFactory.decodeFile(file.getAbsolutePath(), options);
+    }
+
+    private android.graphics.Bitmap decodeContentThumbnail(File file, String type, int maxEdge) {
+        if (file == null || !file.isFile()) return null;
+        try (ZipFile archive = new ZipFile(file)) {
+            String iconPath = null;
+            if ("mods".equals(type)) {
+                ZipEntry metadataEntry = archive.getEntry("fabric.mod.json");
+                if (metadataEntry != null) iconPath = readModIconPath(archive, metadataEntry, false);
+                if (iconPath == null) {
+                    ZipEntry quilt = archive.getEntry("quilt.mod.json");
+                    if (quilt != null) iconPath = readModIconPath(archive, quilt, true);
+                }
+            } else if ("resourcepacks".equals(type)) {
+                if (archive.getEntry("pack.png") != null) iconPath = "pack.png";
+            } else if ("shaderpacks".equals(type)) {
+                String[] candidates = {"icon.png", "preview.png", "thumbnail.png", "thumb.png",
+                        "preview.jpg", "thumbnail.jpg"};
+                for (String candidate : candidates) {
+                    if (archive.getEntry(candidate) != null) { iconPath = candidate; break; }
+                }
+            }
+            if (iconPath == null && "mods".equals(type)) {
+                Enumeration<? extends ZipEntry> entries = archive.entries();
+                int checked = 0;
+                while (entries.hasMoreElements() && checked++ < 1200) {
+                    ZipEntry entry = entries.nextElement();
+                    String name = entry.getName().toLowerCase(Locale.ROOT);
+                    if (!entry.isDirectory() && (name.equals("icon.png") || name.endsWith("/icon.png"))
+                            && entry.getSize() > 0 && entry.getSize() <= 2L * 1024L * 1024L) {
+                        iconPath = entry.getName();
+                        break;
+                    }
+                }
+            }
+            if (iconPath == null || iconPath.contains("..") || iconPath.startsWith("/")) return null;
+            ZipEntry imageEntry = archive.getEntry(iconPath);
+            if (imageEntry == null || imageEntry.getSize() > 2L * 1024L * 1024L) return null;
+            byte[] bytes = readZipEntry(archive, imageEntry, 2 * 1024 * 1024);
+            if (bytes == null || bytes.length == 0) return null;
+            BitmapFactory.Options bounds = new BitmapFactory.Options();
+            bounds.inJustDecodeBounds = true;
+            BitmapFactory.decodeByteArray(bytes, 0, bytes.length, bounds);
+            if (bounds.outWidth < 1 || bounds.outHeight < 1) return null;
+            int sample = 1;
+            while (Math.max(bounds.outWidth / (sample * 2), bounds.outHeight / (sample * 2)) > maxEdge) {
+                sample *= 2;
+            }
+            BitmapFactory.Options options = new BitmapFactory.Options();
+            options.inSampleSize = sample;
+            options.inPreferredConfig = android.graphics.Bitmap.Config.ARGB_8888;
+            return BitmapFactory.decodeByteArray(bytes, 0, bytes.length, options);
+        } catch (Exception ignored) {
+            return null;
+        }
+    }
+
+    private String readModIconPath(ZipFile archive, ZipEntry metadataEntry, boolean quilt) {
+        try {
+            byte[] bytes = readZipEntry(archive, metadataEntry, 512 * 1024);
+            if (bytes == null) return null;
+            JSONObject metadata = new JSONObject(new String(bytes, "UTF-8"));
+            Object icon = metadata.opt("icon");
+            if (quilt) {
+                JSONObject loader = metadata.optJSONObject("quilt_loader");
+                JSONObject details = loader == null ? null : loader.optJSONObject("metadata");
+                if (details != null) icon = details.opt("icon");
+            }
+            if (icon instanceof String) return sanitizeZipIconPath((String) icon);
+            if (icon instanceof JSONObject) {
+                JSONObject choices = (JSONObject) icon;
+                java.util.Iterator<String> keys = choices.keys();
+                while (keys.hasNext()) {
+                    String candidate = choices.optString(keys.next(), "");
+                    String safe = sanitizeZipIconPath(candidate);
+                    if (!safe.isEmpty()) return safe;
+                }
+            }
+        } catch (Exception ignored) { }
+        return null;
+    }
+
+    private String sanitizeZipIconPath(String value) {
+        if (value == null) return "";
+        String path = value.trim().replace("\\", "/");
+        while (path.startsWith("/")) path = path.substring(1);
+        if (path.isEmpty() || path.contains("..") || path.contains(":")) return "";
+        return path;
+    }
+
+    private byte[] readZipEntry(ZipFile archive, ZipEntry entry, int maxBytes) throws IOException {
+        if (archive == null || entry == null) return null;
+        try (InputStream input = archive.getInputStream(entry);
+             ByteArrayOutputStream output = new ByteArrayOutputStream()) {
+            byte[] buffer = new byte[8192];
+            int total = 0;
+            int count;
+            while ((count = input.read(buffer)) != -1) {
+                total += count;
+                if (total > maxBytes) throw new IOException("صورة الأرشيف أكبر من الحد.");
+                output.write(buffer, 0, count);
+            }
+            return output.toByteArray();
+        }
+    }
+
+    private String sha256Hex(String value) {
+        try {
+            MessageDigest digest = MessageDigest.getInstance("SHA-256");
+            byte[] bytes = digest.digest(value.getBytes("UTF-8"));
+            StringBuilder result = new StringBuilder();
+            for (byte b : bytes) result.append(String.format(Locale.US, "%02x", b & 0xff));
+            return result.toString();
+        } catch (Exception error) {
+            return Integer.toHexString(value.hashCode());
+        }
     }
 
     private void chooseContentRemoval(String type, File[] entries, String profileId) {
