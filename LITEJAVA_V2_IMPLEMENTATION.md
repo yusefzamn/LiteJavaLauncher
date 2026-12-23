@@ -9,7 +9,7 @@ This branch evolves the existing launcher without replacing the known-good runti
 - Profile metadata is stored in `instance.json`; IDs and canonical paths are validated.
 - Profiles can be deep-cloned, including worlds, mods, and configuration.
 - The profile manager supports metadata editing (display name, Minecraft version, loader, and RAM target), ZIP export/import, cloning, and confirmed deletion; the final remaining profile is protected.
-- A V2 quick-navigation row opens Home, Profiles, Content Hub, and Settings destinations.
+- A V2 quick-navigation row opens Home, Profiles, Content Hub, Cosmetic Library, and Settings destinations.
 - Launcher activity logs are mirrored into the active profile's `.minecraft/logs/launcher.log`; log export and crash reports now include that profile's Minecraft `latest.log` and newest crash report where available.
 - A dedicated Cosmetic Library tab stores manually imported PNG skins and capes outside individual profiles, with dimension/size validation, previews, and removal; it remains available alongside Offline player names. The library is a local collection and does not claim to apply cosmetics to vanilla offline game sessions.
 - The Content Hub lists, imports, and removes profile-scoped mods, resource packs, shader packs, and Minecraft worlds. Local mod imports are checked against the active profile loader. It also searches Modrinth for version/loader-compatible mods, resource packs, and shaders, resolves required mod dependencies, verifies SHA-512/SHA-1 hashes, validates archive paths and loader descriptors, and installs transactionally into the profile captured during the compatibility search.
