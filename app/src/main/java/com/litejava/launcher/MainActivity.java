@@ -2865,7 +2865,6 @@ public class MainActivity extends Activity {
                         + " وكل العوالم والمودات والإعدادات الموجودة جواه. مش هتقدر ترجع البيانات دي إلا لو عندك نسخة ZIP.")
                 .setNegativeButton("إلغاء", null)
                 .setPositiveButton("حذف نهائي", (dialog, which) -> {
-                    final String selectedAtStart = prefs.getString(PREF_INSTANCE_ID, "default");
                     setBusy(true);
                     executor.execute(() -> {
                         try {
@@ -3015,8 +3014,6 @@ public class MainActivity extends Activity {
                                 instanceManager.createInstance(id, name,
                                         inheritedVersion, "vanilla", inheritedRam);
                             }
-                            appendLogToProfile("INFO", (clone ? "تم نسخ" : "تم إنشاء")
-                                    + " البروفايل " + id, id);
                             runOnUiThread(() -> {
                                 boolean selectionUnchanged = startingSelection.equals(
                                         prefs.getString(PREF_INSTANCE_ID, "default"));
@@ -3024,6 +3021,8 @@ public class MainActivity extends Activity {
                                     prefs.edit().putString(PREF_INSTANCE_ID, id).apply();
                                     applySelectedProfileSettingsToUi();
                                 }
+                                appendLogToProfile("INFO", (clone ? "تم نسخ" : "تم إنشاء")
+                                        + " البروفايل " + id, id);
                                 setBusy(false);
                                 Toast.makeText(this, "تم تجهيز البروفايل: " + id,
                                         Toast.LENGTH_LONG).show();
