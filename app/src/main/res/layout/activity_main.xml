@@ -3,6 +3,7 @@
     android:layout_width="match_parent"
     android:layout_height="match_parent"
     android:orientation="horizontal"
+    android:layoutDirection="ltr"
     android:background="#080E0B">
 
     <LinearLayout
@@ -301,6 +302,19 @@
                 android:textSize="14sp"
                 android:textStyle="bold" />
 
+            <Button
+                android:id="@+id/btnPlay"
+                android:contentDescription="تشغيل إصدار Minecraft المحدد بالبروفايل الحالي"
+                android:layout_width="match_parent"
+                android:layout_height="76dp"
+                android:layout_marginTop="8dp"
+                android:background="@drawable/bg_btn_play"
+                android:text="▶   شغّل اللعبة"
+                android:textAllCaps="false"
+                android:textColor="#07150D"
+                android:textSize="18sp"
+                android:textStyle="bold" />
+
             <LinearLayout
                 android:id="@+id/versionProfileRow"
                 android:layout_width="match_parent"
@@ -335,18 +349,7 @@
                 android:allCaps="false" />
             </LinearLayout>
 
-            <Button
-                android:id="@+id/btnPlay"
-                android:contentDescription="تشغيل إصدار Minecraft المحدد بالبروفايل الحالي"
-                android:layout_width="match_parent"
-                android:layout_height="76dp"
-                android:layout_marginTop="8dp"
-                android:background="@drawable/bg_btn_play"
-                android:text="▶   شغّل اللعبة"
-                android:textAllCaps="false"
-                android:textColor="#07150D"
-                android:textSize="18sp"
-                android:textStyle="bold" />
+            
 
             <Button
                 android:id="@+id/btnRefreshVersions"
@@ -1132,7 +1135,7 @@ iew>
             android:layout_height="72dp"
             android:layout_marginTop="8dp"
             android:background="@drawable/bg_nav_idle"
-            android:drawableTop="@drawable/ic_nav_content"
+            android:drawableTop="@drawable/ic_nav_library"
             android:drawablePadding="4dp"
             android:text="المكتبة"
             android:textColor="#9EB5A5"
