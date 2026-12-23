@@ -2534,10 +2534,13 @@ public class MainActivity extends Activity {
             throws IOException {
         String name = requestedName == null ? "world" : requestedName.trim();
         name = name.replaceAll("[^A-Za-z0-9._-]", "_");
-        if (name.isEmpty() || ".".equals(name) || "..".equals(name)) name = "world";
+        name = name.replaceAll("^[^A-Za-z0-9]+", "");
+        if (name.isEmpty()) name = "world";
         if (name.length() > 100) name = name.substring(0, 100);
         for (int index = 0; index < 10000; index++) {
-            String candidateName = index == 0 ? name : name + "-" + index;
+            String suffix = index == 0 ? "" : "-" + index;
+            int stemLimit = Math.max(1, 100 - suffix.length());
+            String candidateName = name.substring(0, Math.min(name.length(), stemLimit)) + suffix;
             File candidate = new File(parent, candidateName).getAbsoluteFile();
             File reservation = worldReservationFile(parent, candidateName);
             if (!candidate.equals(candidate.getCanonicalFile())
