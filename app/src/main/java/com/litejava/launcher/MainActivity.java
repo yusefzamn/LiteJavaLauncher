@@ -131,6 +131,9 @@ public class MainActivity extends Activity {
     private Button btnInstallFabric, btnInstallQuilt, btnManageMods, btnContentHub;
     private ScrollView mainScroll;
     private TextView navHome, navProfiles, navContent, navSettings, navLibrary;
+    private LinearLayout profileDock;
+    private TextView tvDockProfile, tvDockAccount;
+    private Button btnAddProfile, btnDockProfilePicker, btnDockProfileDetails;
     private Spinner javaVersionPicker;
     private TextView tvJavaVersions;
     private SeekBar seekScale;
@@ -201,8 +204,7 @@ public class MainActivity extends Activity {
                 + Build.MODEL + "\nRAM الإجمالي: " + totalRamMb + " MB"
                 + "\nاضغط مطولاً هنا لإدارة البروفايلات");
         tvDeviceInfo.setOnLongClickListener(v -> {
-            showLauncherPage(PAGE_PROFILES);
-            showInstanceManager();
+            showProfileQuickPicker();
             return true;
         });
         setupRam();
@@ -227,6 +229,7 @@ public class MainActivity extends Activity {
                     tvDashboardVersion.setText(value.isEmpty() ? "اختار إصدار" : value);
                 }
                 refreshLoaderInstallButtons();
+                refreshDashboardSummary();
             }
             @Override public void afterTextChanged(Editable editable) { }
         });
@@ -345,6 +348,12 @@ public class MainActivity extends Activity {
         navContent = findViewById(R.id.navContent);
         navSettings = findViewById(R.id.navSettings);
         navLibrary = findViewById(R.id.navLibrary);
+        profileDock = findViewById(R.id.profileDock);
+        tvDockProfile = findViewById(R.id.tvDockProfile);
+        tvDockAccount = findViewById(R.id.tvDockAccount);
+        btnAddProfile = findViewById(R.id.btnAddProfile);
+        btnDockProfilePicker = findViewById(R.id.btnDockProfilePicker);
+        btnDockProfileDetails = findViewById(R.id.btnDockProfileDetails);
         tvDashboardProfile = findViewById(R.id.tvDashboardProfile);
         tvDashboardVersion = findViewById(R.id.tvDashboardVersion);
         tvDashboardRam = findViewById(R.id.tvDashboardRam);
@@ -848,23 +857,18 @@ public class MainActivity extends Activity {
             showContentCategory("mods");
         });
         navHome.setOnClickListener(v -> showLauncherPage(PAGE_HOME));
-        navProfiles.setOnClickListener(v -> {
-            showLauncherPage(PAGE_PROFILES);
-            showInstanceManager();
-        });
         navContent.setOnClickListener(v -> {
             showLauncherPage(PAGE_CONTENT);
             showContentHub();
         });
         navSettings.setOnClickListener(v -> showLauncherPage(PAGE_SETTINGS));
-        navLibrary.setOnClickListener(v -> {
-            showLauncherPage(PAGE_LIBRARY);
-            showCosmeticLibrary(CosmeticLibraryManager.SKINS);
-        });
         btnContentHub.setOnClickListener(v -> {
             showLauncherPage(PAGE_CONTENT);
             showContentHub();
         });
+        if (btnAddProfile != null) btnAddProfile.setOnClickListener(v -> showCreateProfileDialog());
+        if (btnDockProfilePicker != null) btnDockProfilePicker.setOnClickListener(v -> showProfileQuickPicker());
+        if (btnDockProfileDetails != null) btnDockProfileDetails.setOnClickListener(v -> showProfileIsolationDetails());
         selectNavigation(navHome);
         btnDiagnostics.setOnClickListener(v -> runDiagnostics());
         btnInstallJava.setOnClickListener(v -> installSelectedJava());
@@ -874,6 +878,323 @@ public class MainActivity extends Activity {
         btnShareCrashReport.setOnClickListener(v -> confirmShareCrashReport());
     }
 
+
+    private int profileAccentColor() {
+        String loader = "vanilla";
+        try {
+            JSONObject metadata = instanceManager.getMetadata(
+                    prefs.getString(PREF_INSTANCE_ID, "default"));
+            loader = metadata.optString("loader", "vanilla").toLowerCase(Locale.ROOT);
+        } catch (Exception ignored) { }
+        switch (loader) {
+            case "fabric": return 0xFF36E69A;
+            case "forge": return 0xFF37C7FF;
+            case "neoforge": return 0xFFFF963D;
+            case "quilt": return 0xFFB78CFF;
+            default: return 0xFF9DB8A5;
+        }
+    }
+
+    private void updateProfileDockSummary() {
+        if (tvDockProfile == null || tvDockAccount == null || prefs == null) return;
+        tvDockProfile.setText(currentProfileDisplayName());
+        String account = prefs.getString(PREF_SELECTED_OFFLINE_ACCOUNT, "Player");
+        tvDockAccount.setText("Offline: " + account + "  •  "
+                + selectedProfileRamMb() + " MB RAM");
+        tvDockAccount.setTextColor(profileAccentColor());
+    }
+
+    private void applyLoaderAccent() {
+        int accent = profileAccentColor();
+        if (btnPlay != null) {
+            android.graphics.drawable.GradientDrawable playBackground =
+                    new android.graphics.drawable.GradientDrawable(
+                            android.graphics.drawable.GradientDrawable.Orientation.LEFT_RIGHT,
+                            new int[] {accent, accent});
+            playBackground.setCornerRadius(uiDp(17));
+            playBackground.setStroke(uiDp(1), 0x66FFFFFF);
+            btnPlay.setBackground(playBackground);
+            btnPlay.setTextColor(0xFF07150D);
+            String version = versionPicker == null ? "" : versionPicker.getText().toString().trim();
+            if (version.isEmpty()) version = "اختار إصدار";
+            String loader = "Vanilla";
+            try {
+                String raw = instanceManager.getMetadata(
+                        prefs.getString(PREF_INSTANCE_ID, "default"))
+                        .optString("loader", "vanilla");
+                loader = raw.substring(0, 1).toUpperCase(Locale.ROOT) + raw.substring(1);
+            } catch (Exception ignored) { }
+            btnPlay.setText("▶  شغّل اللعبة\nMinecraft " + version + "  •  " + loader);
+        }
+        if (btnAddProfile != null) {
+            android.graphics.drawable.GradientDrawable addBackground =
+                    new android.graphics.drawable.GradientDrawable();
+            addBackground.setColor(accent);
+            addBackground.setCornerRadius(uiDp(13));
+            btnAddProfile.setBackground(addBackground);
+            btnAddProfile.setTextColor(0xFF07150D);
+        }
+        if (btnDockProfilePicker != null) btnDockProfilePicker.setTextColor(accent);
+        if (btnDockProfileDetails != null) btnDockProfileDetails.setTextColor(accent);
+        TextView activeTab = currentPage == PAGE_SETTINGS ? navSettings
+                : currentPage == PAGE_CONTENT || currentPage == PAGE_LIBRARY ? navContent : navHome;
+        if (activeTab != null) selectNavigation(activeTab);
+    }
+
+    private void showProfileQuickPicker() {
+        if (instanceManager == null) return;
+        try {
+            List<String> ids = instanceManager.listInstanceIds();
+            if (ids.isEmpty()) {
+                Toast.makeText(this, "لسه مفيش بروفايلات محفوظة.", Toast.LENGTH_SHORT).show();
+                return;
+            }
+            String[] labels = new String[ids.size()];
+            String selected = prefs.getString(PREF_INSTANCE_ID, "default");
+            for (int i = 0; i < ids.size(); i++) {
+                String id = ids.get(i);
+                JSONObject metadata = instanceManager.getMetadata(id);
+                String name = metadata.optString("name", id);
+                String version = metadata.optString("minecraftVersion", "بدون إصدار");
+                String loader = metadata.optString("loader", "vanilla");
+                labels[i] = (id.equals(selected) ? "✓  " : "") + name
+                        + "  •  " + version + "  •  " + loader;
+            }
+            new AlertDialog.Builder(this)
+                    .setTitle("اختار بروفايل")
+                    .setItems(labels, (dialog, which) -> {
+                        String id = ids.get(which);
+                        prefs.edit().putString(PREF_INSTANCE_ID, id).apply();
+                        applySelectedProfileSettingsToUi();
+                        if (currentPage == PAGE_CONTENT) showContentHub();
+                        else if (currentPage == PAGE_LIBRARY) {
+                            showCosmeticLibrary(CosmeticLibraryManager.SKINS);
+                        }
+                        appendLog("INFO", "تم اختيار البروفايل: " + id);
+                    })
+                    .setNeutralButton("＋ بروفايل جديد", (dialog, which) -> showCreateProfileDialog())
+                    .setNegativeButton("إغلاق", null)
+                    .show();
+        } catch (Exception error) {
+            Toast.makeText(this, "تعذر عرض البروفايلات: " + error.getMessage(),
+                    Toast.LENGTH_LONG).show();
+        }
+    }
+
+    private void showCreateProfileDialog() {
+        if (instanceManager == null) return;
+        LinearLayout form = new LinearLayout(this);
+        form.setOrientation(LinearLayout.VERTICAL);
+        int pad = uiDp(18);
+        form.setPadding(pad, uiDp(6), pad, 0);
+
+        EditText name = new EditText(this);
+        name.setSingleLine(true);
+        name.setHint("اسم البروفايل");
+        name.setTextColor(0xFFFFFFFF);
+        name.setHintTextColor(0xFF829989);
+        form.addView(name, new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, uiDp(48)));
+
+        EditText version = new EditText(this);
+        version.setSingleLine(true);
+        version.setHint("إصدار Minecraft — مثال 1.20.1");
+        version.setText(versionPicker == null ? "" : versionPicker.getText().toString().trim());
+        version.setTextDirection(View.TEXT_DIRECTION_LTR);
+        version.setTextColor(0xFFFFFFFF);
+        version.setHintTextColor(0xFF829989);
+        form.addView(version, new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, uiDp(48)));
+
+        TextView loaderTitle = new TextView(this);
+        loaderTitle.setText("نوع الـ Modloader");
+        loaderTitle.setTextColor(0xFFB9D4C1);
+        loaderTitle.setTextSize(12);
+        loaderTitle.setPadding(0, uiDp(8), 0, uiDp(3));
+        form.addView(loaderTitle);
+
+        String[] loaderValues = {"vanilla", "fabric", "forge", "neoforge", "quilt"};
+        String[] loaderLabels = {"Vanilla", "Fabric", "Forge", "NeoForge", "Quilt"};
+        Spinner loader = new Spinner(this);
+        ArrayAdapter<String> loaderAdapter = new ArrayAdapter<>(
+                this, android.R.layout.simple_spinner_item, loaderLabels);
+        loaderAdapter.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item);
+        loader.setAdapter(loaderAdapter);
+        loader.setBackgroundResource(R.drawable.bg_input_minecraft);
+        form.addView(loader, new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, uiDp(48)));
+
+        TextView pathLabel = new TextView(this);
+        pathLabel.setText("مسار العزل المستقل");
+        pathLabel.setTextColor(0xFFB9D4C1);
+        pathLabel.setTextSize(12);
+        pathLabel.setPadding(0, uiDp(10), 0, uiDp(3));
+        form.addView(pathLabel);
+        TextView pathPreview = new TextView(this);
+        pathPreview.setTextDirection(View.TEXT_DIRECTION_LTR);
+        pathPreview.setTextColor(0xFF7FE2A5);
+        pathPreview.setTextSize(10);
+        pathPreview.setPadding(uiDp(10), uiDp(9), uiDp(10), uiDp(9));
+        pathPreview.setBackgroundResource(R.drawable.bg_input_minecraft);
+        form.addView(pathPreview);
+        Runnable updatePath = () -> {
+            String raw = name.getText().toString().trim().toLowerCase(Locale.ROOT)
+                    .replaceAll("[^a-z0-9._-]+", "-").replaceAll("^-+|-+$", "");
+            if (raw.isEmpty()) raw = "profile-new";
+            if (!raw.matches("[a-z0-9][a-z0-9._-]{0,63}")) raw = "profile-new";
+            pathPreview.setText("LiteJavaLauncher/instances/" + raw + "/.minecraft");
+        };
+        name.addTextChangedListener(new TextWatcher() {
+            @Override public void beforeTextChanged(CharSequence s, int start, int count, int after) { }
+            @Override public void onTextChanged(CharSequence s, int start, int before, int count) { updatePath.run(); }
+            @Override public void afterTextChanged(Editable s) { }
+        });
+        updatePath.run();
+
+        TextView note = new TextView(this);
+        note.setText("المجلدات بتتعمل مستقلة تلقائيًا. اختيار Forge أو NeoForge هنا مش معناه إن دعم تشغيلهم اتفعّل.");
+        note.setTextColor(0xFF8EA997);
+        note.setTextSize(10);
+        note.setPadding(0, uiDp(8), 0, 0);
+        form.addView(note);
+
+        new AlertDialog.Builder(this)
+                .setTitle("إضافة بروفايل / فرجن")
+                .setView(form)
+                .setNegativeButton("إلغاء", null)
+                .setPositiveButton("إنشاء", (dialog, which) -> {
+                    String displayName = name.getText().toString().trim();
+                    String rawId = displayName.toLowerCase(Locale.ROOT)
+                            .replaceAll("[^a-z0-9._-]+", "-").replaceAll("^-+|-+$", "");
+                    if (rawId.isEmpty()) rawId = "profile-" + System.currentTimeMillis();
+                    if (rawId.length() > 64) rawId = rawId.substring(0, 64);
+                    final String id = rawId;
+                    final String minecraftVersion = version.getText().toString().trim();
+                    final String selectedLoader = loaderValues[Math.max(0,
+                            Math.min(loaderValues.length - 1, loader.getSelectedItemPosition()))];
+                    if (displayName.isEmpty() || displayName.length() > 80 || containsControlCharacters(displayName)) {
+                        Toast.makeText(this, "اكتب اسم بروفايل واضح.", Toast.LENGTH_LONG).show();
+                        return;
+                    }
+                    if (!minecraftVersion.isEmpty()
+                            && !minecraftVersion.matches("[A-Za-z0-9._+-]{1,128}")) {
+                        Toast.makeText(this, "اكتب إصدار Minecraft بشكل صحيح.", Toast.LENGTH_LONG).show();
+                        return;
+                    }
+                    setBusy(true);
+                    final int ram = selectedProfileRamMb();
+                    executor.execute(() -> {
+                        try {
+                            String uniqueId = id;
+                            int suffix = 2;
+                            while (instanceManager.listInstanceIds().contains(uniqueId)) {
+                                String ending = "-" + suffix++;
+                                uniqueId = id.substring(0, Math.min(id.length(), 64 - ending.length())) + ending;
+                            }
+                            final String createdId = uniqueId;
+                            instanceManager.createInstance(createdId, displayName,
+                                    minecraftVersion, selectedLoader, ram);
+                            postToUi(() -> {
+                                prefs.edit().putString(PREF_INSTANCE_ID, createdId).apply();
+                                applySelectedProfileSettingsToUi();
+                                showLauncherPage(PAGE_HOME);
+                                appendLog("INFO", "تم إنشاء البروفايل " + createdId);
+                                setBusy(false);
+                                Toast.makeText(this, "اتعمل البروفايل بمجلدات مستقلة.", Toast.LENGTH_LONG).show();
+                            });
+                        } catch (Exception error) {
+                            postToUi(() -> {
+                                setBusy(false);
+                                Toast.makeText(this, "فشل إنشاء البروفايل: " + error.getMessage(),
+                                        Toast.LENGTH_LONG).show();
+                                appendLog("ERROR", "Profile creation failed: " + error);
+                            });
+                        }
+                    });
+                })
+                .show();
+    }
+
+    private void showProfileIsolationDetails() {
+        final String id = prefs.getString(PREF_INSTANCE_ID, "default");
+        try {
+            JSONObject metadata = instanceManager.getMetadata(id);
+            File root = instanceManager.getInstanceRoot(id);
+            LinearLayout panel = new LinearLayout(this);
+            panel.setOrientation(LinearLayout.VERTICAL);
+            int pad = uiDp(16);
+            panel.setPadding(pad, uiDp(6), pad, uiDp(4));
+            TextView pathTitle = new TextView(this);
+            pathTitle.setText("مسار العزل المستقل");
+            pathTitle.setTextColor(0xFFB9D4C1);
+            pathTitle.setTextSize(12);
+            panel.addView(pathTitle);
+            TextView pathValue = new TextView(this);
+            pathValue.setText(root.getAbsolutePath() + File.separator + ".minecraft");
+            pathValue.setTextDirection(View.TEXT_DIRECTION_LTR);
+            pathValue.setTextColor(profileAccentColor());
+            pathValue.setTextSize(10);
+            pathValue.setTextIsSelectable(true);
+            pathValue.setPadding(0, uiDp(5), 0, uiDp(9));
+            panel.addView(pathValue);
+
+            String[] folders = {"mods", "resourcepacks", "shaderpacks", "config", "saves", "logs"};
+            for (String folder : folders) {
+                File directory = instanceManager.getContentDirectory(id, folder);
+                File[] entries = directory.listFiles();
+                int count = entries == null ? 0 : entries.length;
+                TextView row = new TextView(this);
+                row.setText("▣  " + folder + "   •   " + count + " عنصر");
+                row.setTextDirection(View.TEXT_DIRECTION_LTR);
+                row.setTextColor(0xFFE5F2E9);
+                row.setTextSize(11);
+                row.setPadding(uiDp(10), uiDp(8), uiDp(10), uiDp(8));
+                row.setBackgroundResource(R.drawable.bg_dashboard_tile);
+                LinearLayout.LayoutParams rowParams = new LinearLayout.LayoutParams(
+                        LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+                rowParams.topMargin = uiDp(5);
+                panel.addView(row, rowParams);
+            }
+
+            final AlertDialog[] dialogRef = new AlertDialog[1];
+            LinearLayout actions = new LinearLayout(this);
+            actions.setOrientation(LinearLayout.HORIZONTAL);
+            actions.setPadding(0, uiDp(12), 0, 0);
+            Button clone = createScreenButton("نسخ", false, v -> {
+                dialogRef[0].dismiss();
+                promptInstanceName(true, id);
+            });
+            Button export = createScreenButton("تصدير ZIP", false, v -> {
+                dialogRef[0].dismiss();
+                chooseProfileExport(id);
+            });
+            Button delete = createScreenButton("حذف", false, v -> {
+                dialogRef[0].dismiss();
+                confirmDeleteProfile(id);
+            });
+            delete.setBackgroundResource(R.drawable.bg_dashboard_tile_danger);
+            Button[] buttons = {clone, export, delete};
+            for (Button button : buttons) {
+                LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(0, uiDp(44), 1f);
+                p.leftMargin = uiDp(4);
+                p.rightMargin = uiDp(4);
+                actions.addView(button, p);
+            }
+            panel.addView(actions);
+            ScrollView scroll = new ScrollView(this);
+            scroll.addView(panel);
+            dialogRef[0] = new AlertDialog.Builder(this)
+                    .setTitle(metadata.optString("name", id) + " • العزل المستقل")
+                    .setView(scroll)
+                    .setNegativeButton("إغلاق", null)
+                    .create();
+            dialogRef[0].show();
+        } catch (Exception error) {
+            Toast.makeText(this, "تعذر فتح تفاصيل العزل: " + error.getMessage(),
+                    Toast.LENGTH_LONG).show();
+        }
+    }
+
     private void showLauncherPage(int page) {
         currentPage = page;
         pageHome.setVisibility(page == PAGE_HOME ? View.VISIBLE : View.GONE);
@@ -881,10 +1202,9 @@ public class MainActivity extends Activity {
         pageContent.setVisibility(page == PAGE_CONTENT ? View.VISIBLE : View.GONE);
         pageSettings.setVisibility(page == PAGE_SETTINGS ? View.VISIBLE : View.GONE);
         pageLibrary.setVisibility(page == PAGE_LIBRARY ? View.VISIBLE : View.GONE);
-        TextView selected = page == PAGE_HOME ? navHome
-                : page == PAGE_PROFILES ? navProfiles
-                : page == PAGE_CONTENT ? navContent
-                : page == PAGE_LIBRARY ? navLibrary : navSettings;
+        if (profileDock != null) profileDock.setVisibility(page == PAGE_HOME ? View.VISIBLE : View.GONE);
+        TextView selected = page == PAGE_HOME || page == PAGE_PROFILES ? navHome
+                : page == PAGE_CONTENT || page == PAGE_LIBRARY ? navContent : navSettings;
         selectNavigation(selected);
         mainScroll.smoothScrollTo(0, 0);
     }
@@ -924,14 +1244,24 @@ public class MainActivity extends Activity {
     }
 
     private void selectNavigation(TextView selected) {
-        TextView[] tabs = {navHome, navProfiles, navContent, navLibrary, navSettings};
+        int accent = profileAccentColor();
+        TextView[] tabs = {navHome, navContent, navSettings};
         for (TextView tab : tabs) {
+            if (tab == null) continue;
             boolean active = tab == selected;
-            tab.setBackgroundResource(active
-                    ? R.drawable.bg_nav_selected : R.drawable.bg_nav_idle);
-            tab.setTextColor(active ? 0xFFC9F5D5 : 0xFF9EB5A5);
+            if (active) {
+                android.graphics.drawable.GradientDrawable activeBg =
+                        new android.graphics.drawable.GradientDrawable();
+                activeBg.setColor(0x1CFFFFFF);
+                activeBg.setCornerRadius(uiDp(12));
+                activeBg.setStroke(uiDp(1), accent);
+                tab.setBackground(activeBg);
+            } else {
+                tab.setBackgroundResource(R.drawable.bg_nav_idle);
+            }
+            tab.setTextColor(active ? accent : 0xFF9EB5A5);
             Drawable[] icons = tab.getCompoundDrawables();
-            if (icons[1] != null) icons[1].setTint(active ? 0xFFC9F5D5 : 0xFF789281);
+            if (icons[1] != null) icons[1].setTint(active ? accent : 0xFF789281);
             tab.setAlpha(active ? 1.0f : 0.88f);
             tab.setSelected(active);
         }
@@ -1275,6 +1605,18 @@ public class MainActivity extends Activity {
             params.topMargin = uiDp(9);
             contentScreenContent.addView(card, params);
         }
+        LinearLayout cosmeticsCard = createLauncherPickerCard("✧", "السكنات والكابات",
+                "مكتبتك المحلية للسكنات والكابات مع إضافة ملفات PNG يدويًا.");
+        makeCardActionable(cosmeticsCard, "السكنات والكابات",
+                "إدارة المظاهر المحفوظة بعيدًا عن بروفايلات اللعبة.",
+                v -> {
+                    showLauncherPage(PAGE_LIBRARY);
+                    showCosmeticLibrary(CosmeticLibraryManager.SKINS);
+                });
+        LinearLayout.LayoutParams cosmeticsParams = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        cosmeticsParams.topMargin = uiDp(9);
+        contentScreenContent.addView(cosmeticsCard, cosmeticsParams);
         TextView footer = new TextView(this);
         String profileSummary = "البروفايل الحالي: " + currentProfileDisplayName();
         try {
@@ -3493,6 +3835,8 @@ public class MainActivity extends Activity {
         tvDashboardRam.setText(selectedProfileRamMb() + " MB");
         String javaRuntime = profileString("javaRuntime", "auto");
         tvDashboardJava.setText("auto".equals(javaRuntime) ? "تلقائي" : "Java " + javaRuntime);
+        updateProfileDockSummary();
+        applyLoaderAccent();
     }
 
     private int selectedProfileRamMb() {
