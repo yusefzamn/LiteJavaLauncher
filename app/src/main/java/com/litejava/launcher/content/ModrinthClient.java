@@ -655,8 +655,10 @@ public final class ModrinthClient {
 
     private static boolean isOwnedReservation(File file) throws IOException {
         if (file == null || !file.isFile() || !file.equals(file.getCanonicalFile())
-                || file.length() != TARGET_RESERVATION_MARKER.length) return false;
-        byte[] actual = new byte[TARGET_RESERVATION_MARKER.length];
+                || file.length() == 0L || file.length() > TARGET_RESERVATION_MARKER.length) {
+            return false;
+        }
+        byte[] actual = new byte[(int) file.length()];
         try (InputStream input = new FileInputStream(file)) {
             int offset = 0;
             while (offset < actual.length) {
@@ -664,8 +666,12 @@ public final class ModrinthClient {
                 if (count < 0) return false;
                 offset += count;
             }
-            return input.read() < 0 && java.util.Arrays.equals(actual, TARGET_RESERVATION_MARKER);
+            if (input.read() >= 0) return false;
         }
+        for (int i = 0; i < actual.length; i++) {
+            if (actual[i] != TARGET_RESERVATION_MARKER[i]) return false;
+        }
+        return true;
     }
 
     private static void deleteEmptyReservation(File file) {
