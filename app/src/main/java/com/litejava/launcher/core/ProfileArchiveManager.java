@@ -38,7 +38,11 @@ public final class ProfileArchiveManager {
         if (profileRoot == null || destination == null) {
             throw new IllegalArgumentException("profileRoot and destination are required");
         }
+        File requestedRoot = profileRoot.getAbsoluteFile();
         File root = profileRoot.getCanonicalFile();
+        if (!requestedRoot.equals(root)) {
+            throw new IOException("Symbolic links are not allowed for profile archive roots");
+        }
         if (!root.isDirectory() || !new File(root, "instance.json").isFile()
                 || !new File(root, ".minecraft").isDirectory()) {
             throw new IOException("Profile is incomplete and cannot be exported");
