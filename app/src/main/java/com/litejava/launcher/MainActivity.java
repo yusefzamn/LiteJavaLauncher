@@ -95,6 +95,8 @@ public class MainActivity extends Activity {
     private TextView tvDashboardProfile, tvDashboardVersion, tvDashboardRam, tvDashboardJava;
     private LinearLayout pageHome, pageProfiles, pageContent, pageSettings;
     private LinearLayout profileScreenContent, contentScreenContent;
+    private TextView tvProfilesPageTitle, tvProfilesPageSubtitle;
+    private TextView tvContentPageTitle, tvContentPageSubtitle;
     private static final int PAGE_HOME = 0;
     private static final int PAGE_PROFILES = 1;
     private static final int PAGE_CONTENT = 2;
@@ -150,7 +152,11 @@ public class MainActivity extends Activity {
         tvDeviceInfo.setText("Android " + Build.VERSION.RELEASE + " • " + Build.MANUFACTURER + " "
                 + Build.MODEL + "\nRAM الإجمالي: " + totalRamMb + " MB"
                 + "\nاضغط مطولاً هنا لإدارة البروفايلات");
-        tvDeviceInfo.setOnLongClickListener(v -> { showInstanceManager(); return true; });
+        tvDeviceInfo.setOnLongClickListener(v -> {
+            showLauncherPage(PAGE_PROFILES);
+            showInstanceManager();
+            return true;
+        });
         setupRam();
         setupScaleFactor();
         setupFpsLimit();
@@ -261,6 +267,10 @@ public class MainActivity extends Activity {
         pageSettings = findViewById(R.id.pageSettings);
         profileScreenContent = findViewById(R.id.profileScreenContent);
         contentScreenContent = findViewById(R.id.contentScreenContent);
+        tvProfilesPageTitle = findViewById(R.id.tvProfilesPageTitle);
+        tvProfilesPageSubtitle = findViewById(R.id.tvProfilesPageSubtitle);
+        tvContentPageTitle = findViewById(R.id.tvContentPageTitle);
+        tvContentPageSubtitle = findViewById(R.id.tvContentPageSubtitle);
     }
 
     // ---------- Performance ----------
@@ -534,7 +544,6 @@ public class MainActivity extends Activity {
         btnPlay.setOnClickListener(v -> playSelected());
         btnInstallFabric.setOnClickListener(v -> installFabricForSelectedVersion());
         btnManageMods.setOnClickListener(v -> showModsManager());
-        btnContentHub.setOnClickListener(v -> showContentHub());
         navHome.setOnClickListener(v -> showLauncherPage(PAGE_HOME));
         navProfiles.setOnClickListener(v -> {
             showLauncherPage(PAGE_PROFILES);
@@ -572,21 +581,13 @@ public class MainActivity extends Activity {
     }
 
     private void addScreenIntro(LinearLayout parent, String title, String subtitle) {
-        TextView heading = new TextView(this);
-        heading.setText(title);
-        heading.setTextColor(0xFFF0F8F1);
-        heading.setTextSize(18);
-        heading.setTypeface(android.graphics.Typeface.DEFAULT, android.graphics.Typeface.BOLD);
-        parent.addView(heading);
-        TextView detail = new TextView(this);
-        detail.setText(subtitle);
-        detail.setTextColor(0xFF9FB8A5);
-        detail.setTextSize(12);
-        LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
-        params.topMargin = uiDp(5);
-        params.bottomMargin = uiDp(14);
-        parent.addView(detail, params);
+        if (parent == profileScreenContent) {
+            tvProfilesPageTitle.setText(title);
+            tvProfilesPageSubtitle.setText(subtitle);
+        } else if (parent == contentScreenContent) {
+            tvContentPageTitle.setText(title);
+            tvContentPageSubtitle.setText(subtitle);
+        }
     }
 
     private Button createScreenButton(String label, boolean primary, View.OnClickListener listener) {
@@ -2032,6 +2033,7 @@ public class MainActivity extends Activity {
                         }
                         appendLog("INFO", "Deleted profile: " + profileId);
                         Toast.makeText(this, "تم حذف البروفايل.", Toast.LENGTH_LONG).show();
+                        applySelectedProfileSettingsToUi();
                         showInstanceManager();
                     } catch (Exception error) {
                         Toast.makeText(this, "تعذر حذف البروفايل: " + error.getMessage(),

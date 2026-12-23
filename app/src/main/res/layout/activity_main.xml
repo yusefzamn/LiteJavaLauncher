@@ -409,6 +409,7 @@
             android:paddingBottom="28dp"
             android:visibility="gone">
             <TextView
+                android:id="@+id/tvProfilesPageTitle"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:layout_marginTop="10dp"
@@ -417,6 +418,7 @@
                 android:textSize="22sp"
                 android:textStyle="bold" />
             <TextView
+                android:id="@+id/tvProfilesPageSubtitle"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:layout_marginTop="6dp"
@@ -440,6 +442,7 @@
             android:paddingBottom="28dp"
             android:visibility="gone">
             <TextView
+                android:id="@+id/tvContentPageTitle"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:layout_marginTop="10dp"
@@ -448,6 +451,7 @@
                 android:textSize="22sp"
                 android:textStyle="bold" />
             <TextView
+                android:id="@+id/tvContentPageSubtitle"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:layout_marginTop="6dp"
