@@ -12,6 +12,7 @@ import java.io.InputStream;
 import java.io.OutputStream;
 import java.nio.charset.StandardCharsets;
 import java.util.HashSet;
+import java.util.Locale;
 import java.util.Set;
 import java.util.zip.ZipEntry;
 import java.util.zip.ZipInputStream;
@@ -124,7 +125,7 @@ public final class ProfileArchiveManager {
             }
 
             JSONObject metadata = readMetadata(metadataFile);
-            metadata.put("id", newId);
+            validateImportedMetadata(metadata, newId);
             metadata.put("importedAt", System.currentTimeMillis());
             writeMetadata(metadataFile, metadata);
 
@@ -149,6 +150,118 @@ public final class ProfileArchiveManager {
         } finally {
             if (!published) deleteRecursively(staging);
         }
+    }
+
+
+    private static void validateImportedMetadata(JSONObject metadata, String newId)
+            throws IOException {
+        String name = readOptionalString(metadata, "name", newId);
+        name = name.trim();
+        if (name.isEmpty() || name.length() > 80 || containsControlCharacters(name)) {
+            throw new IOException("Profile archive contains an invalid profile name");
+        }
+
+        String minecraftVersion = readOptionalString(metadata, "minecraftVersion", "");
+        if (minecraftVersion.length() > 64
+                || (!minecraftVersion.isEmpty()
+                && !minecraftVersion.matches("[A-Za-z0-9._-]+"))) {
+            throw new IOException("Profile archive contains an invalid Minecraft version");
+        }
+
+        String loader = readOptionalString(metadata, "loader", "vanilla")
+                .trim().toLowerCase(Locale.ROOT);
+        if (!("vanilla".equals(loader) || "fabric".equals(loader)
+                || "quilt".equals(loader) || "forge".equals(loader)
+                || "neoforge".equals(loader))) {
+            throw new IOException("Profile archive contains an unsupported loader setting");
+        }
+
+        int ramMb = readOptionalInteger(metadata, "ramMb", 2048, 512, 8192);
+        JSONObject settings = metadata.optJSONObject("settings");
+        if (settings == null) {
+            Object rawSettings = metadata.opt("settings");
+            if (rawSettings != null && rawSettings != JSONObject.NULL) {
+                throw new IOException("Profile archive settings are not a JSON object");
+            }
+            settings = new JSONObject();
+        }
+
+        String javaRuntime = readOptionalString(settings, "javaRuntime", "auto");
+        if (!("auto".equals(javaRuntime) || "8".equals(javaRuntime)
+                || "17".equals(javaRuntime) || "21".equals(javaRuntime)
+                || "25".equals(javaRuntime))) {
+            throw new IOException("Profile archive contains an invalid Java runtime selection");
+        }
+        int scale = readOptionalInteger(settings, "resolutionScalePercent", 60, 25, 100);
+        int fps = readOptionalInteger(settings, "fpsLimit", 45, 30, 260);
+        if (!(fps == 30 || fps == 45 || fps == 60 || fps == 90 || fps == 120 || fps == 260)) {
+            throw new IOException("Profile archive contains an unsupported FPS limit");
+        }
+        boolean vsync = readOptionalBoolean(settings, "fpsVsync", false);
+        String graphicsApi = readOptionalString(settings, "graphicsApi", "auto");
+        if (!("auto".equals(graphicsApi) || "opengl".equals(graphicsApi)
+                || "vulkan".equals(graphicsApi))) {
+            throw new IOException("Profile archive contains an invalid graphics API preference");
+        }
+
+        // Imported metadata is normalized so old archives and the profile UI share one source.
+        metadata.put("schema", Math.max(1, metadata.optInt("schema", 1)));
+        metadata.put("id", newId);
+        metadata.put("name", name);
+        metadata.put("minecraftVersion", minecraftVersion);
+        metadata.put("loader", loader);
+        metadata.put("ramMb", ramMb);
+        settings.put("javaRuntime", javaRuntime);
+        settings.put("minecraftVersion", minecraftVersion);
+        settings.put("ramMb", ramMb);
+        settings.put("resolutionScalePercent", scale);
+        settings.put("fpsLimit", fps);
+        settings.put("fpsVsync", vsync);
+        settings.put("graphicsApi", graphicsApi);
+        metadata.put("settings", settings);
+    }
+
+    private static String readOptionalString(JSONObject object, String key, String fallback)
+            throws IOException {
+        Object value = object.opt(key);
+        if (value == null || value == JSONObject.NULL) return fallback;
+        if (!(value instanceof String)) {
+            throw new IOException("Profile archive field is not text: " + key);
+        }
+        return (String) value;
+    }
+
+    private static int readOptionalInteger(JSONObject object, String key, int fallback,
+                                           int minimum, int maximum) throws IOException {
+        Object value = object.opt(key);
+        if (value == null || value == JSONObject.NULL) return fallback;
+        if (!(value instanceof Number)) {
+            throw new IOException("Profile archive field is not numeric: " + key);
+        }
+        Number number = (Number) value;
+        double exact = number.doubleValue();
+        int result = number.intValue();
+        if (exact != result || result < minimum || result > maximum) {
+            throw new IOException("Profile archive field is outside its allowed range: " + key);
+        }
+        return result;
+    }
+
+    private static boolean readOptionalBoolean(JSONObject object, String key, boolean fallback)
+            throws IOException {
+        Object value = object.opt(key);
+        if (value == null || value == JSONObject.NULL) return fallback;
+        if (!(value instanceof Boolean)) {
+            throw new IOException("Profile archive field is not boolean: " + key);
+        }
+        return (Boolean) value;
+    }
+
+    private static boolean containsControlCharacters(String value) {
+        for (int i = 0; i < value.length(); i++) {
+            if (Character.isISOControl(value.charAt(i))) return true;
+        }
+        return false;
     }
 
     private static void extractSafely(InputStream source, File staging) throws IOException {
