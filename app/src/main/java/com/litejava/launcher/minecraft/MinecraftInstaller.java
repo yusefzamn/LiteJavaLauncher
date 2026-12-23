@@ -484,9 +484,8 @@ public final class MinecraftInstaller {
             if (parent != null && !parent.isDirectory() && !parent.mkdirs()) {
                 throw new IOException("تعذر إنشاء مجلد فهرس تحقق الأصول");
             }
-            try (OutputStream out = new FileOutputStream(verificationFile)) {
-                verified.store(out, "Verified Minecraft asset file stamps");
-            }
+            writePropertiesAtomically(verificationFile, verified,
+                    "Verified Minecraft asset file stamps");
         }
     }
 
@@ -648,15 +647,42 @@ public final class MinecraftInstaller {
             if (!installed && temp.exists()) temp.delete();
         }
     }
+    private void writePropertiesAtomically(File target, Properties properties, String comment)
+            throws IOException {
+        File safeTarget = safeGameFile(target);
+        File parent = safeTarget.getParentFile();
+        if (parent == null || !parent.isDirectory()) {
+            throw new IOException("مجلد ملف التحقق غير موجود.");
+        }
+        File temporary = safeGameFile(new File(parent, safeTarget.getName() + ".part"));
+        try (FileOutputStream output = new FileOutputStream(temporary, false)) {
+            properties.store(output, comment);
+            output.flush();
+            output.getFD().sync();
+        }
+        try {
+            safeGameFile(safeTarget);
+            safeGameFile(temporary);
+            android.system.Os.rename(temporary.getAbsolutePath(), safeTarget.getAbsolutePath());
+        } catch (android.system.ErrnoException renameError) {
+            if (temporary.exists() && !temporary.delete()) {
+                renameError.addSuppressed(new IOException("تعذر حذف ملف التحقق المؤقت."));
+            }
+            throw new IOException("تعذر حفظ ملف التحقق بصورة ذرّية: " + safeTarget.getName(),
+                    renameError);
+        } catch (IOException validationError) {
+            if (temporary.exists()) temporary.delete();
+            throw validationError;
+        }
+    }
+
     private void saveDownloadVerificationCache() throws IOException {
         File parent = verificationFile.getParentFile();
         if (parent != null && !parent.isDirectory() && !parent.mkdirs()) {
             throw new IOException("تعذر إنشاء مجلد سجل التحقق من الملفات");
         }
-        File safeCache = safeVerificationFile();
-        try (OutputStream out = new FileOutputStream(safeCache, false)) {
-            verifiedDownloads.store(out, "LiteJavaLauncher verified download stamps");
-        }
+        writePropertiesAtomically(safeVerificationFile(), verifiedDownloads,
+                "LiteJavaLauncher verified download stamps");
     }
     private String sha1(File f) throws Exception {
         File safeFile = safeGameFile(f);
