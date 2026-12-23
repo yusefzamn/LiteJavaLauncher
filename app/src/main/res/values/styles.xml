@@ -4,7 +4,9 @@
         <item name="android:colorAccent">#7BE5A3</item>
         <item name="android:colorControlActivated">#7BE5A3</item>
         <item name="android:colorControlNormal">#789181</item>
+        <item name="android:colorControlHighlight">#337BE5A3</item>
         <item name="android:colorButtonNormal">#1B2B20</item>
+        <item name="android:alertDialogTheme">@style/LiteJavaDialogTheme</item>
         <item name="android:statusBarColor">#070D09</item>
         <item name="android:navigationBarColor">#070D09</item>
         <item name="android:windowBackground">#080E0B</item>
@@ -15,5 +17,28 @@
         <item name="android:fontFamily">sans</item>
         <item name="android:textColorPrimary">#F3F8F4</item>
         <item name="android:textColorSecondary">#A6BBAA</item>
+    </style>
+
+    <style name="LiteJavaDialogTheme" parent="@android:style/Theme.Material.Dialog.Alert">
+        <item name="android:windowBackground">@drawable/bg_dialog_minecraft</item>
+        <item name="android:colorAccent">#7BE5A3</item>
+        <item name="android:colorControlActivated">#7BE5A3</item>
+        <item name="android:colorControlHighlight">#337BE5A3</item>
+        <item name="android:textColorPrimary">#F1F8F3</item>
+        <item name="android:textColorSecondary">#A6BBAA</item>
+        <item name="android:textColorAlertDialogListItem">#E4F2E8</item>
+        <item name="android:fontFamily">sans</item>
+        <item name="android:backgroundDimAmount">0.78</item>
+        <item name="android:windowMinWidthMajor">88%</item>
+        <item name="android:windowMinWidthMinor">92%</item>
+        <item name="android:buttonBarButtonStyle">@style/LiteJavaDialogButton</item>
+    </style>
+
+    <style name="LiteJavaDialogButton" parent="@android:style/Widget.Material.Button.Borderless">
+        <item name="android:textColor">#8AE9AD</item>
+        <item name="android:textAllCaps">false</item>
+        <item name="android:textStyle">bold</item>
+        <item name="android:fontFamily">sans</item>
+        <item name="android:minHeight">44dp</item>
     </style>
 </resources>
