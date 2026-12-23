@@ -29,9 +29,11 @@ public final class CosmeticLibraryManager {
         if (!parent.isDirectory() && !parent.mkdirs()) {
             throw new IOException("Cannot create launcher data directory");
         }
-        libraryRoot = new File(parent, "library/cosmetics").getCanonicalFile();
+        File requestedLibraryRoot = new File(parent, "library/cosmetics").getAbsoluteFile();
+        libraryRoot = requestedLibraryRoot.getCanonicalFile();
         String prefix = parent.getCanonicalPath() + File.separator;
-        if (!libraryRoot.getPath().startsWith(prefix)) {
+        if (!requestedLibraryRoot.equals(libraryRoot)
+                || !libraryRoot.getPath().startsWith(prefix)) {
             throw new IOException("Cosmetic library escaped launcher data directory");
         }
         ensureCategory(SKINS);
@@ -40,7 +42,11 @@ public final class CosmeticLibraryManager {
 
     public synchronized File getDirectory(String category) throws IOException {
         validateCategory(category);
-        File directory = new File(libraryRoot, category).getCanonicalFile();
+        File requestedDirectory = new File(libraryRoot, category).getAbsoluteFile();
+        File directory = requestedDirectory.getCanonicalFile();
+        if (!requestedDirectory.equals(directory)) {
+            throw new IOException("Symbolic links are not allowed in the cosmetic library");
+        }
         requireInside(libraryRoot, directory);
         if (!directory.isDirectory() && !directory.mkdirs()) {
             throw new IOException("Cannot create cosmetic library category");
@@ -50,8 +56,16 @@ public final class CosmeticLibraryManager {
 
     public synchronized List<File> list(String category) throws IOException {
         File directory = getDirectory(category);
-        File[] files = directory.listFiles(file -> file.isFile()
-                && file.getName().toLowerCase(Locale.ROOT).endsWith(".png"));
+        File[] files = directory.listFiles(file -> {
+            if (!file.isFile() || !file.getName().toLowerCase(Locale.ROOT).endsWith(".png")) {
+                return false;
+            }
+            try {
+                return file.getAbsoluteFile().equals(file.getCanonicalFile());
+            } catch (IOException error) {
+                return false;
+            }
+        });
         List<File> result = new ArrayList<>();
         if (files != null) {
             Collections.addAll(result, files);
@@ -66,7 +80,12 @@ public final class CosmeticLibraryManager {
         validateCategory(category);
         if (input == null) throw new IOException("لم يتم فتح الصورة");
         File directory = getDirectory(category);
-        File temporary = new File(directory, ".import-" + UUID.randomUUID() + ".tmp");
+        File temporary = new File(directory, ".import-" + UUID.randomUUID() + ".tmp")
+                .getAbsoluteFile();
+        if (!temporary.getParentFile().equals(directory.getCanonicalFile())
+                || !temporary.equals(temporary.getCanonicalFile())) {
+            throw new IOException("Cosmetic staging path is not safe");
+        }
         long total = 0;
         try (FileOutputStream output = new FileOutputStream(temporary)) {
             byte[] buffer = new byte[32 * 1024];
@@ -110,6 +129,9 @@ public final class CosmeticLibraryManager {
         File directory = getDirectory(category);
         if (item == null) throw new IOException("العنصر غير موجود");
         File target = item.getCanonicalFile();
+        if (!item.getAbsoluteFile().equals(target)) {
+            throw new IOException("Symbolic links cannot be deleted as cosmetic files");
+        }
         requireInside(directory, target);
         if (!target.isFile() || !target.getName().toLowerCase(Locale.ROOT).endsWith(".png")) {
             throw new IOException("ملف المكتبة غير صالح");
@@ -119,7 +141,11 @@ public final class CosmeticLibraryManager {
 
     private File ensureCategory(String category) throws IOException {
         validateCategory(category);
-        File directory = new File(libraryRoot, category).getCanonicalFile();
+        File requestedDirectory = new File(libraryRoot, category).getAbsoluteFile();
+        File directory = requestedDirectory.getCanonicalFile();
+        if (!requestedDirectory.equals(directory)) {
+            throw new IOException("Symbolic links are not allowed in the cosmetic library");
+        }
         requireInside(libraryRoot, directory);
         if (!directory.isDirectory() && !directory.mkdirs()) {
             throw new IOException("Cannot create cosmetic category: " + category);
