@@ -485,28 +485,72 @@ private static void installLibGl(Context context, File destDir) throws Exception
             appendLaunchLog(log, "END: " + stage + " libjvm=" + libjvm);
             appendLaunchLog(log, "java_home=" + javaHome);
 
-            File launcherRoot = new File(android.os.Environment.getExternalStorageDirectory(),
-                    "LiteJavaLauncher");
-            File gameDir = new File(launcherRoot, "game");
+            File storageRoot = android.os.Environment.getExternalStorageDirectory().getCanonicalFile();
+            File requestedLauncherRoot = new File(storageRoot, "LiteJavaLauncher").getAbsoluteFile();
+            File launcherRoot = requestedLauncherRoot.getCanonicalFile();
+            if (!requestedLauncherRoot.equals(launcherRoot)
+                    || !launcherRoot.getParentFile().equals(storageRoot)) {
+                return launchFailure(log, "مسار بيانات LiteJavaLauncher غير آمن.");
+            }
+
+            File requestedGameDir = new File(launcherRoot, "game").getAbsoluteFile();
+            File gameDir = requestedGameDir.getCanonicalFile();
+            if (!requestedGameDir.equals(gameDir) || !gameDir.getParentFile().equals(launcherRoot)) {
+                return launchFailure(log, "مجلد ملفات Minecraft المشترك غير آمن.");
+            }
             if (instanceId == null || !instanceId.matches("[A-Za-z0-9][A-Za-z0-9._-]{0,63}")) {
                 return launchFailure(log, "معرّف البروفايل غير صالح.");
             }
-            File instancesRoot = new File(launcherRoot, "instances").getCanonicalFile();
-            File profileGameDir = new File(new File(instancesRoot, instanceId), ".minecraft")
-                    .getCanonicalFile();
-            if (!profileGameDir.getPath().startsWith(instancesRoot.getPath() + File.separator)
-                    || !profileGameDir.isDirectory()) {
-                return launchFailure(log, "مجلد البروفايل غير موجود أو غير صالح: " + instanceId);
+
+            File requestedInstancesRoot = new File(launcherRoot, "instances").getAbsoluteFile();
+            File instancesRoot = requestedInstancesRoot.getCanonicalFile();
+            if (!requestedInstancesRoot.equals(instancesRoot)
+                    || !instancesRoot.getParentFile().equals(launcherRoot)) {
+                return launchFailure(log, "مجلد البروفايلات الرئيسي غير آمن.");
             }
-            File profileLogsDir = new File(profileGameDir, "logs").getCanonicalFile();
-            if (!profileLogsDir.getPath().startsWith(profileGameDir.getCanonicalPath()
-                    + File.separator)) {
-                return launchFailure(log, "مسار سجل البروفايل خارج مجلده.");
+
+            File requestedProfileRoot = new File(instancesRoot, instanceId).getAbsoluteFile();
+            File profileRoot = requestedProfileRoot.getCanonicalFile();
+            if (!requestedProfileRoot.equals(profileRoot)
+                    || !profileRoot.getParentFile().equals(instancesRoot)
+                    || !profileRoot.isDirectory()) {
+                return launchFailure(log, "جذر البروفايل غير موجود أو غير آمن: " + instanceId);
+            }
+            File metadataFile = new File(profileRoot, "instance.json");
+            if (!metadataFile.isFile()
+                    || !metadataFile.getAbsoluteFile().equals(metadataFile.getCanonicalFile())
+                    || metadataFile.length() > 64 * 1024) {
+                return launchFailure(log, "ملف بيانات البروفايل غير موجود أو غير آمن.");
+            }
+            JSONObject profileMetadata = new JSONObject(readAll(metadataFile));
+            if (!instanceId.equals(profileMetadata.optString("id", ""))) {
+                return launchFailure(log, "معرّف البروفايل لا يطابق ملف بياناته.");
+            }
+
+            File requestedProfileGameDir = new File(profileRoot, ".minecraft").getAbsoluteFile();
+            File profileGameDir = requestedProfileGameDir.getCanonicalFile();
+            if (!requestedProfileGameDir.equals(profileGameDir)
+                    || !profileGameDir.getParentFile().equals(profileRoot)
+                    || !profileGameDir.isDirectory()) {
+                return launchFailure(log, "مجلد بيانات اللعبة داخل البروفايل غير صالح.");
+            }
+            File requestedProfileLogsDir = new File(profileGameDir, "logs").getAbsoluteFile();
+            File profileLogsDir = requestedProfileLogsDir.getCanonicalFile();
+            if (!requestedProfileLogsDir.equals(profileLogsDir)
+                    || !profileLogsDir.getParentFile().equals(profileGameDir)) {
+                return launchFailure(log, "مسار سجل البروفايل غير آمن.");
             }
             if (!profileLogsDir.isDirectory() && !profileLogsDir.mkdirs()) {
                 return launchFailure(log, "تعذر إنشاء مجلد سجلات البروفايل: " + profileLogsDir);
             }
-            profileLaunchLogFile = new File(profileLogsDir, "launcher.log");
+            File requestedProfileLog = new File(profileLogsDir, "launcher.log").getAbsoluteFile();
+            File profileLog = requestedProfileLog.getCanonicalFile();
+            if (!requestedProfileLog.equals(profileLog)) {
+                if (!requestedProfileLog.delete()) {
+                    return launchFailure(log, "تعذر إزالة رابط سجل البروفايل غير الآمن.");
+                }
+            }
+            profileLaunchLogFile = requestedProfileLog;
             rotateLaunchLogFile(profileLaunchLogFile, 2L * 1024L * 1024L, 2);
             appendLaunchLog(log, "INSTANCE: id=" + instanceId + " gameDir=" + profileGameDir);
             File versionDir = new File(new File(gameDir, "versions"), versionId);
