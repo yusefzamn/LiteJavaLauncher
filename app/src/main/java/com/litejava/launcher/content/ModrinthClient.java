@@ -146,6 +146,7 @@ public final class ModrinthClient {
         }
 
         List<File> installed = new ArrayList<>();
+        List<JSONObject> installedMetadata = new ArrayList<>();
         List<String> installedNames = new ArrayList<>();
         long totalBytes = 0L;
         try {
@@ -212,21 +213,37 @@ public final class ModrinthClient {
                     continue;
                 }
 
-                File destination = uniqueTarget(target, originalName).getAbsoluteFile();
-                if (!target.equals(destination.getParentFile())
-                        || !destination.equals(destination.getCanonicalFile())) {
-                    throw new IOException("مسار تثبيت Modrinth النهائي غير آمن.");
-                }
-                if (!stagedFile.renameTo(destination)) {
-                    throw new IOException("تعذر نقل الملف إلى مجلد البروفايل: " + originalName);
+                File destination = reserveUniqueTarget(target, originalName).getAbsoluteFile();
+                try {
+                    if (!target.equals(destination.getParentFile())
+                            || !destination.equals(destination.getCanonicalFile())
+                            || !destination.isFile() || destination.length() != 0L
+                            || !stagedFile.equals(stagedFile.getCanonicalFile())) {
+                        throw new IOException("مسار تثبيت Modrinth النهائي غير آمن.");
+                    }
+                    android.system.Os.rename(stagedFile.getAbsolutePath(),
+                            destination.getAbsolutePath());
+                } catch (android.system.ErrnoException renameError) {
+                    deleteEmptyReservation(destination);
+                    throw new IOException("تعذر اعتماد الملف في مجلد البروفايل: "
+                            + originalName, renameError);
+                } catch (IOException validationError) {
+                    deleteEmptyReservation(destination);
+                    throw validationError;
                 }
                 installed.add(destination);
+                installedMetadata.add(metadata);
                 installedNames.add(destination.getName());
             }
             return installedNames;
         } catch (Exception error) {
-            for (File file : installed) {
-                if (file.exists()) file.delete();
+            for (int i = 0; i < installed.size(); i++) {
+                File file = installed.get(i);
+                try {
+                    if (file.isFile() && matchesExpectedFile(file, installedMetadata.get(i))) {
+                        file.delete();
+                    }
+                } catch (IOException ignored) { }
             }
             if (error instanceof IOException) throw (IOException) error;
             throw new IOException("فشل تثبيت محتوى Modrinth.", error);
@@ -599,14 +616,35 @@ public final class ModrinthClient {
         }
     }
 
-    private static File uniqueTarget(File directory, String name) {
-        File target = new File(directory, name);
+    private static File reserveUniqueTarget(File directory, String name) throws IOException {
+        if (directory == null || !directory.isDirectory()
+                || !directory.equals(directory.getCanonicalFile())) {
+            throw new IOException("مجلد تثبيت Modrinth غير آمن.");
+        }
         int dot = name.lastIndexOf('.');
         String stem = dot > 0 ? name.substring(0, dot) : name;
         String extension = dot > 0 ? name.substring(dot) : "";
-        int suffix = 1;
-        while (target.exists()) target = new File(directory, stem + "-" + suffix++ + extension);
-        return target;
+        for (int suffix = 0; suffix < 10000; suffix++) {
+            String candidateName = suffix == 0 ? name : stem + "-" + suffix + extension;
+            File candidate = new File(directory, candidateName).getAbsoluteFile();
+            if (!directory.equals(candidate.getParentFile())
+                    || !candidate.equals(candidate.getCanonicalFile())) {
+                throw new IOException("مسار ملف Modrinth النهائي غير آمن.");
+            }
+            try {
+                if (candidate.createNewFile()) return candidate;
+            } catch (IOException error) {
+                throw new IOException("تعذر حجز اسم ملف Modrinth: " + candidateName, error);
+            }
+        }
+        throw new IOException("لم يتم العثور على اسم متاح لملف Modrinth.");
+    }
+
+    private static void deleteEmptyReservation(File file) {
+        if (file == null || !file.isFile() || file.length() != 0L) return;
+        try {
+            if (file.equals(file.getCanonicalFile())) file.delete();
+        } catch (IOException ignored) { }
     }
 
     private static String extensionFor(String contentType) throws IOException {
