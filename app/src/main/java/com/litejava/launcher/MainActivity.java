@@ -1287,14 +1287,37 @@ public class MainActivity extends Activity {
             contentScreenContent.addView(back);
             addPickerCardGap(contentScreenContent);
 
+            boolean supportedModLoader = !"mods".equals(type)
+                    || isSupportedModrinthLoader(currentProfileLoader());
+            if ("mods".equals(type) && !supportedModLoader) {
+                TextView loaderHint = new TextView(this);
+                loaderHint.setText("تثبيت المودات متاح مع Fabric وQuilt بس. اللودر الحالي: "
+                        + currentProfileLoader() + ".");
+                loaderHint.setTextColor(0xFFFFC982);
+                loaderHint.setTextSize(12);
+                loaderHint.setPadding(uiDp(2), uiDp(8), uiDp(2), uiDp(10));
+                contentScreenContent.addView(loaderHint);
+                Button installLoader = createScreenButton("الرجوع للرئيسية لتثبيت Fabric أو Quilt",
+                        true, v -> showLauncherPage(PAGE_HOME));
+                contentScreenContent.addView(installLoader);
+                addPickerCardGap(contentScreenContent);
+            }
             if (!"saves".equals(type)) {
                 Button browse = createScreenButton("تصفح وتنزيل من Modrinth", false,
                         v -> showModrinthBrowser(type));
+                if ("mods".equals(type) && !supportedModLoader) {
+                    browse.setEnabled(false);
+                    browse.setAlpha(0.55f);
+                }
                 contentScreenContent.addView(browse);
                 addPickerCardGap(contentScreenContent);
             }
             Button add = createScreenButton("＋ إضافة من الجهاز", true,
                     v -> openContentPicker(type));
+            if ("mods".equals(type) && !supportedModLoader) {
+                add.setEnabled(false);
+                add.setAlpha(0.55f);
+            }
             contentScreenContent.addView(add);
             TextView location = new TextView(this);
             location.setText(directory.getAbsolutePath());
