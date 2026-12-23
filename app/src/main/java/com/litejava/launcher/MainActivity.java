@@ -1814,7 +1814,7 @@ public class MainActivity extends Activity {
 
         EditText queryInput = new EditText(this);
         queryInput.setSingleLine(true);
-        queryInput.setTextDirection(View.TEXT_DIRECTION_RTL);
+        queryInput.setTextDirection(View.TEXT_DIRECTION_FIRST_STRONG);
         queryInput.setHint("اكتب اسم المود أو الحزمة...");
         queryInput.setText(initialQuery == null ? "" : initialQuery);
         queryInput.setTextColor(0xFFF1F8F2);
