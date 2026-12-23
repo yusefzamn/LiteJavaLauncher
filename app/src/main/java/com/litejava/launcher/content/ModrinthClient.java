@@ -442,7 +442,7 @@ public final class ModrinthClient {
             MessageDigest sha1 = digest("SHA-1");
             long total = 0L;
             try (InputStream input = connection.getInputStream();
-                 OutputStream output = new FileOutputStream(destination)) {
+                 FileOutputStream output = new FileOutputStream(destination)) {
                 byte[] buffer = new byte[32768];
                 int count;
                 while ((count = input.read(buffer)) != -1) {
@@ -453,6 +453,7 @@ public final class ModrinthClient {
                     output.write(buffer, 0, count);
                 }
                 output.flush();
+                output.getFD().sync();
             }
             if (responseLength >= 0L && total != responseLength) {
                 throw new IOException("التنزيل لم يكتمل.");
