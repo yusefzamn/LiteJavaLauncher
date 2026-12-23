@@ -6,7 +6,6 @@ on:
       - main
       - fix/1122-full-surface-resolution
       - feature/official-releases-only
-      - feature/litejava-v2-foundation
       - master
       - development/amethyst-integration
       - fix/mc-1.20.1-crash-diagnostics
@@ -226,23 +225,30 @@ jobs:
           print("Verified: LWJGL2 1.12.2 receives the measured Android Surface dimensions.")
           PY
 
-      - name: Verify stable official Minecraft releases only
+      - name: Verify supported official Minecraft version channels
         run: |
           python3 - <<'PY'
           from pathlib import Path
           installer = Path("app/src/main/java/com/litejava/launcher/minecraft/MinecraftInstaller.java").read_text()
           activity = Path("app/src/main/java/com/litejava/launcher/MainActivity.java").read_text()
           checks = [
-              (installer, 'if (!"release".equals(v.optString("type", ""))) continue;'),
-              (installer, 'if (!fabricProfile && (!"release".equals(local.optString("type", ""))'),
-              (installer, '&& id.startsWith("fabric-loader-")'),
-              (activity, 'FabricInstaller.isFabricProfile(metadata)'),
-              (activity, '|| !"release".equals(type)) {'),
+              (installer, "isSupportedOfficialVersionType(String type)"),
+              (installer, '"release".equals(type)'),
+              (installer, '"snapshot".equals(type)'),
+              (installer, '"old_beta".equals(type)'),
+              (installer, '"old_alpha".equals(type)'),
+              (installer, "if (!isSupportedOfficialVersionType(type)) continue;"),
+              (installer, "result.add(new VersionInfo(id, type, url));"),
+              (installer, "if (!loaderProfile && (!isSupportedOfficialVersionType(localVersionType)"),
+              (activity, 'isSupportedVanillaVersionType(metadata.optString("type", ""))'),
+              (activity, "FabricInstaller.isFabricProfile(metadata)"),
+              (activity, "QuiltInstaller.isQuiltProfile(metadata)"),
+              (activity, 'selected == null || !"release".equals(selected.type)'),
           ]
           missing = [needle for source, needle in checks if needle not in source]
           if missing:
-              raise SystemExit("Official-release/Fabric profile regression: " + repr(missing))
-          print("Verified: local vanilla entries remain stable Mojang releases; valid Fabric profiles may inherit those releases.")
+              raise SystemExit("Official Minecraft version/loader policy mismatch: " + repr(missing))
+          print("Verified: Mojang release, snapshot, old beta and old alpha channels are selectable; Fabric/Quilt installation remains gated to stable releases.")
           PY
 
       - name: Verify Java selection follows Mojang version metadata

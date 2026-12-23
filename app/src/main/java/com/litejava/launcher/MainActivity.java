@@ -215,6 +215,7 @@ public class MainActivity extends Activity {
                     String value = s == null ? "" : s.toString().trim();
                     tvDashboardVersion.setText(value.isEmpty() ? "اختار إصدار" : value);
                 }
+                refreshLoaderInstallButtons();
             }
             @Override public void afterTextChanged(Editable editable) { }
         });
@@ -2743,6 +2744,7 @@ public class MainActivity extends Activity {
         setControlEnabled(accountModePicker, !value);
         setControlEnabled(offlineAccountsPicker, !value);
         setControlEnabled(offlinePlayerName, !value);
+        refreshLoaderInstallButtons();
         updateBusyVisuals(pageHome);
         updateBusyVisuals(pageProfiles);
         updateBusyVisuals(pageContent);
@@ -2762,6 +2764,23 @@ public class MainActivity extends Activity {
                 updateBusyVisuals(group.getChildAt(i));
             }
         }
+    }
+
+    private void refreshLoaderInstallButtons() {
+        if (btnInstallFabric == null || btnInstallQuilt == null) return;
+        MinecraftInstaller.VersionInfo selected = selectedVersion();
+        boolean stableVanilla = selected != null && "release".equals(selected.type);
+        boolean enabled = stableVanilla && !busy;
+        setControlEnabled(btnInstallFabric, enabled);
+        setControlEnabled(btnInstallQuilt, enabled);
+        float alpha = enabled ? 1.0f : 0.55f;
+        btnInstallFabric.setAlpha(alpha);
+        btnInstallQuilt.setAlpha(alpha);
+        String description = stableVanilla
+                ? "تثبيت اللودر على إصدار Minecraft المستقر المحدد."
+                : "تثبيت Fabric وQuilt متاح حاليًا لإصدارات Minecraft المستقرة فقط.";
+        btnInstallFabric.setContentDescription(description);
+        btnInstallQuilt.setContentDescription(description);
     }
 
     private void setControlEnabled(View control, boolean enabled) {
@@ -2796,6 +2815,8 @@ public class MainActivity extends Activity {
                 this, android.R.layout.simple_spinner_item, choices);
         adapter.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item);
         javaVersionPicker.setAdapter(adapter);
+        javaVersionPicker.setContentDescription(
+                "اختيار نسخة Java لهذا البروفايل أو تركها تلقائية حسب متطلبات Minecraft.");
 
         String saved = profileString("javaRuntime", "auto");
         int position = 0;
@@ -3132,8 +3153,10 @@ public class MainActivity extends Activity {
                         if (position >= 0 && position < versions.size()) {
                             saveProfileSetting("minecraftVersion", versions.get(position).id);
                         }
+                        refreshLoaderInstallButtons();
                     });
                     versionsLoading = false;
+                    refreshLoaderInstallButtons();
                     btnRefresh.setEnabled(!busy);
                     versionPicker.setEnabled(!busy);
                     appendLog("INFO", "الإصدارات جاهزة: " + found.size() + ".");
@@ -3525,7 +3548,8 @@ public class MainActivity extends Activity {
             profileScreenContent.addView(back);
 
             addPickerCardGap(profileScreenContent);
-            String version = metadata.optString("minecraftVersion", "غير محدد");
+            String version = metadata.optString("minecraftVersion", "").trim();
+            if (version.isEmpty()) version = "غير محدد";
             String loader = metadata.optString("loader", "vanilla");
             int ram = metadata.optInt("ramMb", recommendedRamMb());
             profileScreenContent.addView(createLauncherPickerCard(
@@ -3573,24 +3597,52 @@ public class MainActivity extends Activity {
             EditText name = new EditText(this);
             name.setSingleLine(true);
             name.setHint("اسم البروفايل");
+            name.setContentDescription("اسم البروفايل الظاهر في قائمة المساحات.");
             name.setText(metadata.optString("name", profileId));
             form.addView(name);
 
             EditText version = new EditText(this);
             version.setSingleLine(true);
-            version.setHint("إصدار Minecraft (مثال: 1.20.1)");
+            version.setHint("إصدار Minecraft (مثال: 1.20.1 أو 24w14a)");
+            version.setTextDirection(View.TEXT_DIRECTION_LTR);
+            version.setContentDescription("معرّف إصدار Minecraft الرسمي الذي سيستخدمه البروفايل.");
             version.setText(metadata.optString("minecraftVersion", ""));
             form.addView(version);
 
-            EditText loader = new EditText(this);
-            loader.setSingleLine(true);
-            loader.setHint("نوع اللودر: vanilla / fabric / quilt (Forge وNeoForge لسه مش جاهزين للتشغيل)");
-            loader.setText(metadata.optString("loader", "vanilla"));
+            TextView loaderLabel = new TextView(this);
+            loaderLabel.setText("نوع اللودر");
+            loaderLabel.setTextSize(12);
+            loaderLabel.setPadding(0, uiDp(10), 0, uiDp(5));
+            form.addView(loaderLabel);
+
+            String[] loaderValues = {"vanilla", "fabric", "quilt", "forge", "neoforge"};
+            String[] loaderLabels = {
+                    "Vanilla", "Fabric", "Quilt",
+                    "Forge (غير مدعوم للتشغيل)", "NeoForge (غير مدعوم للتشغيل)"
+            };
+            Spinner loader = new Spinner(this);
+            ArrayAdapter<String> loaderAdapter = new ArrayAdapter<>(
+                    this, android.R.layout.simple_spinner_item, loaderLabels);
+            loaderAdapter.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item);
+            loader.setAdapter(loaderAdapter);
+            loader.setBackgroundResource(R.drawable.bg_input_minecraft);
+            loader.setPadding(uiDp(10), 0, uiDp(10), 0);
+            loader.setContentDescription(
+                    "اختيار نوع اللودر. Vanilla وFabric وQuilt متاحة حسب الإصدار؛ Forge وNeoForge غير مدعومين للتشغيل.");
+            String currentLoader = metadata.optString("loader", "vanilla");
+            for (int index = 0; index < loaderValues.length; index++) {
+                if (loaderValues[index].equals(currentLoader)) {
+                    loader.setSelection(index);
+                    break;
+                }
+            }
             form.addView(loader);
 
             EditText ram = new EditText(this);
             ram.setSingleLine(true);
             ram.setInputType(android.text.InputType.TYPE_CLASS_NUMBER);
+            ram.setTextDirection(View.TEXT_DIRECTION_LTR);
+            ram.setContentDescription("حد الذاكرة المخصصة لهذا البروفايل بالميجابايت.");
             ram.setHint("الرام بالميجابايت (512 - 8192)");
             ram.setText(String.valueOf(metadata.optInt("ramMb", recommendedRamMb())));
             form.addView(ram);
@@ -3603,8 +3655,11 @@ public class MainActivity extends Activity {
                     .setPositiveButton("حفظ", (dialog, which) -> {
                         try {
                             int ramMb = Integer.parseInt(ram.getText().toString().trim());
+                            int loaderPosition = Math.max(0, Math.min(
+                                    loaderValues.length - 1, loader.getSelectedItemPosition()));
                             instanceManager.updateMetadata(profileId, name.getText().toString(),
-                                    version.getText().toString(), loader.getText().toString(), ramMb);
+                                    version.getText().toString(),
+                                    loaderValues[loaderPosition], ramMb);
                             if (profileId.equals(prefs.getString(PREF_INSTANCE_ID, "default"))) {
                                 prefs.edit().putString(PREF_MINECRAFT_VERSION,
                                         version.getText().toString().trim()).putInt(PREF_RAM, ramMb).apply();

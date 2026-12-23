@@ -25,6 +25,8 @@ This branch evolves the existing launcher without replacing the known-good runti
 - Archive import uses a staging directory, validates metadata and path containment, rejects traversal and duplicate paths, and enforces entry and expanded-size limits. The restore dialog applies the entered name as the imported profile's display name while generating a separate validated folder ID. Each extracted file is flushed and synced before the staging profile is atomically published. Extraction rechecks canonical paths after directory creation and before opening each file, and imported `instance.json` is itself synced and atomically replaced without deleting the previous staging metadata first. Local world ZIP extraction and manually imported content archives likewise sync each staged file before committing its final path.
 - Archives contain only the selected profile; shared libraries, assets, and Java runtimes are deliberately excluded.
 
+- The official Minecraft catalog includes stable releases, snapshots, old beta, and old alpha channels. Each entry retains its Mojang type for display and compatibility checks; Fabric/Quilt installer actions remain restricted to stable releases.
+
 ## Current integration boundary
 
 The current launcher still uses the shared `LiteJavaLauncher/game` directory for downloaded Minecraft versions, libraries, and assets. Per-profile game directories are passed to Minecraft as `game_directory`, while shared assets remain common. Existing LWJGL2/GL4ES and SDL3/LWJGL3 paths must remain intact.
@@ -33,13 +35,13 @@ The profile archive engine is implemented as a core utility; the profile manager
 
 ## Remaining V2 phases
 
-1. Continue the second visual and interaction pass across Profiles, Content Hub, Cosmetic Library, and Settings; the Home page has received its first correction/accessibility pass.
-2. Continue auditing profile settings across every profile-switch, import, clone, and restore path; empty profile versions no longer inherit stale shared preferences, restored profile settings are validated and normalized, and launch snapshots the selected profile's Java, RAM, resolution, version, and Offline identity before asynchronous setup.
-3. Keep Modrinth as the direct catalogue source and retain validated local imports for files obtained elsewhere. Additional official providers such as CurseForge remain gated on an approved third-party API key; no reverse-engineered or scraping endpoint is used. Finish end-to-end download/recovery testing. Modrinth browsing and verified installs plus official Fabric/Quilt install flows are implemented in source. Forge and NeoForge runtime installation remain unsupported and are explicitly blocked from the mod-install/launch flow.
-4. Implement secure Microsoft OAuth only as a separate optional feature; current Offline account management is implemented and remains the default.
-5. Continue the profile-scoped diagnostics review; launcher/JVM logs are mirrored to the active launch profile with bounded rotation, and all exported log sources are now sanitized and profile-pinned. Device-level crash capture and final export behavior still need end-to-end validation.
-6. Continue auditing installer and runtime profile scoping; Fabric/Quilt installations and content imports are pinned to the profile that started them, and profile/content path resolution rejects symbolic-link escapes. Complete a full source review before the single final APK build and device test.
+1. Source-level UX review covers Home, Profiles, Content Hub, Cosmetic Library, and Settings. Profile editing now uses validated loader choices, version labels distinguish official channels, and Fabric/Quilt install controls are disabled for non-release versions.
+2. Profile settings are stored and read per profile; cloning and ZIP restore preserve those settings, while Offline identity remains a separate launcher-level selection. The final source review should verify these paths together before the one complete build.
+3. Modrinth and validated manual imports are the supported content paths. CurseForge integration is optional and remains gated on an approved third-party API key; no scraping or reverse-engineered endpoint is used. Forge and NeoForge runtime launch/install remain explicitly unsupported.
+4. Microsoft OAuth is an optional future extension, not a prerequisite for V2. Multiple Offline accounts remain the default and supported login path.
+5. The previous push-triggered Actions run stopped at an outdated pre-build assertion that required stable releases only; the APK build step was skipped. The V2 branch no longer triggers builds on every push, and the final workflow is dispatched manually once after source completion.
+6. The remaining release gate is the single complete APK build followed by on-device validation of downloads/recovery, profile isolation, crash capture, and both renderer paths. Device testing cannot be inferred from static source checks.
 
 ## Validation policy
 
-Do not trigger an APK build during feature development. Perform one complete build after all V2 phases are implemented. Runtime behavior, including profile isolation and both renderer paths, must then be tested on device.
+Do not trigger an APK build during feature development or on every branch push. Run the complete build exactly once through workflow_dispatch after all V2 source phases and static checks are complete. Runtime behavior, including profile isolation and both renderer paths, must then be tested on device.

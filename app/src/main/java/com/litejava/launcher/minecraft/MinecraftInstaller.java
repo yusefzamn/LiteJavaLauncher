@@ -28,7 +28,17 @@ public final class MinecraftInstaller {
         public VersionInfo(String id, String type, String url) {
             this.id = id; this.type = type; this.url = url;
         }
-        @Override public String toString() { return id + "  ·  " + ("fabric".equals(type) ? "Fabric" : type); }
+        @Override public String toString() {
+            String label;
+            if ("fabric".equals(type)) label = "Fabric";
+            else if ("quilt".equals(type)) label = "Quilt";
+            else if ("release".equals(type)) label = "إصدار رسمي";
+            else if ("snapshot".equals(type)) label = "Snapshot";
+            else if ("old_beta".equals(type)) label = "Beta قديم";
+            else if ("old_alpha".equals(type)) label = "Alpha قديم";
+            else label = type == null || type.isEmpty() ? "Minecraft" : type;
+            return id + "  ·  " + label;
+        }
     }
 
     private final File gameDir;
@@ -69,6 +79,11 @@ public final class MinecraftInstaller {
 
     private static boolean isSafeVersionId(String id) {
         return id != null && id.matches("[A-Za-z0-9._+-]{1,128}");
+    }
+
+    private static boolean isSupportedOfficialVersionType(String type) {
+        return "release".equals(type) || "snapshot".equals(type)
+                || "old_beta".equals(type) || "old_alpha".equals(type);
     }
 
     private File getVersionsDirectory(boolean create) throws IOException {
@@ -209,12 +224,14 @@ public final class MinecraftInstaller {
             JSONArray entries = manifest.getJSONArray("versions");
             for (int i = 0; i < entries.length(); i++) {
                 JSONObject v = entries.getJSONObject(i);
-                // Stable official releases only; exclude snapshots, betas and alpha builds.
-                if (!"release".equals(v.optString("type", ""))) continue;
+                // Include every official Mojang channel; loader installers still apply
+                // their own compatibility rules and currently require stable releases.
+                String type = v.optString("type", "");
+                if (!isSupportedOfficialVersionType(type)) continue;
                 String id = v.optString("id", "");
                 String url = v.optString("url", "");
                 if (!isSafeVersionId(id) || !url.startsWith("https://")) continue;
-                result.add(new VersionInfo(id, "release", url));
+                result.add(new VersionInfo(id, type, url));
             }
         } else {
             progress("جارٍ فحص الإصدارات المثبتة محلياً...");
@@ -238,7 +255,8 @@ public final class MinecraftInstaller {
                     boolean loaderProfile = fabricProfile || quiltProfile;
                     JSONObject downloads = local.optJSONObject("downloads");
                     boolean hasOwnClient = downloads != null && downloads.has("client");
-                    if (!loaderProfile && (!"release".equals(local.optString("type", ""))
+                    String localVersionType = local.optString("type", "");
+                    if (!loaderProfile && (!isSupportedOfficialVersionType(localVersionType)
                             || !hasOwnClient)) continue;
                     boolean exists = false;
                     for (VersionInfo item : result) {
@@ -246,7 +264,7 @@ public final class MinecraftInstaller {
                     }
                     if (!exists) {
                         String localType = fabricProfile ? "fabric"
-                                : quiltProfile ? "quilt" : "release";
+                                : quiltProfile ? "quilt" : localVersionType;
                         result.add(new VersionInfo(dir.getName(), localType, ""));
                     }
                 } catch (Exception ignored) {
