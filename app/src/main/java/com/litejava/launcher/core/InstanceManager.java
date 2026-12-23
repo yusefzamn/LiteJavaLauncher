@@ -473,23 +473,45 @@ public final class InstanceManager {
     }
 
     private static void writeMetadata(File root, JSONObject metadata) throws IOException {
-        File target = new File(root, "instance.json");
-        File temporary = new File(root, "instance.json.tmp");
-        if (!temporary.getAbsoluteFile().equals(temporary.getCanonicalFile())
-                && !temporary.delete()) {
-            throw new IOException("Cannot remove linked metadata temporary file");
+        File safeRoot = root.getAbsoluteFile();
+        if (!safeRoot.equals(safeRoot.getCanonicalFile()) || !safeRoot.isDirectory()) {
+            throw new IOException("Profile metadata root is not safe");
+        }
+        File target = new File(safeRoot, "instance.json").getAbsoluteFile();
+        File temporary = new File(safeRoot, "instance.json.tmp").getAbsoluteFile();
+        if (!target.equals(target.getCanonicalFile())) {
+            throw new IOException("Profile metadata target is a symbolic link");
+        }
+        if (!temporary.equals(temporary.getCanonicalFile())) {
+            throw new IOException("Profile metadata temporary file is a symbolic link");
         }
         byte[] bytes = (metadata.toString(2) + "\n").getBytes(StandardCharsets.UTF_8);
-        try (FileOutputStream out = new FileOutputStream(temporary)) {
+        try (FileOutputStream out = new FileOutputStream(temporary, false)) {
             out.write(bytes);
+            out.flush();
             out.getFD().sync();
+        } catch (IOException writeError) {
+            if (temporary.exists() && !temporary.delete()) {
+                writeError.addSuppressed(new IOException("Cannot delete incomplete metadata temporary file"));
+            }
+            throw writeError;
         }
-        if (!target.getAbsoluteFile().equals(target.getCanonicalFile())) {
-            if (!target.delete()) throw new IOException("Cannot remove linked profile metadata");
-        } else if (target.exists() && !target.delete()) {
-            throw new IOException("Cannot replace metadata");
+        try {
+            if (!safeRoot.equals(safeRoot.getCanonicalFile())
+                    || !target.equals(target.getCanonicalFile())
+                    || !temporary.equals(temporary.getCanonicalFile())) {
+                throw new IOException("Profile metadata path changed before publication");
+            }
+            android.system.Os.rename(temporary.getAbsolutePath(), target.getAbsolutePath());
+        } catch (android.system.ErrnoException renameError) {
+            if (temporary.exists() && !temporary.delete()) {
+                renameError.addSuppressed(new IOException("Cannot delete unpublished metadata file"));
+            }
+            throw new IOException("Cannot atomically publish profile metadata", renameError);
+        } catch (IOException validationError) {
+            if (temporary.exists()) temporary.delete();
+            throw validationError;
         }
-        if (!temporary.renameTo(target)) throw new IOException("Cannot finalize profile metadata");
     }
 
     private static JSONObject readMetadata(File root) throws IOException {
