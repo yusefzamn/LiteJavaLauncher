@@ -2040,21 +2040,19 @@ public class MainActivity extends Activity {
                 }
             }
         }
-        // Persisted profile selection is authoritative while the versions list is loading.
         if (selectedId.isEmpty()) selectedId = profileString("minecraftVersion", "").trim();
         if (selectedId.isEmpty() && !selectedText.isEmpty()) {
             String candidate = selectedText.split("\\s+·\\s+", 2)[0].trim();
             if (candidate.matches("[A-Za-z0-9._+-]{1,128}")) selectedId = candidate;
         }
         if (selectedId.isEmpty()) return "";
-
         if (isPlainMinecraftVersionId(selectedId)) return selectedId;
         try {
             JSONObject metadata = readSharedVersionMetadata(selectedId);
             String parent = metadata.optString("inheritsFrom", "").trim();
-            if (isPlainMinecraftVersionId(parent) && hasValidVanillaParent(metadata)) {
-                return parent;
-            }
+            // This path is used only to filter remote catalogue results. A Fabric/Quilt
+            // profile's inherited ID is enough; installing the parent JAR is a launch task.
+            if (isPlainMinecraftVersionId(parent)) return parent;
         } catch (Exception ignored) { }
         return "";
     }
@@ -2070,6 +2068,8 @@ public class MainActivity extends Activity {
     // ---------- Cosmetic library: offline-friendly local PNG collection ----------
 
     private void showCosmeticLibrary(String category) {
+        openCosmeticCatalogType = "";
+        cosmeticCatalogRequestSequence++;
         if (libraryScreenContent == null || cosmeticLibraryManager == null) return;
         final String type = CosmeticLibraryManager.SKINS.equals(category)
                 ? CosmeticLibraryManager.SKINS : CosmeticLibraryManager.CAPES;
@@ -4520,6 +4520,17 @@ public class MainActivity extends Activity {
         if (busy) return;
         final MinecraftInstaller.VersionInfo choice = selectedVersion();
         if (choice == null) {
+            String selectedId = profileString("minecraftVersion", "");
+            try {
+                String detected = detectInstalledLoader(readSharedVersionMetadata(selectedId));
+                if ("forge".equals(detected) || "neoforge".equals(detected)) {
+                    Toast.makeText(this,
+                            "الإصدار ظاهر في القائمة، لكن تشغيل " + detected
+                                    + " لسه مش متاح في مسار التشغيل الحالي.",
+                            Toast.LENGTH_LONG).show();
+                    return;
+                }
+            } catch (Exception ignored) { }
             Toast.makeText(this, "اختر إصداراً من القائمة أولاً", Toast.LENGTH_LONG).show();
             return;
         }
