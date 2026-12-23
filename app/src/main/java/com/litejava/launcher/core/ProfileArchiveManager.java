@@ -107,7 +107,11 @@ public final class ProfileArchiveManager {
             throw new IllegalArgumentException("source and instancesRoot are required");
         }
         validateId(newId);
+        File requestedRoot = instancesRoot.getAbsoluteFile();
         File root = instancesRoot.getCanonicalFile();
+        if (!requestedRoot.equals(root)) {
+            throw new IOException("Symbolic links are not allowed for the instances archive root");
+        }
         if (!root.isDirectory() && !root.mkdirs()) {
             throw new IOException("Cannot create instances directory");
         }
