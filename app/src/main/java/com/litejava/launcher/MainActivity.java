@@ -3681,9 +3681,14 @@ public class MainActivity extends Activity {
     }
 
     private void confirmDeleteProfile(String profileId) {
+        String displayName = profileId;
+        try {
+            displayName = instanceManager.getMetadata(profileId).optString("name", profileId);
+        } catch (Exception ignored) { }
+        final String confirmedName = displayName;
         new AlertDialog.Builder(this)
                 .setTitle("حذف البروفايل")
-                .setMessage("هتحذف نهائيًا بروفايل " + profileId
+                .setMessage("هتحذف نهائيًا بروفايل " + confirmedName + " (" + profileId + ")"
                         + " وكل العوالم والمودات والإعدادات الموجودة جواه. مش هتقدر ترجع البيانات دي إلا لو عندك نسخة ZIP.")
                 .setNegativeButton("إلغاء", null)
                 .setPositiveButton("حذف نهائي", (dialog, which) -> {
