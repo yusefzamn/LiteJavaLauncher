@@ -2931,6 +2931,7 @@ public class MainActivity extends Activity {
                                 Toast.LENGTH_LONG).show();
                         return;
                     }
+                    final String startingSelection = prefs.getString(PREF_INSTANCE_ID, "default");
                     setBusy(true);
                     executor.execute(() -> {
                         try (InputStream inputStream = getContentResolver().openInputStream(archiveUri)) {
@@ -2938,13 +2939,20 @@ public class MainActivity extends Activity {
                             ProfileArchiveManager.importProfile(
                                     inputStream, instanceManager.getInstancesRoot(), id);
                             runOnUiThread(() -> {
-                                prefs.edit().putString(PREF_INSTANCE_ID, id).apply();
-                                appendLog("INFO", "Imported profile archive: " + id);
+                                boolean selectionUnchanged = startingSelection.equals(
+                                        prefs.getString(PREF_INSTANCE_ID, "default"));
+                                if (selectionUnchanged) {
+                                    prefs.edit().putString(PREF_INSTANCE_ID, id).apply();
+                                    applySelectedProfileSettingsToUi();
+                                }
+                                appendLogToProfile("INFO", "Imported profile archive: " + id, id);
                                 setBusy(false);
                                 Toast.makeText(this, "تم استيراد البروفايل: " + id,
                                         Toast.LENGTH_LONG).show();
-                                applySelectedProfileSettingsToUi();
-                                showProfileActions(id);
+                                if (currentPage == PAGE_PROFILES) {
+                                    if (selectionUnchanged) showProfileActions(id);
+                                    else showInstanceManager();
+                                }
                             });
                         } catch (Exception error) {
                             runOnUiThread(() -> {
