@@ -2261,67 +2261,154 @@ public class MainActivity extends Activity {
 
     private void importWorldArchive(Uri uri, String archiveName, File savesDirectory,
                                     String profileId) throws Exception {
-        String base = archiveName.substring(0, archiveName.length() - 4);
-        File target = uniqueContentTarget(savesDirectory, base);
-        File staging = new File(savesDirectory, ".import-" + java.util.UUID.randomUUID())
+        String base = archiveName == null ? "world" : archiveName;
+        if (base.toLowerCase(Locale.ROOT).endsWith(".zip")) {
+            base = base.substring(0, base.length() - 4);
+        }
+        File requestedSaves = savesDirectory.getAbsoluteFile();
+        File safeSaves = requestedSaves.getCanonicalFile();
+        if (!requestedSaves.equals(safeSaves) || !safeSaves.isDirectory()) {
+            throw new IOException("مجلد العوالم غير موجود أو غير آمن.");
+        }
+
+        File target = reserveUniqueContentDirectory(safeSaves, base);
+        File staging = new File(safeSaves, ".import-" + java.util.UUID.randomUUID())
                 .getAbsoluteFile();
-        if (!staging.getParentFile().equals(savesDirectory.getCanonicalFile())
-                || !staging.equals(staging.getCanonicalFile()) || !staging.mkdirs()) {
+        if (!staging.equals(staging.getCanonicalFile()) || !staging.mkdirs()) {
+            deleteEmptyDirectory(target);
             throw new IOException("تعذر تجهيز مجلد استيراد العالم بشكل آمن");
         }
         boolean done = false;
         try {
             Set<String> seen = new HashSet<>();
-            long total = 0;
+            long total = 0L;
             int countEntries = 0;
-            try (InputStream raw = getContentResolver().openInputStream(uri);
-                 ZipInputStream zip = new ZipInputStream(raw)) {
+            final long maxSingleFileBytes = 512L * 1024L * 1024L;
+            final long maxExpandedBytes = 1024L * 1024L * 1024L;
+            try (InputStream raw = getContentResolver().openInputStream(uri)) {
                 if (raw == null) throw new IOException("تعذر قراءة ملف العالم");
-                ZipEntry entry;
-                byte[] buffer = new byte[32768];
-                while ((entry = zip.getNextEntry()) != null) {
-                    if (++countEntries > 30000) throw new IOException("العالم يحتوي على ملفات كثيرة جدًا");
-                    String name = entry.getName();
-                    validateWorldArchivePath(name);
-                    if (!seen.add(name)) throw new IOException("ملف العالم يحتوي على مسارات مكررة");
-                    File out = new File(staging, name).getCanonicalFile();
-                    String root = staging.getCanonicalPath();
-                    if (!out.getPath().startsWith(root + File.separator) && !out.equals(staging)) {
-                        throw new IOException("مسار غير آمن داخل ZIP");
-                    }
-                    if (entry.isDirectory()) {
-                        if (!out.isDirectory() && !out.mkdirs()) throw new IOException("تعذر إنشاء مجلد");
-                    } else {
-                        File parent = out.getParentFile();
-                        if (!parent.isDirectory() && !parent.mkdirs()) throw new IOException("تعذر إنشاء مجلد");
-                        try (OutputStream output = new FileOutputStream(out)) {
-                            int n;
-                            while ((n = zip.read(buffer)) != -1) {
-                                total += n;
-                                if (total > 1024L * 1024L * 1024L) {
-                                    throw new IOException("حجم العالم بعد فك الضغط أكبر من 1 GB");
+                try (ZipInputStream zip = new ZipInputStream(raw)) {
+                    ZipEntry entry;
+                    byte[] buffer = new byte[32768];
+                    while ((entry = zip.getNextEntry()) != null) {
+                        if (++countEntries > 30000) {
+                            throw new IOException("العالم يحتوي على ملفات كثيرة جدًا");
+                        }
+                        String name = entry.getName();
+                        validateWorldArchivePath(name);
+                        if (!seen.add(name)) {
+                            throw new IOException("ملف العالم يحتوي على مسارات مكررة");
+                        }
+                        if (entry.getSize() > maxSingleFileBytes) {
+                            throw new IOException("أحد ملفات العالم أكبر من الحد المسموح.");
+                        }
+                        File requestedOut = new File(staging, name).getAbsoluteFile();
+                        File out = requestedOut.getCanonicalFile();
+                        String root = staging.getCanonicalPath();
+                        if (!requestedOut.equals(out)
+                                || (!out.getPath().startsWith(root + File.separator)
+                                && !out.equals(staging))) {
+                            throw new IOException("مسار غير آمن داخل ZIP");
+                        }
+                        if (entry.isDirectory()) {
+                            if (!out.isDirectory() && !out.mkdirs()) {
+                                throw new IOException("تعذر إنشاء مجلد");
+                            }
+                        } else {
+                            File parent = out.getParentFile();
+                            if (parent == null || !parent.getPath().startsWith(root + File.separator)) {
+                                throw new IOException("مجلد ملف العالم خارج مساحة الاستيراد.");
+                            }
+                            if (!parent.isDirectory() && !parent.mkdirs()) {
+                                throw new IOException("تعذر إنشاء مجلد");
+                            }
+                            if (!requestedOut.equals(requestedOut.getCanonicalFile())) {
+                                throw new IOException("مسار ملف العالم تغيّر أثناء فك الضغط.");
+                            }
+                            try (OutputStream output = new FileOutputStream(out)) {
+                                int n;
+                                long entryBytes = 0L;
+                                while ((n = zip.read(buffer)) != -1) {
+                                    entryBytes += n;
+                                    total += n;
+                                    if (entryBytes > maxSingleFileBytes
+                                            || total > maxExpandedBytes) {
+                                        throw new IOException("حجم العالم بعد فك الضغط أكبر من الحد المسموح.");
+                                    }
+                                    output.write(buffer, 0, n);
                                 }
-                                output.write(buffer, 0, n);
                             }
                         }
+                        zip.closeEntry();
                     }
-                    zip.closeEntry();
                 }
             }
             File worldRoot = findWorldRoot(staging);
-            if (worldRoot == null) throw new IOException("ملف ZIP مش عالم Minecraft: level.dat مش موجود");
-            if (worldRoot.equals(staging)) {
-                if (!staging.renameTo(target)) throw new IOException("تعذر حفظ العالم");
-            } else {
-                if (!worldRoot.renameTo(target)) throw new IOException("تعذر حفظ العالم");
-                deleteContentTree(staging);
+            if (worldRoot == null || !worldRoot.equals(worldRoot.getCanonicalFile())) {
+                throw new IOException("ملف ZIP مش عالم Minecraft صالح: level.dat مش موجود");
+            }
+            if (!safeSaves.equals(safeSaves.getCanonicalFile())
+                    || !target.equals(target.getCanonicalFile())
+                    || !target.isDirectory() || !isDirectoryEmpty(target)) {
+                throw new IOException("تغير مجلد الوجهة أثناء استيراد العالم.");
+            }
+            try {
+                android.system.Os.rename(worldRoot.getAbsolutePath(), target.getAbsolutePath());
+            } catch (android.system.ErrnoException renameError) {
+                throw new IOException("تعذر اعتماد العالم المستورد.", renameError);
             }
             done = true;
+            if (!worldRoot.equals(staging) && staging.exists()) {
+                try { deleteContentTree(staging); } catch (IOException ignored) { }
+            }
         } finally {
-            if (!done && staging.exists()) {
-                try { deleteContentTree(staging); } catch (Exception ignored) { }
+            if (!done) {
+                if (staging.exists()) {
+                    try { deleteContentTree(staging); } catch (Exception ignored) { }
+                }
+                deleteEmptyDirectory(target);
             }
         }
+    }
+
+    private File reserveUniqueContentDirectory(File parent, String requestedName)
+            throws IOException {
+        String name = requestedName == null ? "world" : requestedName.trim();
+        name = name.replaceAll("[^A-Za-z0-9._-]", "_");
+        if (name.isEmpty() || ".".equals(name) || "..".equals(name)) name = "world";
+        if (name.length() > 100) name = name.substring(0, 100);
+        for (int index = 0; index < 10000; index++) {
+            String candidateName = index == 0 ? name : name + "-" + index;
+            File candidate = new File(parent, candidateName).getAbsoluteFile();
+            if (!candidate.equals(candidate.getCanonicalFile())) {
+                throw new IOException("اسم مجلد العالم يشير إلى مسار غير آمن.");
+            }
+            if (candidate.mkdir()) {
+                if (!candidate.equals(candidate.getCanonicalFile())
+                        || !parent.equals(candidate.getCanonicalFile().getParentFile())) {
+                    deleteEmptyDirectory(candidate);
+                    throw new IOException("تغير مسار مجلد العالم أثناء إنشائه.");
+                }
+                return candidate;
+            }
+            if (!candidate.exists()) {
+                throw new IOException("تعذر تجهيز مجلد حفظ العالم.");
+            }
+        }
+        throw new IOException("تعذر العثور على اسم متاح لحفظ العالم.");
+    }
+
+    private boolean isDirectoryEmpty(File directory) {
+        File[] children = directory == null ? null : directory.listFiles();
+        return children != null && children.length == 0;
+    }
+
+    private void deleteEmptyDirectory(File directory) {
+        if (directory == null || !directory.isDirectory()) return;
+        if (!isDirectoryEmpty(directory)) return;
+        try {
+            if (directory.equals(directory.getCanonicalFile())) directory.delete();
+        } catch (IOException ignored) { }
     }
 
     private File findWorldRoot(File staging) {
