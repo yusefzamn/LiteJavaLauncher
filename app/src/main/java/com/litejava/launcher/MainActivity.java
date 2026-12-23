@@ -2458,11 +2458,9 @@ public class MainActivity extends Activity {
             return;
         }
         final String launchInstanceId = prefs.getString(PREF_INSTANCE_ID, "default");
-        final String launchJavaSelection = profileString("javaRuntime",
-                prefs.getString(PREF_JAVA_SELECTION, "auto"));
+        final String launchJavaSelection = profileString("javaRuntime", "auto");
         final int launchRamMb = selectedProfileRamMb();
-        final int launchScalePercent = profileInt("resolutionScalePercent",
-                prefs.getInt(PREF_SCALE_FACTOR, SCALE_DEFAULT_PERCENT));
+        final int launchScalePercent = profileInt("resolutionScalePercent", SCALE_DEFAULT_PERCENT);
         final String launchPlayerName = prefs.getString(PREF_SELECTED_OFFLINE_ACCOUNT,
                 prefs.getString(PREF_PLAYER, "Player"));
         saveProfileSetting("minecraftVersion", choice.id);
