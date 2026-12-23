@@ -440,7 +440,13 @@ public final class ProfileArchiveManager {
                 || !temporary.equals(temporary.getCanonicalFile())) {
             throw new IOException("Profile metadata path contains a symbolic link");
         }
-        byte[] bytes = (metadata.toString(2) + "\n").getBytes(StandardCharsets.UTF_8);
+        final String serializedMetadata;
+        try {
+            serializedMetadata = metadata.toString(2);
+        } catch (org.json.JSONException serializationError) {
+            throw new IOException("Cannot serialize imported profile metadata", serializationError);
+        }
+        byte[] bytes = (serializedMetadata + "\n").getBytes(StandardCharsets.UTF_8);
         try (FileOutputStream output = new FileOutputStream(temporary, false)) {
             output.write(bytes);
             output.flush();
