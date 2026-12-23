@@ -224,6 +224,7 @@ public final class JvmBridge {
     }
 
     private static boolean attempted;
+    private static File profileLaunchLogFile;
 
     private JvmBridge() {}
 
@@ -366,14 +367,35 @@ private static void installLibGl(Context context, File destDir) throws Exception
                                           String mainClass, String args, String logPath, int ramMb, String tempDir, String gameDir, String nativeLibDir);
 
     private static void appendLaunchLog(File log, String message) throws Exception {
+        writeLaunchLogFile(log, message);
+        File profileLog = profileLaunchLogFile;
+        if (profileLog != null && !profileLog.equals(log)) {
+            rotateLaunchLogFile(profileLog, 2L * 1024L * 1024L, 2);
+            writeLaunchLogFile(profileLog, message);
+        }
+    }
+
+    private static void writeLaunchLogFile(File log, String message) throws Exception {
         File parent = log.getParentFile();
         if (parent != null && !parent.isDirectory() && !parent.mkdirs()) {
             throw new IllegalStateException("تعذر إنشاء مجلد السجل: " + parent);
         }
-        try (OutputStreamWriter w =
+        try (OutputStreamWriter writer =
                      new OutputStreamWriter(new FileOutputStream(log, true), "UTF-8")) {
-            w.write("[" + System.currentTimeMillis() + "] " + message + "\n");
-            w.flush();
+            writer.write("[" + System.currentTimeMillis() + "] " + message + "\n");
+            writer.flush();
+        }
+    }
+
+    private static void rotateLaunchLogFile(File log, long maxBytes, int backups) {
+        if (log == null || !log.isFile() || log.length() < maxBytes) return;
+        File parent = log.getParentFile();
+        if (parent == null) return;
+        for (int index = backups; index >= 1; index--) {
+            File source = index == 1 ? log : new File(parent, log.getName() + "." + (index - 1));
+            File target = new File(parent, log.getName() + "." + index);
+            if (target.exists() && !target.delete()) continue;
+            if (source.exists()) source.renameTo(target);
         }
     }
 
@@ -405,6 +427,7 @@ private static void installLibGl(Context context, File destDir) throws Exception
                                                              String instanceId, String offlinePlayerName) {
         if (attempted) return "JVM: سبق تشغيله في هذه الجلسة.";
         attempted = true;
+        profileLaunchLogFile = null;
 
         File log = new File(android.os.Environment.getExternalStorageDirectory(),
                 "LiteJavaLauncher/jvm.log");
@@ -421,6 +444,7 @@ private static void installLibGl(Context context, File destDir) throws Exception
                 w.write("=== LiteJava launch attempt ===\n");
                 w.write("timestamp_ms=" + System.currentTimeMillis() + "\n");
                 w.write("version_id=" + versionId + "\n");
+                w.write("profile_id=" + (instanceId == null ? "" : instanceId) + "\n");
                 w.write("java_version=" + javaVersion + "\n");
                 w.write("ram_mb=" + ramMb + "\n");
                 w.write("surface_width=" + displayWidth + "\n");
@@ -474,6 +498,16 @@ private static void installLibGl(Context context, File destDir) throws Exception
                     || !profileGameDir.isDirectory()) {
                 return launchFailure(log, "مجلد البروفايل غير موجود أو غير صالح: " + instanceId);
             }
+            File profileLogsDir = new File(profileGameDir, "logs").getCanonicalFile();
+            if (!profileLogsDir.getPath().startsWith(profileGameDir.getCanonicalPath()
+                    + File.separator)) {
+                return launchFailure(log, "مسار سجل البروفايل خارج مجلده.");
+            }
+            if (!profileLogsDir.isDirectory() && !profileLogsDir.mkdirs()) {
+                return launchFailure(log, "تعذر إنشاء مجلد سجلات البروفايل: " + profileLogsDir);
+            }
+            profileLaunchLogFile = new File(profileLogsDir, "launcher.log");
+            rotateLaunchLogFile(profileLaunchLogFile, 2L * 1024L * 1024L, 2);
             appendLaunchLog(log, "INSTANCE: id=" + instanceId + " gameDir=" + profileGameDir);
             File versionDir = new File(new File(gameDir, "versions"), versionId);
 
