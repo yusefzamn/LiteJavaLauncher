@@ -856,6 +856,7 @@ public class MainActivity extends Activity {
         setBusy(true);
         tvPlayStatus.setText("جارٍ جلب إصدارات Fabric المتوافقة...");
         final String gameVersion = selected.id;
+        final String targetInstanceId = prefs.getString(PREF_INSTANCE_ID, "default");
         executor.execute(() -> {
             try {
                 FabricInstaller fabric = new FabricInstaller(createMinecraftInstaller());
@@ -874,7 +875,7 @@ public class MainActivity extends Activity {
                             .setTitle("اختار إصدار Fabric لـ " + gameVersion)
                             .setItems(labels, (dialog, which) -> {
                                 if (which >= 0 && which < loaders.size()) {
-                                    installFabricProfile(gameVersion, loaders.get(which).version);
+                                    installFabricProfile(gameVersion, loaders.get(which).version, targetInstanceId);
                                 }
                             })
                             .setNegativeButton("إلغاء", null)
@@ -892,7 +893,8 @@ public class MainActivity extends Activity {
         });
     }
 
-    private void installFabricProfile(String gameVersion, String loaderVersion) {
+    private void installFabricProfile(String gameVersion, String loaderVersion,
+                                      String targetInstanceId) {
         setBusy(true);
         tvPlayStatus.setText("جارٍ تثبيت Fabric لـ Minecraft " + gameVersion + "...");
         executor.execute(() -> {
@@ -901,28 +903,37 @@ public class MainActivity extends Activity {
                 String profileId = new FabricInstaller(installer).install(
                         gameVersion, loaderVersion);
                 runOnUiThread(() -> {
-                    String activeInstance = prefs.getString(PREF_INSTANCE_ID, "default");
                     try {
-                        JSONObject activeMetadata = instanceManager.getMetadata(activeInstance);
-                        instanceManager.updateMetadata(activeInstance,
-                                activeMetadata.optString("name", activeInstance),
+                        JSONObject targetMetadata = instanceManager.getMetadata(targetInstanceId);
+                        instanceManager.updateMetadata(targetInstanceId,
+                                targetMetadata.optString("name", targetInstanceId),
                                 profileId, "fabric",
-                                activeMetadata.optInt("ramMb", selectedProfileRamMb()));
-                        instanceManager.setProfileSetting(activeInstance, "minecraftVersion", profileId);
+                                targetMetadata.optInt("ramMb", RAM_MIN_MB));
+                        instanceManager.setProfileSetting(targetInstanceId, "minecraftVersion", profileId);
                     } catch (Exception profileError) {
-                        appendLog("ERROR", "تعذر تحديث بيانات البروفايل بعد تثبيت Fabric: "
-                                + profileError.getMessage());
-                        Toast.makeText(this, "Fabric اتثبت لكن تعذر تحديث بيانات اللودر في البروفايل.",
+                        appendLog("ERROR", "تعذر تحديث بيانات البروفايل " + targetInstanceId
+                                + " بعد تثبيت Fabric: " + profileError.getMessage());
+                        setBusy(false);
+                        Toast.makeText(this, "Fabric اتثبت لكن تعذر تحديث البروفايل المستهدف.",
                                 Toast.LENGTH_LONG).show();
+                        return;
                     }
-                    prefs.edit().putString(PREF_MINECRAFT_VERSION, profileId).apply();
-                    versionPicker.setText(profileId, false);
-                    refreshDashboardSummary();
-                    tvPlayStatus.setText("Fabric جاهز: " + profileId);
-                    appendLog("INFO", "Fabric profile installed: " + profileId);
+
+                    boolean stillSelected = targetInstanceId.equals(
+                            prefs.getString(PREF_INSTANCE_ID, "default"));
+                    if (stillSelected) {
+                        prefs.edit().putString(PREF_MINECRAFT_VERSION, profileId).apply();
+                        versionPicker.setText(profileId, false);
+                        refreshDashboardSummary();
+                        loadVersions();
+                    }
+                    tvPlayStatus.setText("Fabric جاهز للبروفايل " + targetInstanceId + ": " + profileId);
+                    appendLog("INFO", "Fabric profile installed for instance "
+                            + targetInstanceId + ": " + profileId);
                     setBusy(false);
-                    loadVersions();
-                    Toast.makeText(this, "تم تثبيت Fabric. أضف مودات متوافقة من إدارة المودات.",
+                    Toast.makeText(this, stillSelected
+                                    ? "تم تثبيت Fabric. أضف مودات متوافقة من إدارة المودات."
+                                    : "تم تثبيت Fabric للبروفايل الذي بدأت منه العملية.",
                             Toast.LENGTH_LONG).show();
                 });
             } catch (Exception error) {
