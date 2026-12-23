@@ -70,8 +70,8 @@ public final class InstanceManager {
                                             int ramMb) throws IOException {
         validateId(id);
         String cleanName = name == null || name.trim().isEmpty() ? id : name.trim();
-        if (cleanName.length() > 80) {
-            throw new IllegalArgumentException("Profile name must contain 1 to 80 characters");
+        if (cleanName.length() > 80 || containsControlCharacters(cleanName)) {
+            throw new IllegalArgumentException("Profile name must contain 1 to 80 printable characters");
         }
         String cleanVersion = minecraftVersion == null ? "" : minecraftVersion.trim();
         if (!cleanVersion.isEmpty()
@@ -268,8 +268,9 @@ public final class InstanceManager {
         File root = instanceRoot(id);
         if (!root.isDirectory()) throw new IOException("Profile does not exist");
         String cleanName = name == null ? "" : name.trim();
-        if (cleanName.isEmpty() || cleanName.length() > 80) {
-            throw new IllegalArgumentException("Profile name must contain 1 to 80 characters");
+        if (cleanName.isEmpty() || cleanName.length() > 80
+                || containsControlCharacters(cleanName)) {
+            throw new IllegalArgumentException("Profile name must contain 1 to 80 printable characters");
         }
         String cleanVersion = minecraftVersion == null ? "" : minecraftVersion.trim();
         if (!cleanVersion.isEmpty()
@@ -317,7 +318,7 @@ public final class InstanceManager {
                     || "21".equals(v) || "25".equals(v);
         } else if ("minecraftVersion".equals(key)) {
             String v = String.valueOf(value);
-            valid = v.length() <= 64 && (v.isEmpty() || v.matches("[A-Za-z0-9._-]+"));
+            valid = v.isEmpty() || v.matches("[A-Za-z0-9._+-]{1,128}");
         } else if ("ramMb".equals(key)) {
             valid = value instanceof Integer && ((Integer) value) >= 512 && ((Integer) value) <= 8192;
         } else if ("resolutionScalePercent".equals(key)) {
@@ -363,6 +364,14 @@ public final class InstanceManager {
             throw new IOException("Symbolic links are not allowed for profile roots");
         }
         return result;
+    }
+
+    private static boolean containsControlCharacters(String value) {
+        if (value == null) return true;
+        for (int i = 0; i < value.length(); i++) {
+            if (Character.isISOControl(value.charAt(i))) return true;
+        }
+        return false;
     }
 
     private static void validateId(String id) {
