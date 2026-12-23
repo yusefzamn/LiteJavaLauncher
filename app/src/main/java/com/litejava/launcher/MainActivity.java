@@ -1879,8 +1879,13 @@ public class MainActivity extends Activity {
             return;
         }
 
-        File temporary = new File(directory, safe + ".part");
         File target = uniqueContentTarget(directory, safe);
+        File temporary = new File(directory, ".import-" + java.util.UUID.randomUUID()
+                + ".part").getAbsoluteFile();
+        if (!temporary.getParentFile().equals(directory.getCanonicalFile())
+                || !temporary.equals(temporary.getCanonicalFile())) {
+            throw new IOException("مسار الاستيراد المؤقت غير آمن");
+        }
         long total = 0;
         try (InputStream input = getContentResolver().openInputStream(uri);
              OutputStream output = new FileOutputStream(temporary)) {
