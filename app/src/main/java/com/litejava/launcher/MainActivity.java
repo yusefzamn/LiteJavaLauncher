@@ -3683,17 +3683,21 @@ public class MainActivity extends Activity {
     private void promptProfileImportName(Uri archiveUri) {
         final EditText input = new EditText(this);
         input.setSingleLine(true);
-        input.setHint("اسم جديد للبروفايل (إنجليزي أو أرقام)");
+        input.setFilters(new android.text.InputFilter[] {
+                new android.text.InputFilter.LengthFilter(80)
+        });
+        input.setHint("اسم البروفايل الجديد (إنجليزي أو أرقام)");
         new AlertDialog.Builder(this)
                 .setTitle("استيراد بروفايل")
-                .setMessage("هيتم استيراد بيانات اللعبة فقط، من غير تنزيل مكتبات أو Java من جديد.")
+                .setMessage("الاسم ده هيظهر في قائمة البروفايلات. هيتم استيراد بيانات اللعبة فقط من غير تنزيل مكتبات أو Java من جديد.")
                 .setView(input)
                 .setNegativeButton("إلغاء", null)
                 .setPositiveButton("استيراد", (dialog, which) -> {
                     String name = input.getText().toString().trim();
                     String id = name.toLowerCase(Locale.ROOT).replaceAll("[^a-z0-9._-]+", "-")
                             .replaceAll("^-+|-+$", "");
-                    if (id.isEmpty() || !id.matches("[a-z0-9][a-z0-9._-]{0,63}")) {
+                    if (name.isEmpty() || name.length() > 80 || containsControlCharacters(name)
+                            || id.isEmpty() || !id.matches("[a-z0-9][a-z0-9._-]{0,63}")) {
                         Toast.makeText(this, "اكتب اسم صالح من حروف إنجليزية أو أرقام.",
                                 Toast.LENGTH_LONG).show();
                         return;
@@ -3704,7 +3708,7 @@ public class MainActivity extends Activity {
                         try (InputStream inputStream = getContentResolver().openInputStream(archiveUri)) {
                             if (inputStream == null) throw new IOException("تعذر قراءة ملف ZIP.");
                             ProfileArchiveManager.importProfile(
-                                    inputStream, instanceManager.getInstancesRoot(), id);
+                                    inputStream, instanceManager.getInstancesRoot(), id, name);
                             postToUi(() -> {
                                 boolean selectionUnchanged = startingSelection.equals(
                                         prefs.getString(PREF_INSTANCE_ID, "default"));
