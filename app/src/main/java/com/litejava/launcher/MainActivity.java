@@ -2985,7 +2985,12 @@ public class MainActivity extends Activity {
                 || !temporary.equals(temporary.getCanonicalFile())) {
             throw new IOException("مسار بيانات صور المحتوى غير آمن.");
         }
-        byte[] bytes = (root.toString(2) + "\n").getBytes("UTF-8");
+        final byte[] bytes;
+        try {
+            bytes = (root.toString(2) + "\n").getBytes("UTF-8");
+        } catch (org.json.JSONException serializationError) {
+            throw new IOException("تعذر تجهيز بيانات صور المحتوى للحفظ.", serializationError);
+        }
         try (FileOutputStream output = new FileOutputStream(temporary, false)) {
             output.write(bytes);
             output.flush();
