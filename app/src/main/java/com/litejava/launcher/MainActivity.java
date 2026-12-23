@@ -920,7 +920,7 @@ public class MainActivity extends Activity {
         final String[] types = {"mods", "resourcepacks", "shaderpacks", "saves"};
         final String[] titles = {"المودات", "حزم الموارد", "الشيدرز", "العوالم والخرائط"};
         final String[] subtitles = {
-                "إضافات اللعب • ملفات Fabric بصيغة JAR",
+                "إضافات لعب متوافقة مع اللودر الحالي",
                 "خامات وأصوات وشكل جديد للعبة",
                 "إضاءة ومؤثرات بصرية للعوالم",
                 "عوالمك المحفوظة والخرائط الخاصة"
@@ -1443,8 +1443,9 @@ public class MainActivity extends Activity {
 
         try (ZipFile zip = new ZipFile(temporary)) {
             validateContentZip(zip);
-            if ("mods".equals(type) && zip.getEntry("fabric.mod.json") == null) {
-                throw new IOException("الملف مش مود Fabric صالح: fabric.mod.json مش موجود.");
+            if ("mods".equals(type) && !hasCompatibleModDescriptor(zip, currentProfileLoader())) {
+                throw new IOException("ملف المود مش متوافق مع لودر البروفايل الحالي: "
+                        + currentProfileLoader() + ".");
             }
             if ("resourcepacks".equals(type) && zip.getEntry("pack.mcmeta") == null) {
                 throw new IOException("ملف الموارد مش صالح: pack.mcmeta مش موجود.");
@@ -1460,6 +1461,19 @@ public class MainActivity extends Activity {
             temporary.delete();
             throw new IOException("تعذر حفظ الملف في مجلد " + type);
         }
+    }
+
+    private boolean hasCompatibleModDescriptor(ZipFile zip, String loader) {
+        if ("fabric".equals(loader)) return zip.getEntry("fabric.mod.json") != null;
+        if ("quilt".equals(loader)) {
+            return zip.getEntry("quilt.mod.json") != null
+                    || zip.getEntry("fabric.mod.json") != null;
+        }
+        if ("forge".equals(loader)) return zip.getEntry("META-INF/mods.toml") != null;
+        if ("neoforge".equals(loader)) {
+            return zip.getEntry("META-INF/neoforge.mods.toml") != null;
+        }
+        return false;
     }
 
     private void validateContentZip(ZipFile zip) throws IOException {
