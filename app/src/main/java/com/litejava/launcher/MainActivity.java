@@ -2060,6 +2060,14 @@ public class MainActivity extends Activity {
                                       String loader) throws Exception {
         String original = queryDisplayName(uri);
         String safe = original == null ? "content" : original.replaceAll("[^A-Za-z0-9._-]", "_");
+        if (safe.isEmpty() || ".".equals(safe) || "..".equals(safe)) safe = "content";
+        if (safe.length() > 180) {
+            int dot = safe.lastIndexOf('.');
+            String extension = dot > 0 ? safe.substring(dot) : "";
+            String stem = dot > 0 ? safe.substring(0, dot) : safe;
+            int keep = Math.max(1, 180 - extension.length());
+            safe = stem.substring(0, Math.min(stem.length(), keep)) + extension;
+        }
         String lower = safe.toLowerCase(Locale.ROOT);
         if ("mods".equals(type)) {
             if (!lower.endsWith(".jar")) throw new IOException("المود لازم يكون ملف JAR.");
@@ -2078,6 +2086,9 @@ public class MainActivity extends Activity {
         }
         directory = canonicalDirectory;
         if (!directory.isDirectory() && !directory.mkdirs()) throw new IOException("تعذر إنشاء المجلد");
+        if (!directory.isDirectory() || !directory.equals(directory.getCanonicalFile())) {
+            throw new IOException("مجلد المحتوى تغيّر أو أصبح غير آمن.");
+        }
         if ("saves".equals(type)) {
             importWorldArchive(uri, safe, directory, profileId);
             return;
