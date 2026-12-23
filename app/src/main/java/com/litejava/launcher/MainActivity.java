@@ -37,6 +37,7 @@ import android.text.TextWatcher;
 import com.litejava.launcher.core.PathManager;
 import com.litejava.launcher.core.InstanceManager;
 import com.litejava.launcher.core.ProfileArchiveManager;
+import com.litejava.launcher.core.CosmeticLibraryManager;
 import com.litejava.launcher.minecraft.AutoRuntimeInstaller;
 import com.litejava.launcher.minecraft.MinecraftInstaller;
 import com.litejava.launcher.minecraft.RuntimeProbe;
