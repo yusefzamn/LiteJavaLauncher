@@ -88,10 +88,6 @@ public final class FabricInstaller {
         minecraft.installLibraries(profile, profileId);
         writeAtomically(new File(versionDir, profileId + ".json"), profile.toString());
 
-        File mods = new File(gameDir, "mods");
-        if (!mods.isDirectory() && !mods.mkdirs()) {
-            throw new IOException("تعذر إنشاء مجلد المودات.");
-        }
         return profileId;
     }
 
@@ -113,10 +109,6 @@ public final class FabricInstaller {
         minecraft.installVersion(resolveOfficialVersion(parent));
         minecraft.installLibraries(profile, profileId);
 
-        File mods = new File(gameDir, "mods");
-        if (!mods.isDirectory() && !mods.mkdirs()) {
-            throw new IOException("تعذر إنشاء مجلد المودات.");
-        }
     }
 
     private MinecraftInstaller.VersionInfo resolveOfficialVersion(String versionId)
