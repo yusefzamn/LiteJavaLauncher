@@ -15,6 +15,7 @@ import android.os.Build;
 import android.os.Bundle;
 import android.provider.OpenableColumns;
 import android.view.View;
+import android.view.Gravity;
 import android.widget.ArrayAdapter;
 import android.widget.AdapterView;
 import android.widget.AutoCompleteTextView;
@@ -550,7 +551,7 @@ public class MainActivity extends Activity {
         for (Button tab : tabs) {
             boolean active = tab == selected;
             tab.setBackgroundResource(active
-                    ? R.drawable.bg_btn_primary : R.drawable.bg_btn_secondary);
+                    ? R.drawable.bg_nav_selected : R.drawable.bg_nav_idle);
             tab.setTextColor(active ? 0xFFC9F5D5 : 0xFF9EB5A5);
             tab.setAlpha(active ? 1.0f : 0.84f);
         }
@@ -775,18 +776,115 @@ public class MainActivity extends Activity {
     }
 
 
+    private int uiDp(int value) {
+        return (int) (value * getResources().getDisplayMetrics().density + 0.5f);
+    }
+
+    private LinearLayout createLauncherPickerCard(String glyph, String title, String subtitle) {
+        LinearLayout card = new LinearLayout(this);
+        card.setOrientation(LinearLayout.HORIZONTAL);
+        card.setGravity(Gravity.CENTER_VERTICAL);
+        card.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);
+        card.setPadding(uiDp(13), uiDp(12), uiDp(13), uiDp(12));
+        card.setBackgroundResource(R.drawable.bg_dashboard_tile);
+        card.setClickable(true);
+        card.setFocusable(true);
+
+        TextView icon = new TextView(this);
+        icon.setText(glyph);
+        icon.setTextSize(24);
+        icon.setGravity(Gravity.CENTER);
+        icon.setTextColor(0xFFD5F5DF);
+        icon.setBackgroundResource(R.drawable.bg_nav_selected);
+        LinearLayout.LayoutParams iconParams =
+                new LinearLayout.LayoutParams(uiDp(48), uiDp(48));
+        iconParams.setMargins(0, 0, uiDp(12), 0);
+        card.addView(icon, iconParams);
+
+        LinearLayout labels = new LinearLayout(this);
+        labels.setOrientation(LinearLayout.VERTICAL);
+        labels.setGravity(Gravity.CENTER_VERTICAL);
+        TextView heading = new TextView(this);
+        heading.setText(title);
+        heading.setTextColor(0xFFF1F8F2);
+        heading.setTextSize(14);
+        heading.setTypeface(android.graphics.Typeface.DEFAULT, android.graphics.Typeface.BOLD);
+        TextView detail = new TextView(this);
+        detail.setText(subtitle);
+        detail.setTextColor(0xFF9FB5A4);
+        detail.setTextSize(11);
+        detail.setMaxLines(2);
+        detail.setEllipsize(android.text.TextUtils.TruncateAt.END);
+        LinearLayout.LayoutParams detailParams =
+                new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT,
+                        LinearLayout.LayoutParams.WRAP_CONTENT);
+        detailParams.topMargin = uiDp(4);
+        labels.addView(heading);
+        labels.addView(detail, detailParams);
+        card.addView(labels, new LinearLayout.LayoutParams(0,
+                LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
+        return card;
+    }
+
+    private void addPickerCardGap(LinearLayout parent) {
+        parent.addView(new View(this), new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, uiDp(9)));
+    }
+
     // ---------- V2 Content Hub: profile-scoped mods, packs, shaders and worlds ----------
 
     private void showContentHub() {
-        final String[] labels = {"المودات (Fabric)", "حزم الموارد", "الشيدرز", "العوالم والخرائط"};
         final String[] types = {"mods", "resourcepacks", "shaderpacks", "saves"};
-        new AlertDialog.Builder(this)
+        final String[] titles = {"المودات", "حزم الموارد", "الشيدرز", "العوالم والخرائط"};
+        final String[] subtitles = {
+                "إضافات اللعب • ملفات Fabric بصيغة JAR",
+                "غيّر شكل الخامات والأصوات داخل اللعبة",
+                "إضاءة ومؤثرات بصرية للعوالم",
+                "عوالمك المحفوظة وخرائطك الخاصة"
+        };
+        final String[] glyphs = {"✦", "▧", "☼", "▦"};
+
+        LinearLayout panel = new LinearLayout(this);
+        panel.setOrientation(LinearLayout.VERTICAL);
+        panel.setPadding(uiDp(16), uiDp(6), uiDp(16), uiDp(4));
+
+        TextView intro = new TextView(this);
+        intro.setText("كل إضافاتك في مكان واحد، وكل عنصر بيتحفظ جوّه البروفايل الحالي.");
+        intro.setTextColor(0xFFABC2B0);
+        intro.setTextSize(12);
+        intro.setPadding(0, 0, 0, uiDp(14));
+        panel.addView(intro);
+
+        AlertDialog dialog = new AlertDialog.Builder(this)
                 .setTitle("مركز المحتوى")
-                .setMessage("كل المحتوى بيتحفظ داخل البروفايل الحالي: "
-                        + prefs.getString(PREF_INSTANCE_ID, "default"))
-                .setItems(labels, (dialog, which) -> showContentCategory(types[which]))
                 .setNegativeButton("إغلاق", null)
-                .show();
+                .create();
+
+        for (int i = 0; i < types.length; i++) {
+            final String type = types[i];
+            LinearLayout card = createLauncherPickerCard(glyphs[i], titles[i], subtitles[i]);
+            card.setOnClickListener(v -> {
+                dialog.dismiss();
+                showContentCategory(type);
+            });
+            panel.addView(card, new LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT));
+            if (i < types.length - 1) addPickerCardGap(panel);
+        }
+
+        TextView footer = new TextView(this);
+        footer.setText("البروفايل الحالي: " + prefs.getString(PREF_INSTANCE_ID, "default"));
+        footer.setTextColor(0xFF80D99A);
+        footer.setTextSize(11);
+        footer.setPadding(0, uiDp(13), 0, uiDp(3));
+        panel.addView(footer);
+
+        ScrollView scroll = new ScrollView(this);
+        scroll.setFillViewport(false);
+        scroll.setClipToPadding(false);
+        scroll.addView(panel);
+        dialog.setView(scroll, uiDp(18), uiDp(6), uiDp(18), uiDp(8));
+        dialog.show();
     }
 
     private File getProfileContentDirectory(String type) throws IOException {
@@ -1705,28 +1803,67 @@ public class MainActivity extends Activity {
         try {
             List<String> ids = instanceManager.listInstanceIds();
             String selected = prefs.getString(PREF_INSTANCE_ID, "default");
-            String[] labels = new String[ids.size()];
-            for (int i = 0; i < ids.size(); i++) {
-                org.json.JSONObject meta = instanceManager.getMetadata(ids.get(i));
-                labels[i] = (ids.get(i).equals(selected) ? "✓ " : "")
-                        + meta.optString("name", ids.get(i)) + "  (" + ids.get(i) + ")";
-            }
-            new AlertDialog.Builder(this)
-                    .setTitle("بروفايلات اللعبة")
-                    .setMessage("اختار بروفايل لإدارته، أو أنشئ واحد جديد أو استورد نسخة ZIP.")
-                    .setItems(labels, (dialog, which) -> {
-                        String id = ids.get(which);
-                        prefs.edit().putString(PREF_INSTANCE_ID, id).apply();
-                        applySelectedProfileSettingsToUi();
-                        refreshDashboardSummary();
-                        appendLog("INFO", "تم اختيار البروفايل: " + id);
-                        Toast.makeText(this, "البروفايل الحالي: " + id, Toast.LENGTH_SHORT).show();
-                        showProfileActions(id);
-                    })
-                    .setPositiveButton("بروفايل جديد", (dialog, which) -> promptInstanceName(false))
-                    .setNeutralButton("استيراد ZIP", (dialog, which) -> chooseProfileImport())
+
+            LinearLayout panel = new LinearLayout(this);
+            panel.setOrientation(LinearLayout.VERTICAL);
+            panel.setPadding(uiDp(16), uiDp(6), uiDp(16), uiDp(4));
+
+            TextView intro = new TextView(this);
+            intro.setText("كل بروفايل ليه إصدار وإعدادات ومجلدات مستقلة. اختار واحد عشان تدير عالمك.");
+            intro.setTextColor(0xFFABC2B0);
+            intro.setTextSize(12);
+            intro.setPadding(0, 0, 0, uiDp(14));
+            panel.addView(intro);
+
+            AlertDialog dialog = new AlertDialog.Builder(this)
+                    .setTitle("مساحات لعبك")
+                    .setPositiveButton("＋ بروفايل جديد", (d, which) -> promptInstanceName(false))
+                    .setNeutralButton("استيراد ZIP", (d, which) -> chooseProfileImport())
                     .setNegativeButton("إغلاق", null)
-                    .show();
+                    .create();
+
+            for (String id : ids) {
+                JSONObject meta = instanceManager.getMetadata(id);
+                String name = meta.optString("name", id);
+                String version = meta.optString("minecraftVersion", "");
+                String loader = meta.optString("loader", "vanilla");
+                int ram = meta.optInt("ramMb", 512);
+                boolean active = id.equals(selected);
+                String details = (version.isEmpty() ? "اختار إصدار" : "Minecraft " + version)
+                        + "  •  " + loader + "  •  " + ram + " MB RAM";
+                LinearLayout card = createLauncherPickerCard(
+                        active ? "✓" : "▣",
+                        name,
+                        details + (active ? "  •  البروفايل النشط" : ""));
+                if (active) card.setBackgroundResource(R.drawable.bg_dashboard_tile_accent);
+                card.setOnClickListener(v -> {
+                    dialog.dismiss();
+                    prefs.edit().putString(PREF_INSTANCE_ID, id).apply();
+                    applySelectedProfileSettingsToUi();
+                    appendLog("INFO", "تم اختيار البروفايل: " + id);
+                    Toast.makeText(this, "البروفايل الحالي: " + id, Toast.LENGTH_SHORT).show();
+                    showProfileActions(id);
+                });
+                panel.addView(card, new LinearLayout.LayoutParams(
+                        LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT));
+                addPickerCardGap(panel);
+            }
+
+            if (ids.isEmpty()) {
+                TextView empty = new TextView(this);
+                empty.setText("لسه مفيش بروفايلات. اعمل أول بروفايل وابدأ عالمك.");
+                empty.setTextColor(0xFFE6F3E9);
+                empty.setTextSize(13);
+                empty.setPadding(uiDp(12), uiDp(18), uiDp(12), uiDp(18));
+                panel.addView(empty);
+            }
+
+            ScrollView scroll = new ScrollView(this);
+            scroll.setFillViewport(false);
+            scroll.setClipToPadding(false);
+            scroll.addView(panel);
+            dialog.setView(scroll, uiDp(18), uiDp(6), uiDp(18), uiDp(8));
+            dialog.show();
         } catch (Exception error) {
             Toast.makeText(this, "تعذر فتح البروفايلات: " + error.getMessage(),
                     Toast.LENGTH_LONG).show();
