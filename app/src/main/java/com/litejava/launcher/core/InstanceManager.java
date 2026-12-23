@@ -113,8 +113,13 @@ public final class InstanceManager {
     }
 
     public File getGameDirectory(String id) throws IOException {
-        File game = new File(instanceRoot(id), ".minecraft").getCanonicalFile();
-        requireInside(instancesRoot, game);
+        File profileRoot = instanceRoot(id);
+        File requested = new File(profileRoot, ".minecraft");
+        File game = requested.getCanonicalFile();
+        requireInside(profileRoot, game);
+        if (!requested.getAbsoluteFile().equals(game)) {
+            throw new IOException("Symbolic links are not allowed for profile game data");
+        }
         return game;
     }
 
@@ -124,8 +129,13 @@ public final class InstanceManager {
                 && !"config".equals(contentType) && !"logs".equals(contentType)) {
             throw new IllegalArgumentException("Unsupported profile content type");
         }
-        File dir = new File(getGameDirectory(id), contentType).getCanonicalFile();
-        requireInside(instancesRoot, dir);
+        File gameRoot = getGameDirectory(id);
+        File requested = new File(gameRoot, contentType);
+        File dir = requested.getCanonicalFile();
+        requireInside(gameRoot, dir);
+        if (!requested.getAbsoluteFile().equals(dir)) {
+            throw new IOException("Symbolic links are not allowed for profile content directories");
+        }
         if (!dir.isDirectory() && !dir.mkdirs()) {
             throw new IOException("Cannot create profile content directory: " + contentType);
         }
@@ -133,11 +143,19 @@ public final class InstanceManager {
     }
 
     public synchronized List<String> listInstanceIds() {
-        File[] children = instancesRoot.listFiles(File::isDirectory);
+        File[] children = instancesRoot.listFiles();
         if (children == null) return Collections.emptyList();
         List<String> ids = new ArrayList<>();
         for (File child : children) {
-            if (new File(child, "instance.json").isFile()) ids.add(child.getName());
+            try {
+                if (!child.isDirectory()
+                        || !child.getAbsoluteFile().equals(child.getCanonicalFile())) continue;
+                File metadata = new File(child, "instance.json");
+                if (metadata.isFile()
+                        && metadata.getAbsoluteFile().equals(metadata.getCanonicalFile())) {
+                    ids.add(child.getName());
+                }
+            } catch (IOException ignored) { }
         }
         Collections.sort(ids);
         return ids;
@@ -256,8 +274,12 @@ public final class InstanceManager {
 
     private File instanceRoot(String id) throws IOException {
         validateId(id);
-        File result = new File(instancesRoot, id).getCanonicalFile();
+        File absolute = new File(instancesRoot, id).getAbsoluteFile();
+        File result = absolute.getCanonicalFile();
         requireInside(instancesRoot, result);
+        if (!absolute.equals(result)) {
+            throw new IOException("Symbolic links are not allowed for profile roots");
+        }
         return result;
     }
 
