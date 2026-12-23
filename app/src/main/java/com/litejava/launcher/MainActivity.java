@@ -1748,7 +1748,8 @@ public class MainActivity extends Activity {
                             targetProfileId);
                     Toast.makeText(this, "تم تثبيت " + installed.size() + " ملف في البروفايل "
                             + targetProfileId + " بنجاح.", Toast.LENGTH_LONG).show();
-                    if (targetProfileId.equals(prefs.getString(PREF_INSTANCE_ID, "default"))) {
+                    if (targetProfileId.equals(prefs.getString(PREF_INSTANCE_ID, "default"))
+                            && currentPage == PAGE_CONTENT) {
                         showContentCategory(contentType);
                     }
                 });
@@ -3314,7 +3315,8 @@ public class MainActivity extends Activity {
                                     + queryDisplayName(uri), profileId);
                             Toast.makeText(this, "تمت إضافة المحتوى للبروفايل " + profileId + ".",
                                     Toast.LENGTH_LONG).show();
-                            if (profileId.equals(prefs.getString(PREF_INSTANCE_ID, "default"))) {
+                            if (profileId.equals(prefs.getString(PREF_INSTANCE_ID, "default"))
+                                    && currentPage == PAGE_CONTENT) {
                                 showContentCategory(type);
                             }
                         });
