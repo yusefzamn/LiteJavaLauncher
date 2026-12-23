@@ -32,6 +32,8 @@ public final class MinecraftInstaller {
             String label;
             if ("fabric".equals(type)) label = "Fabric";
             else if ("quilt".equals(type)) label = "Quilt";
+            else if ("forge".equals(type)) label = "Forge";
+            else if ("neoforge".equals(type)) label = "NeoForge";
             else if ("release".equals(type)) label = "إصدار رسمي";
             else if ("snapshot".equals(type)) label = "Snapshot";
             else if ("old_beta".equals(type)) label = "Beta قديم";
@@ -187,6 +189,39 @@ public final class MinecraftInstaller {
         return requested;
     }
 
+    private static boolean isForgeProfile(JSONObject metadata) {
+        if (metadata == null) return false;
+        String mainClass = metadata.optString("mainClass", "").toLowerCase(Locale.ROOT);
+        if (mainClass.contains("net.minecraftforge.")) return true;
+        JSONArray libraries = metadata.optJSONArray("libraries");
+        if (libraries == null) return false;
+        for (int i = 0; i < libraries.length(); i++) {
+            JSONObject library = libraries.optJSONObject(i);
+            if (library == null) continue;
+            String name = library.optString("name", "").toLowerCase(Locale.ROOT);
+            if (name.startsWith("net.minecraftforge:forge:")
+                    || name.startsWith("net.minecraftforge:fml")
+                    || name.startsWith("net.minecraftforge:fmlloader:")) return true;
+        }
+        return false;
+    }
+
+    private static boolean isNeoForgeProfile(JSONObject metadata) {
+        if (metadata == null) return false;
+        String mainClass = metadata.optString("mainClass", "").toLowerCase(Locale.ROOT);
+        if (mainClass.contains("net.neoforged.")) return true;
+        JSONArray libraries = metadata.optJSONArray("libraries");
+        if (libraries == null) return false;
+        for (int i = 0; i < libraries.length(); i++) {
+            JSONObject library = libraries.optJSONObject(i);
+            if (library == null) continue;
+            String name = library.optString("name", "").toLowerCase(Locale.ROOT);
+            if (name.startsWith("net.neoforged:neoforge:")
+                    || name.startsWith("net.neoforged:fancymodloader")) return true;
+        }
+        return false;
+    }
+
     /** Returns Mojang versions plus valid versions already present on local storage. */
     public List<VersionInfo> listAllVersions() throws Exception {
         List<VersionInfo> result = new ArrayList<>();
@@ -252,7 +287,10 @@ public final class MinecraftInstaller {
                     // Fabric and Quilt profiles inherit their client JAR from vanilla.
                     boolean fabricProfile = isFabricProfile(local);
                     boolean quiltProfile = QuiltInstaller.isQuiltProfile(local);
-                    boolean loaderProfile = fabricProfile || quiltProfile;
+                    boolean forgeProfile = isForgeProfile(local);
+                    boolean neoForgeProfile = isNeoForgeProfile(local);
+                    boolean loaderProfile = fabricProfile || quiltProfile
+                            || forgeProfile || neoForgeProfile;
                     JSONObject downloads = local.optJSONObject("downloads");
                     boolean hasOwnClient = downloads != null && downloads.has("client");
                     String localVersionType = local.optString("type", "");
@@ -264,7 +302,9 @@ public final class MinecraftInstaller {
                     }
                     if (!exists) {
                         String localType = fabricProfile ? "fabric"
-                                : quiltProfile ? "quilt" : localVersionType;
+                                : quiltProfile ? "quilt"
+                                : forgeProfile ? "forge"
+                                : neoForgeProfile ? "neoforge" : localVersionType;
                         result.add(new VersionInfo(dir.getName(), localType, ""));
                     }
                 } catch (Exception ignored) {
