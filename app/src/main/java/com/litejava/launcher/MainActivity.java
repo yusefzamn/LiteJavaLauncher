@@ -3411,7 +3411,7 @@ public class MainActivity extends Activity {
     private void exportLogTo(Uri uri, String profileId) {
         try (OutputStream out = getContentResolver().openOutputStream(uri)) {
             if (out == null) throw new IOException("تعذر فتح ملف الحفظ");
-            out.write(("LiteJavaLauncher diagnostics\\nProfile: " + profileId + "\\n")
+            out.write(("LiteJavaLauncher diagnostics\nProfile: " + profileId + "\n")
                     .getBytes("UTF-8"));
 
             int exported = 0;
@@ -3448,7 +3448,7 @@ public class MainActivity extends Activity {
 
     private boolean copyDiagnosticFile(OutputStream out, String title, File file) throws IOException {
         if (file == null || !file.isFile()) return false;
-        out.write(("\\n\\n===== " + title + " =====\\n").getBytes("UTF-8"));
+        out.write(("\n\n===== " + title + " =====\n").getBytes("UTF-8"));
         out.write(readSanitizedTail(file, 500, 48000).getBytes("UTF-8"));
         return true;
     }
@@ -3457,18 +3457,18 @@ public class MainActivity extends Activity {
         if (source == null || source.isEmpty()) return "";
         String[] lines = source.split("\\r?\\n", -1);
         StringBuilder result = new StringBuilder();
-        for (String line : lines) result.append(sanitizeDiagnosticLine(line)).append('\\n');
+        for (String line : lines) result.append(sanitizeDiagnosticLine(line)).append('\n');
         return result.toString();
     }
 
     private String sanitizeDiagnosticLine(String line) {
-        if (line.matches("(?i).*(access[_-]?token|refresh[_-]?token|client[_-]?secret|api[_-]?key|authorization|password|passwd|bearer|cookie|set-cookie)\\\\s*[:=].*")) {
+        if (line.matches("(?i).*(access[_-]?token|refresh[_-]?token|client[_-]?secret|api[_-]?key|authorization|password|passwd|bearer|cookie|set-cookie)\\s*[:=].*")) {
             return "[REDACTED: sensitive value]";
         }
-        return line.replaceAll("(?i)((?:access|refresh)[_-]?token|client[_-]?secret|api[_-]?key|password|passwd|authorization|cookie)=([^&\\\\s]+)", "$1=[REDACTED]")
-                .replaceAll("(?i)(--(?:access|refresh)[_-]?token\\\\s+)\\\\S+", "$1[REDACTED]")
-                .replaceAll("(?i)Bearer\\\\s+[A-Za-z0-9._~+/=-]+", "Bearer [REDACTED]")
-                .replaceAll("[A-Z0-9._%+-]+@[A-Z0-9.-]+\\\\.[A-Z]{2,}", "[EMAIL REDACTED]");
+        return line.replaceAll("(?i)((?:access|refresh)[_-]?token|client[_-]?secret|api[_-]?key|password|passwd|authorization|cookie)=([^&\\s]+)", "$1=[REDACTED]")
+                .replaceAll("(?i)(--(?:access|refresh)[_-]?token\\s+)\\S+", "$1[REDACTED]")
+                .replaceAll("(?i)Bearer\\s+[A-Za-z0-9._~+/=-]+", "Bearer [REDACTED]")
+                .replaceAll("[A-Z0-9._%+-]+@[A-Z0-9.-]+\\.[A-Z]{2,}", "[EMAIL REDACTED]");
     }
 
     private boolean copySanitizedDiagnosticFile(OutputStream out, String title, File file,
