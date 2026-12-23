@@ -48,6 +48,10 @@ public final class MinecraftInstaller {
         }
     }
 
+    private static boolean isSafeVersionId(String id) {
+        return id != null && id.matches("[A-Za-z0-9._+-]{1,128}");
+    }
+
     /** Returns Mojang versions plus valid versions already present on local storage. */
     public List<VersionInfo> listAllVersions() throws Exception {
         List<VersionInfo> result = new ArrayList<>();
@@ -87,8 +91,10 @@ public final class MinecraftInstaller {
                 JSONObject v = entries.getJSONObject(i);
                 // Stable official releases only; exclude snapshots, betas and alpha builds.
                 if (!"release".equals(v.optString("type", ""))) continue;
-                result.add(new VersionInfo(v.getString("id"),
-                        "release", v.getString("url")));
+                String id = v.optString("id", "");
+                String url = v.optString("url", "");
+                if (!isSafeVersionId(id) || !url.startsWith("https://")) continue;
+                result.add(new VersionInfo(id, "release", url));
             }
         } else {
             progress("جارٍ فحص الإصدارات المثبتة محلياً...");
@@ -98,9 +104,12 @@ public final class MinecraftInstaller {
         File[] localDirs = versionsDir.listFiles();
         if (localDirs != null) {
             for (File dir : localDirs) {
-                if (!dir.isDirectory()) continue;
-                File jsonFile = new File(dir, dir.getName() + ".json");
-                if (!jsonFile.isFile()) continue;
+                String localId = dir.getName();
+                if (!isSafeVersionId(localId) || !dir.isDirectory()
+                        || !dir.getAbsoluteFile().equals(dir.getCanonicalFile())) continue;
+                File jsonFile = new File(dir, localId + ".json");
+                if (!jsonFile.isFile()
+                        || !jsonFile.getAbsoluteFile().equals(jsonFile.getCanonicalFile())) continue;
                 try {
                     JSONObject local = new JSONObject(readText(jsonFile));
                     // Fabric and Quilt profiles inherit their client JAR from vanilla.
@@ -150,6 +159,9 @@ public final class MinecraftInstaller {
      */
     public int getDeclaredJavaMajorVersion(VersionInfo version) throws Exception {
         if (version == null) throw new IllegalArgumentException("اختر إصداراً أولاً.");
+        if (!isSafeVersionId(version.id)) {
+            throw new IllegalArgumentException("معرّف إصدار Minecraft غير صالح.");
+        }
         File versionDir = new File(new File(gameDir, "versions"), version.id);
         File metadataFile = new File(versionDir, version.id + ".json");
         JSONObject metadata = null;
@@ -190,7 +202,7 @@ public final class MinecraftInstaller {
 
     public String installVersion(VersionInfo version) throws Exception {
         if (version == null) throw new IllegalArgumentException("اختر إصداراً أولاً.");
-        if (version.id == null || !version.id.matches("[A-Za-z0-9._+-]{1,128}")) {
+        if (!isSafeVersionId(version.id)) {
             throw new IllegalArgumentException("معرّف إصدار Minecraft غير صالح.");
         }
         File versionDir = new File(new File(gameDir, "versions"), version.id);
@@ -286,8 +298,7 @@ public final class MinecraftInstaller {
      * inside the selected profile folder instead of overwriting shared verified files.
      */
     public void installLibraries(JSONObject metadata, String versionId) throws Exception {
-        if (metadata == null || versionId == null
-                || !versionId.matches("[A-Za-z0-9._+-]{1,128}")) {
+        if (metadata == null || !isSafeVersionId(versionId)) {
             throw new IllegalArgumentException("بيانات مكتبات المحمّل غير صالحة.");
         }
         File versionDir = new File(new File(gameDir, "versions"), versionId);
@@ -303,6 +314,9 @@ public final class MinecraftInstaller {
         String id = assetIndex.optString("id", "");
         String url = assetIndex.optString("url", "");
         if (id.isEmpty() || url.isEmpty()) return;
+        if (!id.matches("[A-Za-z0-9._-]{1,128}")) {
+            throw new IOException("معرّف فهرس الأصول غير صالح.");
+        }
         File indexFile = new File(new File(gameDir, "assets/indexes"), id + ".json");
         progress("تنزيل فهرس الأصول " + id + "...");
         download(url, indexFile, assetIndex.optString("sha1", null));
@@ -323,8 +337,10 @@ public final class MinecraftInstaller {
         while (keys.hasNext()) {
             String name = keys.next();
             JSONObject obj = objects.getJSONObject(name);
-            String hash = obj.getString("hash");
-            if (hash.length() < 2) continue;
+            String hash = obj.optString("hash", "");
+            if (!hash.matches("(?i)[0-9a-f]{40}")) {
+                throw new IOException("بصمة أحد أصول Minecraft غير صالحة.");
+            }
             File target = new File(new File(objectsDir, hash.substring(0, 2)), hash);
             boolean valid = false;
             if (target.isFile()) {
@@ -399,11 +415,25 @@ public final class MinecraftInstaller {
             }
         }
 
-        File parent = target.getParentFile();
-        if (parent != null && !parent.exists() && !parent.mkdirs()) {
-            throw new IOException("تعذر إنشاء " + parent);
+        File parent = target.getAbsoluteFile().getParentFile();
+        if (parent == null || (!parent.isDirectory() && !parent.mkdirs())) {
+            throw new IOException("تعذر إنشاء مجلد التنزيل: " + parent);
         }
-        File temp = new File(target.getPath() + ".part");
+        File canonicalGameRoot = gameDir.getCanonicalFile();
+        File canonicalParent = parent.getCanonicalFile();
+        String gamePrefix = canonicalGameRoot.getPath() + File.separator;
+        if (!canonicalParent.equals(canonicalGameRoot)
+                && !canonicalParent.getPath().startsWith(gamePrefix)) {
+            throw new IOException("مسار تنزيل Minecraft خرج عن مجلد اللعبة المشترك.");
+        }
+        target = new File(canonicalParent, target.getName()).getAbsoluteFile();
+        if (!target.equals(target.getCanonicalFile())) {
+            throw new IOException("ملف تنزيل Minecraft يشير إلى رابط رمزي: " + target.getName());
+        }
+        File temp = new File(canonicalParent, target.getName() + ".part").getAbsoluteFile();
+        if (!temp.equals(temp.getCanonicalFile())) {
+            throw new IOException("ملف التنزيل المؤقت يشير إلى رابط رمزي: " + temp.getName());
+        }
         HttpURLConnection connection = null;
         boolean installed = false;
         try {
