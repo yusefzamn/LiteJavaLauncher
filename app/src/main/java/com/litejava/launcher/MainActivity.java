@@ -3291,12 +3291,27 @@ public class MainActivity extends Activity {
             return "[Unsafe diagnostic path omitted]";
         }
         ArrayList<String> lines = new ArrayList<>();
-        try (BufferedReader reader = new BufferedReader(
-                new InputStreamReader(new FileInputStream(file), "UTF-8"))) {
-            String line;
-            while ((line = reader.readLine()) != null) {
-                lines.add(sanitizeDiagnosticLine(line));
-                if (lines.size() > maxLines) lines.remove(0);
+        long maxTailBytes = Math.max(64L * 1024L, (long) maxChars * 4L);
+        long originalLength = file.length();
+        long bytesToSkip = Math.max(0L, originalLength - maxTailBytes);
+        try (FileInputStream input = new FileInputStream(file)) {
+            long remaining = bytesToSkip;
+            while (remaining > 0L) {
+                long skipped = input.skip(remaining);
+                if (skipped <= 0L) {
+                    if (input.read() < 0) break;
+                    skipped = 1L;
+                }
+                remaining -= skipped;
+            }
+            try (BufferedReader reader = new BufferedReader(
+                    new InputStreamReader(input, "UTF-8"))) {
+                if (bytesToSkip > 0L) reader.readLine();
+                String line;
+                while ((line = reader.readLine()) != null) {
+                    lines.add(sanitizeDiagnosticLine(line));
+                    if (lines.size() > maxLines) lines.remove(0);
+                }
             }
         } catch (IOException error) {
             return "[Unable to read jvm.log: " + error.getClass().getSimpleName() + "]";
