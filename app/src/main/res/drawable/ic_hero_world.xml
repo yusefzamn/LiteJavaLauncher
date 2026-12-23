@@ -1,0 +1,71 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="192dp"
+    android:height="192dp"
+    android:viewportWidth="192"
+    android:viewportHeight="192">
+    <path android:fillColor="#9BEA9F" android:fillAlpha="0.12"
+        android:pathData="M97,8 L175,49 L97,91 L19,49 Z" />
+    <path android:fillColor="#D5F39C" android:fillAlpha="0.92"
+        android:pathData="M148,20 L166,20 L166,38 L148,38 Z" />
+    <path android:fillColor="#B9E98F" android:fillAlpha="0.8"
+        android:pathData="M158,11 L166,11 L166,19 L158,19 Z M140,29 L148,29 L148,37 L140,37 Z" />
+    <path android:fillColor="#D9F7AA"
+        android:pathData="M35,34 L49,34 L49,48 L35,48 Z M49,20 L57,20 L57,28 L49,28 Z" />
+    <path android:fillColor="#70BC75" android:fillAlpha="0.3"
+        android:pathData="M96,103 L173,142 L96,182 L19,142 Z" />
+    <path android:fillColor="#41794A"
+        android:pathData="M19,132 L96,171 L96,190 L19,151 Z" />
+    <path android:fillColor="#315F3E"
+        android:pathData="M96,171 L173,132 L173,151 L96,190 Z" />
+    <path android:fillColor="#9DDB79"
+        android:pathData="M96,91 L173,130 L96,169 L19,130 Z" />
+    <path android:fillColor="#B5E98D"
+        android:pathData="M96,91 L173,130 L96,169 L19,130 Z" />
+    <path android:fillColor="#70B966"
+        android:pathData="M19,130 L96,169 L96,179 L19,140 Z" />
+    <path android:fillColor="#4D9255"
+        android:pathData="M96,169 L173,130 L173,140 L96,179 Z" />
+    <path android:fillColor="#6B5139"
+        android:pathData="M38,141 L53,149 L53,160 L38,152 Z M58,151 L70,157 L70,168 L58,162 Z M79,162 L92,169 L92,180 L79,173 Z" />
+    <path android:fillColor="#795B3F"
+        android:pathData="M96,169 L111,161 L111,173 L96,181 Z M124,155 L139,147 L139,159 L124,167 Z M148,143 L162,136 L162,147 L148,155 Z" />
+    <path android:fillColor="#8C6848"
+        android:pathData="M30,135 L42,141 L42,150 L30,144 Z M65,153 L78,160 L78,170 L65,163 Z" />
+    <path android:fillColor="#75583C"
+        android:pathData="M114,160 L128,153 L128,164 L114,171 Z M145,144 L157,138 L157,149 L145,155 Z" />
+    <path android:fillColor="#8BCA69"
+        android:pathData="M83,69 L96,76 L96,112 L83,105 Z" />
+    <path android:fillColor="#5E9E58"
+        android:pathData="M96,76 L107,70 L107,106 L96,112 Z" />
+    <path android:fillColor="#3E7C49"
+        android:pathData="M62,60 L83,49 L104,60 L83,72 Z" />
+    <path android:fillColor="#73B967"
+        android:pathData="M62,60 L83,72 L83,91 L62,79 Z" />
+    <path android:fillColor="#4B8D52"
+        android:pathData="M83,72 L104,60 L104,79 L83,91 Z" />
+    <path android:fillColor="#52934F"
+        android:pathData="M73,43 L92,33 L111,43 L92,53 Z" />
+    <path android:fillColor="#6CAF5A"
+        android:pathData="M73,43 L92,53 L92,70 L73,60 Z" />
+    <path android:fillColor="#3E7C49"
+        android:pathData="M92,53 L111,43 L111,60 L92,70 Z" />
+    <path android:fillColor="#8DCE70"
+        android:pathData="M83,28 L98,20 L113,28 L98,36 Z" />
+    <path android:fillColor="#68B45D"
+        android:pathData="M83,28 L98,36 L98,50 L83,42 Z" />
+    <path android:fillColor="#4B9653"
+        android:pathData="M98,36 L113,28 L113,42 L98,50 Z" />
+    <path android:fillColor="#D8F29A"
+        android:pathData="M128,88 L145,97 L145,113 L128,104 Z" />
+    <path android:fillColor="#9CD977"
+        android:pathData="M145,97 L159,90 L159,106 L145,113 Z" />
+    <path android:fillColor="#78B95E"
+        android:pathData="M128,88 L142,81 L159,90 L145,97 Z" />
+    <path android:fillColor="#A5E47F" android:fillAlpha="0.85"
+        android:pathData="M22,91 L33,85 L44,91 L33,97 Z M33,97 L44,91 L44,103 L33,109 Z M22,91 L33,97 L33,109 L22,103 Z" />
+    <path android:fillColor="#B6EC8E" android:fillAlpha="0.7"
+        android:pathData="M153,66 L163,61 L173,66 L163,72 Z M163,72 L173,66 L173,77 L163,82 Z M153,66 L163,72 L163,82 L153,77 Z" />
+    <path android:fillColor="#D7F6A5" android:fillAlpha="0.95"
+        android:pathData="M47,74 L51,74 L51,78 L47,78 Z M138,49 L143,49 L143,54 L138,54 Z M119,19 L123,19 L123,23 L119,23 Z" />
+</vector>

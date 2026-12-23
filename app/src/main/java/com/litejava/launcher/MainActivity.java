@@ -28,6 +28,8 @@ import android.widget.SeekBar;
 import android.widget.Spinner;
 import android.widget.TextView;
 import android.widget.Toast;
+import android.text.Editable;
+import android.text.TextWatcher;
 import com.litejava.launcher.core.PathManager;
 import com.litejava.launcher.core.InstanceManager;
 import com.litejava.launcher.core.ProfileArchiveManager;
@@ -88,6 +90,7 @@ public class MainActivity extends Activity {
     private static final int RAM_MIN_MB = 512;
 
     private TextView tvDeviceInfo, tvJavaStatus, tvPlayStatus, tvRamValue, tvConfigSummary, tvLogs;
+    private TextView tvDashboardProfile, tvDashboardVersion, tvDashboardRam, tvDashboardJava;
     private ProgressBar javaProgress, playProgress;
     private AutoCompleteTextView versionPicker;
     private Button btnPlay, btnRefresh, btnDiagnostics, btnExportLogs, btnClearLogs, btnShareCrashReport;
@@ -152,6 +155,17 @@ public class MainActivity extends Activity {
         // Restore the last selected version immediately; the online manifest may still be loading.
         String savedVersion = profileString("minecraftVersion", prefs.getString(PREF_MINECRAFT_VERSION, ""));
         if (!savedVersion.isEmpty()) versionPicker.setText(savedVersion, false);
+        refreshDashboardSummary();
+        versionPicker.addTextChangedListener(new TextWatcher() {
+            @Override public void beforeTextChanged(CharSequence s, int start, int count, int after) { }
+            @Override public void onTextChanged(CharSequence s, int start, int before, int count) {
+                if (tvDashboardVersion != null) {
+                    String value = s == null ? "" : s.toString().trim();
+                    tvDashboardVersion.setText(value.isEmpty() ? "اختار إصدار" : value);
+                }
+            }
+            @Override public void afterTextChanged(Editable editable) { }
+        });
 
         appendLog("INFO", "تم تشغيل LiteJava Launcher.");
         loadVersions();
@@ -228,6 +242,10 @@ public class MainActivity extends Activity {
         navProfiles = findViewById(R.id.navProfiles);
         navContent = findViewById(R.id.navContent);
         navSettings = findViewById(R.id.navSettings);
+        tvDashboardProfile = findViewById(R.id.tvDashboardProfile);
+        tvDashboardVersion = findViewById(R.id.tvDashboardVersion);
+        tvDashboardRam = findViewById(R.id.tvDashboardRam);
+        tvDashboardJava = findViewById(R.id.tvDashboardJava);
     }
 
     // ---------- Performance ----------
@@ -1635,6 +1653,26 @@ public class MainActivity extends Activity {
         updateScaleFactorValue(scale);
         updateGraphicsApiHint(graphicsApiPicker.getSelectedItemPosition());
         refreshJavaOverview();
+        refreshDashboardSummary();
+    }
+
+    private void refreshDashboardSummary() {
+        if (tvDashboardProfile == null) return;
+        String id = prefs.getString(PREF_INSTANCE_ID, "default");
+        String profileName = id;
+        try {
+            JSONObject metadata = instanceManager.getMetadata(id);
+            profileName = metadata.optString("name", id);
+        } catch (Exception ignored) { }
+        tvDashboardProfile.setText(profileName);
+        String selectedVersion = versionPicker == null ? "" : versionPicker.getText().toString().trim();
+        if (selectedVersion.isEmpty()) {
+            selectedVersion = profileString("minecraftVersion", "");
+        }
+        tvDashboardVersion.setText(selectedVersion.isEmpty() ? "اختار إصدار" : selectedVersion);
+        tvDashboardRam.setText(selectedProfileRamMb() + " MB");
+        String javaRuntime = profileString("javaRuntime", "auto");
+        tvDashboardJava.setText("auto".equals(javaRuntime) ? "تلقائي" : "Java " + javaRuntime);
     }
 
     private int selectedProfileRamMb() {
@@ -1680,6 +1718,7 @@ public class MainActivity extends Activity {
                         String id = ids.get(which);
                         prefs.edit().putString(PREF_INSTANCE_ID, id).apply();
                         applySelectedProfileSettingsToUi();
+                        refreshDashboardSummary();
                         appendLog("INFO", "تم اختيار البروفايل: " + id);
                         Toast.makeText(this, "البروفايل الحالي: " + id, Toast.LENGTH_SHORT).show();
                         showProfileActions(id);

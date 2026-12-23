@@ -1,11 +1,19 @@
 <?xml version="1.0" encoding="utf-8"?>
-<ScrollView xmlns:android="http://schemas.android.com/apk/res/android"
-    android:id="@+id/mainScroll"
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
-    android:background="#080E0B"
-    android:fillViewport="true"
-    android:overScrollMode="never">
+    android:orientation="vertical"
+    android:background="#080E0B">
+
+    <ScrollView
+        android:id="@+id/mainScroll"
+        android:layout_width="match_parent"
+        android:layout_height="0dp"
+        android:layout_weight="1"
+        android:background="#080E0B"
+        android:fillViewport="true"
+        android:clipToPadding="false"
+        android:overScrollMode="never">
 
     <LinearLayout
         android:layout_width="match_parent"
@@ -19,7 +27,7 @@
 
         <FrameLayout
             android:layout_width="match_parent"
-            android:layout_height="214dp"
+            android:layout_height="232dp"
             android:background="@drawable/bg_launcher_hero">
 
             <ImageView
@@ -31,11 +39,11 @@
                 android:alpha="0.18" />
 
             <ImageView
-                android:layout_width="126dp"
-                android:layout_height="126dp"
+                android:layout_width="148dp"
+                android:layout_height="148dp"
                 android:layout_gravity="left|center_vertical"
                 android:layout_marginLeft="3dp"
-                android:src="@drawable/ic_hero_voxel"
+                android:src="@drawable/ic_hero_world"
                 android:scaleType="fitCenter"
                 android:contentDescription="@null"
                 android:alpha="0.96" />
@@ -45,9 +53,9 @@
                 android:layout_height="match_parent"
                 android:gravity="center_vertical"
                 android:orientation="vertical"
-                android:paddingLeft="124dp"
+                android:paddingLeft="128dp"
                 android:paddingTop="20dp"
-                android:paddingRight="20dp"
+                android:paddingRight="16dp"
                 android:paddingBottom="20dp">
 
                 <TextView
@@ -101,71 +109,153 @@
             </LinearLayout>
         </FrameLayout>
 
+        <TextView
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="18dp"
+            android:text="لمحتك السريعة"
+            android:textColor="#E5F5E9"
+            android:textSize="14sp"
+            android:textStyle="bold" />
+
         <LinearLayout
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:layout_marginTop="12dp"
+            android:layout_marginTop="10dp"
             android:orientation="horizontal">
 
-            <Button
-                android:id="@+id/navHome"
+            <LinearLayout
                 android:layout_width="0dp"
-                android:layout_height="42dp"
+                android:layout_height="76dp"
                 android:layout_weight="1"
-                android:background="@drawable/bg_btn_primary"
-                android:text="الرئيسية"
-                android:textAllCaps="false"
-                android:textColor="#8AE9AD"
-                android:textSize="11sp" />
+                android:background="@drawable/bg_dashboard_tile"
+                android:orientation="vertical"
+                android:padding="12dp">
 
-            <View android:layout_width="5dp" android:layout_height="1dp" />
+                <TextView
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:text="البروفايل النشط"
+                    android:textColor="#91AA99"
+                    android:textSize="10sp" />
 
-            <Button
-                android:id="@+id/navProfiles"
+                <TextView
+                    android:id="@+id/tvDashboardProfile"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="7dp"
+                    android:ellipsize="end"
+                    android:maxLines="1"
+                    android:text="الأساسي"
+                    android:textColor="#E7F6EA"
+                    android:textSize="14sp"
+                    android:textStyle="bold" />
+            </LinearLayout>
+
+            <View
+                android:layout_width="9dp"
+                android:layout_height="1dp" />
+
+            <LinearLayout
                 android:layout_width="0dp"
-                android:layout_height="42dp"
+                android:layout_height="76dp"
                 android:layout_weight="1"
-                android:background="@drawable/bg_btn_secondary"
-                android:text="البروفايلات"
-                android:textAllCaps="false"
-                android:textColor="#D7E9DC"
-                android:textSize="11sp" />
+                android:background="@drawable/bg_dashboard_tile"
+                android:orientation="vertical"
+                android:padding="12dp">
 
-            <View android:layout_width="5dp" android:layout_height="1dp" />
+                <TextView
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:text="إصدار Minecraft"
+                    android:textColor="#91AA99"
+                    android:textSize="10sp" />
 
-            <Button
-                android:id="@+id/navContent"
+                <TextView
+                    android:id="@+id/tvDashboardVersion"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="7dp"
+                    android:ellipsize="end"
+                    android:maxLines="1"
+                    android:text="اختار إصدار"
+                    android:textColor="#E7F6EA"
+                    android:textSize="14sp"
+                    android:textStyle="bold" />
+            </LinearLayout>
+        </LinearLayout>
+
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="9dp"
+            android:orientation="horizontal">
+
+            <LinearLayout
                 android:layout_width="0dp"
-                android:layout_height="42dp"
+                android:layout_height="68dp"
                 android:layout_weight="1"
-                android:background="@drawable/bg_btn_secondary"
-                android:text="المحتوى"
-                android:textAllCaps="false"
-                android:textColor="#D7E9DC"
-                android:textSize="11sp" />
+                android:background="@drawable/bg_dashboard_tile_accent"
+                android:orientation="vertical"
+                android:padding="12dp">
 
-            <View android:layout_width="5dp" android:layout_height="1dp" />
+                <TextView
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:text="رام اللعبة"
+                    android:textColor="#9ABAA0"
+                    android:textSize="10sp" />
 
-            <Button
-                android:id="@+id/navSettings"
+                <TextView
+                    android:id="@+id/tvDashboardRam"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="5dp"
+                    android:text="512 MB"
+                    android:textColor="#B5F0B0"
+                    android:textSize="14sp"
+                    android:textStyle="bold" />
+            </LinearLayout>
+
+            <View
+                android:layout_width="9dp"
+                android:layout_height="1dp" />
+
+            <LinearLayout
                 android:layout_width="0dp"
-                android:layout_height="42dp"
+                android:layout_height="68dp"
                 android:layout_weight="1"
-                android:background="@drawable/bg_btn_secondary"
-                android:text="الإعدادات"
-                android:textAllCaps="false"
-                android:textColor="#D7E9DC"
-                android:textSize="11sp" />
+                android:background="@drawable/bg_dashboard_tile"
+                android:orientation="vertical"
+                android:padding="12dp">
+
+                <TextView
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:text="Java المختارة"
+                    android:textColor="#91AA99"
+                    android:textSize="10sp" />
+
+                <TextView
+                    android:id="@+id/tvDashboardJava"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="5dp"
+                    android:text="تلقائي"
+                    android:textColor="#E7F6EA"
+                    android:textSize="14sp"
+                    android:textStyle="bold" />
+            </LinearLayout>
         </LinearLayout>
 
         <TextView
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:layout_marginTop="12dp"
+            android:layout_marginTop="11dp"
             android:gravity="center"
             android:text="بروفايلات مستقلة  •  تحكم في الأداء  •  محتوى لعبك"
             android:textColor="#8DA797"
-            android:textSize="11sp" />
+            android:textSize="10sp" />
 
         <TextView
             android:layout_width="wrap_content"
@@ -746,4 +836,77 @@
             android:textSize="11sp" />
 
     </LinearLayout>
-</ScrollView>
+    </ScrollView>
+
+    <LinearLayout
+        android:id="@+id/bottomNavigation"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:orientation="horizontal"
+        android:gravity="center"
+        android:layoutDirection="rtl"
+        android:background="@drawable/bg_nav_bar"
+        android:paddingLeft="8dp"
+        android:paddingTop="7dp"
+        android:paddingRight="8dp"
+        android:paddingBottom="7dp"
+        android:elevation="12dp">
+
+        <Button
+            android:id="@+id/navHome"
+            android:layout_width="0dp"
+            android:layout_height="58dp"
+            android:layout_weight="1"
+            android:background="@drawable/bg_nav_selected"
+            android:text="⌂\nالرئيسية"
+            android:textAllCaps="false"
+            android:textColor="#D8F8DE"
+            android:textSize="10sp"
+            android:textStyle="bold"
+            android:gravity="center"
+            android:includeFontPadding="false" />
+
+        <Button
+            android:id="@+id/navProfiles"
+            android:layout_width="0dp"
+            android:layout_height="58dp"
+            android:layout_weight="1"
+            android:layout_marginLeft="5dp"
+            android:layout_marginRight="5dp"
+            android:background="@drawable/bg_nav_idle"
+            android:text="▣\nالبروفايلات"
+            android:textAllCaps="false"
+            android:textColor="#9EB5A5"
+            android:textSize="10sp"
+            android:gravity="center"
+            android:includeFontPadding="false" />
+
+        <Button
+            android:id="@+id/navContent"
+            android:layout_width="0dp"
+            android:layout_height="58dp"
+            android:layout_weight="1"
+            android:background="@drawable/bg_nav_idle"
+            android:text="✦\nالمحتوى"
+            android:textAllCaps="false"
+            android:textColor="#9EB5A5"
+            android:textSize="10sp"
+            android:gravity="center"
+            android:includeFontPadding="false" />
+
+        <Button
+            android:id="@+id/navSettings"
+            android:layout_width="0dp"
+            android:layout_height="58dp"
+            android:layout_weight="1"
+            android:layout_marginLeft="5dp"
+            android:layout_marginRight="5dp"
+            android:background="@drawable/bg_nav_idle"
+            android:text="⚙\nالإعدادات"
+            android:textAllCaps="false"
+            android:textColor="#9EB5A5"
+            android:textSize="10sp"
+            android:gravity="center"
+            android:includeFontPadding="false" />
+    </LinearLayout>
+</LinearLayout>
