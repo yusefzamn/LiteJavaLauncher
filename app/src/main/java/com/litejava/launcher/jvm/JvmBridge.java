@@ -75,8 +75,12 @@ public final class JvmBridge {
         }
 
         String address = "https://repo1.maven.org/maven2/" + JNA_ANDROID_PATH;
+        URL requestedUrl = new URL(address);
+        if (!"https".equalsIgnoreCase(requestedUrl.getProtocol())) {
+            throw new IOException("تم رفض رابط تنزيل JNA غير المشفّر.");
+        }
         HttpURLConnection connection =
-                (HttpURLConnection) new URL(address).openConnection();
+                (HttpURLConnection) requestedUrl.openConnection();
         connection.setConnectTimeout(20000);
         connection.setReadTimeout(45000);
         connection.setInstanceFollowRedirects(true);
@@ -84,8 +88,11 @@ public final class JvmBridge {
 
         try {
             int code = connection.getResponseCode();
+            if (!"https".equalsIgnoreCase(connection.getURL().getProtocol())) {
+                throw new IOException("تم رفض تحويل تنزيل JNA إلى اتصال غير مشفّر.");
+            }
             if (code < 200 || code >= 300) {
-                throw new java.io.IOException("HTTP " + code + " أثناء تنزيل JNA 5.13.0");
+                throw new IOException("HTTP " + code + " أثناء تنزيل JNA 5.13.0");
             }
 
             try (InputStream in = connection.getInputStream();
@@ -169,15 +176,22 @@ public final class JvmBridge {
             throw new java.io.IOException("تعذر حذف ملف إصلاح Minecraft المؤقت: " + temp);
         }
 
-        HttpURLConnection connection = (HttpURLConnection) new URL(address).openConnection();
+        URL requestedUrl = new URL(address);
+        if (!"https".equalsIgnoreCase(requestedUrl.getProtocol())) {
+            throw new IOException("تم رفض رابط إصلاح Minecraft غير المشفّر.");
+        }
+        HttpURLConnection connection = (HttpURLConnection) requestedUrl.openConnection();
         connection.setConnectTimeout(20000);
         connection.setReadTimeout(60000);
         connection.setInstanceFollowRedirects(true);
         connection.setRequestProperty("User-Agent", "LiteJavaLauncher/1.0");
         try {
             int code = connection.getResponseCode();
+            if (!"https".equalsIgnoreCase(connection.getURL().getProtocol())) {
+                throw new IOException("تم رفض تحويل إصلاح Minecraft إلى اتصال غير مشفّر.");
+            }
             if (code < 200 || code >= 300) {
-                throw new java.io.IOException("HTTP " + code + " أثناء إصلاح ملف Minecraft");
+                throw new IOException("HTTP " + code + " أثناء إصلاح ملف Minecraft");
             }
             try (InputStream in = connection.getInputStream();
                  OutputStream out = new FileOutputStream(temp)) {
