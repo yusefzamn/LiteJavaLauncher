@@ -223,6 +223,19 @@ public class MainActivity extends Activity {
             String cleanupError = null;
             try {
                 cleaned = instanceManager.cleanupInterruptedOperations();
+                for (String profileId : instanceManager.listInstanceIds()) {
+                    String[] contentTypes = {"mods", "resourcepacks", "shaderpacks", "saves"};
+                    for (String type : contentTypes) {
+                        try {
+                            File contentDirectory = instanceManager.getContentDirectory(profileId, type);
+                            cleaned += ModrinthClient.cleanupInterruptedInstalls(contentDirectory);
+                        } catch (Exception unsafeContentPath) {
+                            appendLogToProfile("WARN",
+                                    "Skipped interrupted content cleanup for " + type + ": "
+                                            + unsafeContentPath.getMessage(), profileId);
+                        }
+                    }
+                }
             } catch (Exception error) {
                 cleanupError = error.getMessage();
             }
