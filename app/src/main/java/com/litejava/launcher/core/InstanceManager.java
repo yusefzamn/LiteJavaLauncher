@@ -228,7 +228,7 @@ public final class InstanceManager {
                     if (entries == null) continue;
                     for (File entry : entries) {
                         String name = entry.getName();
-                        if (name.matches("\\.(import|modrinth)-[A-Fa-f0-9-]{36}(\\.part)?")) {
+                        if (name.matches("\\.import-[A-Fa-f0-9-]{36}(\\.part)?")) {
                             deleteRecursively(entry);
                             if (!entry.exists()) cleaned++;
                         }
