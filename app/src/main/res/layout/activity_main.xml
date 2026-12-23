@@ -6,14 +6,7 @@
     android:layoutDirection="ltr"
     android:background="#080E0B">
 
-    <LinearLayout
-        android:id="@+id/mainColumn"
-        android:layout_width="0dp"
-        android:layout_height="match_parent"
-        android:layout_weight="1"
-        android:orientation="vertical"
-        android:background="#080E0B">
-
+    <LinearLayout android:id="@+id/mainColumn" android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="1" android:orientation="vertical" android:background="#080E0B">
     <ScrollView
         android:id="@+id/mainScroll"
         android:layout_width="match_parent"
@@ -315,13 +308,8 @@
                 android:textSize="18sp"
                 android:textStyle="bold" />
 
-            <LinearLayout
-                android:id="@+id/versionProfileRow"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="10dp"
-                android:orientation="horizontal">
-            <AutoCompleteTextView
+            <LinearLayout android:id="@+id/versionProfileRow" android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="10dp" android:orientation="horizontal">
+<AutoCompleteTextView
                 android:id="@+id/versionPicker"
                 android:contentDescription="اختيار إصدار Minecraft للتشغيل أو التثبيت"
                 android:layout_width="0dp"
@@ -335,21 +323,8 @@
                 android:textColor="#F5FFF7"
                 android:textColorHint="#809989"
                 android:textSize="14sp" />
-            <Button
-                android:id="@+id/btnAddProfile"
-                android:layout_width="54dp"
-                android:layout_height="50dp"
-                android:layout_marginLeft="8dp"
-                android:background="@drawable/bg_btn_play"
-                android:text="+"
-                android:textColor="#07150D"
-                android:textSize="25sp"
-                android:textStyle="bold"
-                android:contentDescription="إضافة بروفايل أو إصدار جديد"
-                android:allCaps="false" />
-            </LinearLayout>
-
-            
+<Button android:id="@+id/btnAddProfile" android:layout_width="54dp" android:layout_height="50dp" android:layout_marginLeft="8dp" android:background="@drawable/bg_btn_play" android:text="+" android:textColor="#07150D" android:textSize="25sp" android:textStyle="bold" android:contentDescription="إضافة بروفايل أو إصدار جديد" android:allCaps="false" />
+</LinearLayout>
 
             <Button
                 android:id="@+id/btnRefreshVersions"
@@ -366,12 +341,10 @@
             
 
             <LinearLayout
-                android:id="@+id/homeLoaderActions"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:layout_marginTop="9dp"
-                android:orientation="horizontal"
-                android:visibility="gone">
+                android:orientation="horizontal">
 
                 <Button
                     android:id="@+id/btnInstallFabric"
@@ -424,10 +397,10 @@
                 android:layout_marginTop="9dp"
                 android:background="@drawable/bg_btn_secondary"
                 android:text="مركز المحتوى: مودات • موارد • شيدرز • عوالم"
+                android:visibility="gone"
                 android:textAllCaps="false"
                 android:textColor="#8AE9AD"
-                android:textSize="13sp"
-                android:visibility="gone" />
+                android:textSize="13sp" />
 
             <TextView
                 android:layout_width="match_parent"
@@ -949,73 +922,7 @@
                     android:textColor="#A5BFAE"
                     android:textSize="11sp"
                     android:fontFamily="monospace" />
-            </ScrollV
-
-    <LinearLayout
-        android:id="@+id/profileDock"
-        android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:layout_marginLeft="12dp"
-        android:layout_marginRight="12dp"
-        android:layout_marginTop="4dp"
-        android:layout_marginBottom="8dp"
-        android:padding="8dp"
-        android:orientation="horizontal"
-        android:gravity="center_vertical"
-        android:layoutDirection="rtl"
-        android:background="@drawable/bg_nav_bar"
-        android:elevation="10dp">
-        <LinearLayout
-            android:layout_width="0dp"
-            android:layout_height="wrap_content"
-            android:layout_weight="1"
-            android:orientation="vertical"
-            android:paddingRight="8dp">
-            <TextView
-                android:id="@+id/tvDockProfile"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:text="البروفايل الأساسي"
-                android:textColor="#F1FFF4"
-                android:textStyle="bold"
-                android:textSize="13sp"
-                android:maxLines="1"
-                android:ellipsize="end" />
-            <TextView
-                android:id="@+id/tvDockAccount"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="3dp"
-                android:text="Offline • 512 MB RAM"
-                android:textColor="#8FAF9A"
-                android:textSize="10sp"
-                android:maxLines="1" />
-        </LinearLayout>
-        <Button
-            android:id="@+id/btnDockProfilePicker"
-            android:layout_width="48dp"
-            android:layout_height="42dp"
-            android:background="@drawable/bg_btn_secondary"
-            android:text="▼"
-            android:textColor="#D8F8DE"
-            android:textSize="14sp"
-            android:allCaps="false"
-            android:contentDescription="اختيار بروفايل تاني" />
-        <Button
-            android:id="@+id/btnDockProfileDetails"
-            android:layout_width="48dp"
-            android:layout_height="42dp"
-            android:layout_marginLeft="6dp"
-            android:background="@drawable/bg_btn_secondary"
-            android:text="⚙"
-            android:textColor="#D8F8DE"
-            android:textSize="18sp"
-            android:allCaps="false"
-            android:contentDescription="تفاصيل العزل المستقل للبروفايل" />
-    </LinearLayout>
-    </LinearLayout>
-
-iew>
+            </ScrollView>
 
             <LinearLayout
                 android:layout_width="match_parent"
@@ -1089,88 +996,23 @@ iew>
 
     </LinearLayout>
     </ScrollView>
-
-    <LinearLayout
-        android:id="@+id/bottomNavigation"
-        android:layout_width="82dp"
-        android:layout_height="match_parent"
-        android:orientation="vertical"
-        android:gravity="center_horizontal"
-        android:layoutDirection="rtl"
-        android:background="@drawable/bg_nav_bar"
-        android:paddingLeft="6dp"
-        android:paddingTop="12dp"
-        android:paddingRight="6dp"
-        android:paddingBottom="12dp"
-        android:elevation="14dp">
-        <TextView
-            android:layout_width="match_parent"
-            android:layout_height="56dp"
-            android:text="LJ"
-            android:textColor="#8AE9AD"
-            android:textSize="22sp"
-            android:textStyle="bold"
-            android:gravity="center"
-            android:contentDescription="LiteJava Launcher" />
-        <TextView
-            android:id="@+id/navHome"
-            android:layout_width="match_parent"
-            android:layout_height="72dp"
-            android:layout_marginTop="8dp"
-            android:background="@drawable/bg_nav_selected"
-            android:drawableTop="@drawable/ic_nav_home"
-            android:drawablePadding="4dp"
-            android:text="الرئيسية"
-            android:textColor="#D8F8DE"
-            android:textSize="10sp"
-            android:textStyle="bold"
-            android:gravity="center"
-            android:clickable="true"
-            android:focusable="true"
-            android:includeFontPadding="false"
-            android:contentDescription="الرئيسية" />
-        <TextView
-            android:id="@+id/navContent"
-            android:layout_width="match_parent"
-            android:layout_height="72dp"
-            android:layout_marginTop="8dp"
-            android:background="@drawable/bg_nav_idle"
-            android:drawableTop="@drawable/ic_nav_library"
-            android:drawablePadding="4dp"
-            android:text="المكتبة"
-            android:textColor="#9EB5A5"
-            android:textSize="10sp"
-            android:gravity="center"
-            android:clickable="true"
-            android:focusable="true"
-            android:includeFontPadding="false"
-            android:contentDescription="المكتبة" />
-        <TextView
-            android:id="@+id/navSettings"
-            android:layout_width="match_parent"
-            android:layout_height="72dp"
-            android:layout_marginTop="8dp"
-            android:background="@drawable/bg_nav_idle"
-            android:drawableTop="@drawable/ic_nav_settings"
-            android:drawablePadding="4dp"
-            android:text="الإعدادات"
-            android:textColor="#9EB5A5"
-            android:textSize="10sp"
-            android:gravity="center"
-            android:clickable="true"
-            android:focusable="true"
-            android:includeFontPadding="false"
-            android:contentDescription="الإعدادات" />
-        <View
-            android:layout_width="match_parent"
-            android:layout_height="0dp"
-            android:layout_weight="1" />
-        <TextView
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:text="V2"
-            android:textColor="#668A73"
-            android:textSize="10sp"
-            android:gravity="center" />
+    <LinearLayout android:id="@+id/profileDock" android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginLeft="12dp" android:layout_marginRight="12dp" android:layout_marginTop="4dp" android:layout_marginBottom="8dp" android:padding="8dp" android:orientation="horizontal" android:gravity="center_vertical" android:layoutDirection="rtl" android:background="@drawable/bg_nav_bar" android:elevation="10dp">
+<LinearLayout android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:orientation="vertical" android:paddingRight="8dp">
+<TextView android:id="@+id/tvDockProfile" android:layout_width="match_parent" android:layout_height="wrap_content" android:text="البروفايل الأساسي" android:textColor="#F1FFF4" android:textStyle="bold" android:textSize="13sp" android:maxLines="1" android:ellipsize="end" />
+<TextView android:id="@+id/tvDockAccount" android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="3dp" android:text="Offline • 512 MB RAM" android:textColor="#8FAF9A" android:textSize="10sp" android:maxLines="1" />
+</LinearLayout>
+<Button android:id="@+id/btnDockProfilePicker" android:layout_width="48dp" android:layout_height="42dp" android:background="@drawable/bg_btn_secondary" android:text="▼" android:textColor="#D8F8DE" android:textSize="14sp" android:allCaps="false" android:contentDescription="اختيار بروفايل تاني" />
+<Button android:id="@+id/btnDockProfileDetails" android:layout_width="48dp" android:layout_height="42dp" android:layout_marginLeft="6dp" android:background="@drawable/bg_btn_secondary" android:text="⚙" android:textColor="#D8F8DE" android:textSize="18sp" android:allCaps="false" android:contentDescription="تفاصيل العزل المستقل للبروفايل" />
+</LinearLayout>
     </LinearLayout>
+
+
+    <LinearLayout android:id="@+id/bottomNavigation" android:layout_width="82dp" android:layout_height="match_parent" android:orientation="vertical" android:gravity="center_horizontal" android:layoutDirection="rtl" android:background="@drawable/bg_nav_bar" android:paddingLeft="6dp" android:paddingTop="12dp" android:paddingRight="6dp" android:paddingBottom="12dp" android:elevation="14dp">
+<TextView android:layout_width="match_parent" android:layout_height="56dp" android:text="LJ" android:textColor="#8AE9AD" android:textSize="22sp" android:textStyle="bold" android:gravity="center" android:contentDescription="LiteJava Launcher" />
+<TextView android:id="@+id/navHome" android:layout_width="match_parent" android:layout_height="72dp" android:layout_marginTop="8dp" android:background="@drawable/bg_nav_selected" android:drawableTop="@drawable/ic_nav_home" android:drawablePadding="4dp" android:text="الرئيسية" android:textColor="#D8F8DE" android:textSize="10sp" android:textStyle="bold" android:gravity="center" android:clickable="true" android:focusable="true" android:includeFontPadding="false" android:contentDescription="الرئيسية" />
+<TextView android:id="@+id/navContent" android:layout_width="match_parent" android:layout_height="72dp" android:layout_marginTop="8dp" android:background="@drawable/bg_nav_idle" android:drawableTop="@drawable/ic_nav_library" android:drawablePadding="4dp" android:text="المكتبة" android:textColor="#9EB5A5" android:textSize="10sp" android:gravity="center" android:clickable="true" android:focusable="true" android:includeFontPadding="false" android:contentDescription="المكتبة" />
+<TextView android:id="@+id/navSettings" android:layout_width="match_parent" android:layout_height="72dp" android:layout_marginTop="8dp" android:background="@drawable/bg_nav_idle" android:drawableTop="@drawable/ic_nav_settings" android:drawablePadding="4dp" android:text="الإعدادات" android:textColor="#9EB5A5" android:textSize="10sp" android:gravity="center" android:clickable="true" android:focusable="true" android:includeFontPadding="false" android:contentDescription="الإعدادات" />
+<View android:layout_width="match_parent" android:layout_height="0dp" android:layout_weight="1" />
+<TextView android:layout_width="match_parent" android:layout_height="wrap_content" android:text="V2" android:textColor="#668A73" android:textSize="10sp" android:gravity="center" />
+</LinearLayout>
 </LinearLayout>
