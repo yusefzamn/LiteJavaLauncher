@@ -220,6 +220,18 @@ public final class InstanceManager {
                 deleteRecursively(metadataTemp);
                 if (!metadataTemp.exists()) cleaned++;
             }
+            try {
+                File gameDirectory = getGameDirectory(id);
+                File optionsTemp = new File(gameDirectory, "options.txt.litejava-part")
+                        .getAbsoluteFile();
+                if (optionsTemp.exists()
+                        && optionsTemp.equals(optionsTemp.getCanonicalFile())
+                        && gameDirectory.equals(optionsTemp.getParentFile())) {
+                    if (optionsTemp.delete()) cleaned++;
+                }
+            } catch (IOException unsafeGamePath) {
+                // Never clean through an invalid profile game directory.
+            }
             String[] contentTypes = {"mods", "resourcepacks", "shaderpacks", "saves"};
             for (String type : contentTypes) {
                 try {
