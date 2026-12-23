@@ -1040,6 +1040,7 @@ public class MainActivity extends Activity {
                         }
                         appendLog("INFO", "تم اختيار البروفايل: " + id);
                     })
+                    .setPositiveButton("استيراد ZIP", (dialog, which) -> chooseProfileImport())
                     .setNeutralButton("＋ بروفايل جديد", (dialog, which) -> showCreateProfileDialog())
                     .setNegativeButton("إغلاق", null)
                     .show();
