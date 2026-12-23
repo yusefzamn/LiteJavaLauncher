@@ -230,9 +230,9 @@ public class MainActivity extends Activity {
                             File contentDirectory = instanceManager.getContentDirectory(profileId, type);
                             cleaned += ModrinthClient.cleanupInterruptedInstalls(contentDirectory);
                         } catch (Exception unsafeContentPath) {
-                            appendLogToProfile("WARN",
-                                    "Skipped interrupted content cleanup for " + type + ": "
-                                            + unsafeContentPath.getMessage(), profileId);
+                            String warning = "Skipped interrupted content cleanup for " + type + ": "
+                                    + unsafeContentPath.getMessage();
+                            postToUi(() -> appendLogToProfile("WARN", warning, profileId));
                         }
                     }
                 }
