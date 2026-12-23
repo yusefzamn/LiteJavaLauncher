@@ -148,7 +148,8 @@ public final class InstanceManager {
         List<String> ids = new ArrayList<>();
         for (File child : children) {
             try {
-                if (!child.isDirectory()
+                if (!child.getName().matches("[A-Za-z0-9][A-Za-z0-9._-]{0,63}")
+                        || !child.isDirectory()
                         || !child.getAbsoluteFile().equals(child.getCanonicalFile())) continue;
                 File metadata = new File(child, "instance.json");
                 if (metadata.isFile()
@@ -299,17 +300,28 @@ public final class InstanceManager {
     private static void writeMetadata(File root, JSONObject metadata) throws IOException {
         File target = new File(root, "instance.json");
         File temporary = new File(root, "instance.json.tmp");
+        if (!temporary.getAbsoluteFile().equals(temporary.getCanonicalFile())
+                && !temporary.delete()) {
+            throw new IOException("Cannot remove linked metadata temporary file");
+        }
         byte[] bytes = (metadata.toString(2) + "\n").getBytes(StandardCharsets.UTF_8);
         try (FileOutputStream out = new FileOutputStream(temporary)) {
             out.write(bytes);
             out.getFD().sync();
         }
-        if (target.exists() && !target.delete()) throw new IOException("Cannot replace metadata");
+        if (!target.getAbsoluteFile().equals(target.getCanonicalFile())) {
+            if (!target.delete()) throw new IOException("Cannot remove linked profile metadata");
+        } else if (target.exists() && !target.delete()) {
+            throw new IOException("Cannot replace metadata");
+        }
         if (!temporary.renameTo(target)) throw new IOException("Cannot finalize profile metadata");
     }
 
     private static JSONObject readMetadata(File root) throws IOException {
         File file = new File(root, "instance.json");
+        if (!file.getAbsoluteFile().equals(file.getCanonicalFile())) {
+            throw new IOException("Symbolic links are not allowed for profile metadata");
+        }
         if (!file.isFile()) throw new IOException("Profile metadata is missing");
         if (file.length() > 64 * 1024) throw new IOException("Profile metadata is too large");
         byte[] data = new byte[(int) file.length()];
