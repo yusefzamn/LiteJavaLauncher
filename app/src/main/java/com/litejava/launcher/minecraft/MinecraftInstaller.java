@@ -190,6 +190,9 @@ public final class MinecraftInstaller {
 
     public String installVersion(VersionInfo version) throws Exception {
         if (version == null) throw new IllegalArgumentException("اختر إصداراً أولاً.");
+        if (version.id == null || !version.id.matches("[A-Za-z0-9._+-]{1,128}")) {
+            throw new IllegalArgumentException("معرّف إصدار Minecraft غير صالح.");
+        }
         File versionDir = new File(new File(gameDir, "versions"), version.id);
         if (!versionDir.exists() && !versionDir.mkdirs()) throw new IOException("تعذر إنشاء مجلد الإصدار");
         File metadataFile = new File(versionDir, version.id + ".json");
@@ -362,12 +365,29 @@ public final class MinecraftInstaller {
         try { return new JSONObject(read(c.getInputStream())); } finally { c.disconnect(); }
     }
     private HttpURLConnection open(String url) throws Exception {
-        HttpURLConnection c = (HttpURLConnection) new URL(url).openConnection();
-        c.setConnectTimeout(20000); c.setReadTimeout(30000); c.setInstanceFollowRedirects(true);
+        URL requested = new URL(url);
+        if (!"https".equalsIgnoreCase(requested.getProtocol())) {
+            throw new IOException("تم رفض رابط تنزيل Minecraft غير المشفّر.");
+        }
+        HttpURLConnection c = (HttpURLConnection) requested.openConnection();
+        c.setConnectTimeout(20000);
+        c.setReadTimeout(30000);
+        c.setInstanceFollowRedirects(true);
         c.setRequestProperty("User-Agent", "LiteJavaLauncher/1.3");
-        int code = c.getResponseCode();
-        if (code < 200 || code >= 300) { c.disconnect(); throw new IOException("HTTP " + code + " عند تنزيل " + url); }
-        return c;
+        try {
+            int code = c.getResponseCode();
+            URL resolved = c.getURL();
+            if (!"https".equalsIgnoreCase(resolved.getProtocol())) {
+                throw new IOException("تم رفض تحويل تنزيل Minecraft إلى اتصال غير مشفّر.");
+            }
+            if (code < 200 || code >= 300) {
+                throw new IOException("HTTP " + code + " عند تنزيل " + url);
+            }
+            return c;
+        } catch (Exception error) {
+            c.disconnect();
+            throw error;
+        }
     }
     private void download(String url, File target, String expectedSha1) throws Exception {
         if (target.isFile() && expectedSha1 != null && !expectedSha1.isEmpty()) {
@@ -378,39 +398,70 @@ public final class MinecraftInstaller {
                 return;
             }
         }
+
         File parent = target.getParentFile();
-        if (parent != null && !parent.exists() && !parent.mkdirs()) throw new IOException("تعذر إنشاء " + parent);
-        File temp = new File(target.getPath() + ".part");
-        HttpURLConnection c = open(url);
-        int totalBytes = c.getContentLength();
-        long downloadedBytes = 0L;
-        int lastReported = -1;
-        try (InputStream in = new BufferedInputStream(c.getInputStream()); OutputStream out = new BufferedOutputStream(new FileOutputStream(temp))) {
-            byte[] buffer = new byte[32768]; int n;
-            while ((n = in.read(buffer)) != -1) {
-                out.write(buffer, 0, n);
-                downloadedBytes += n;
-                if (listener != null && totalBytes > 0) {
-                    int percent = (int) Math.min(100L, downloadedBytes * 100L / totalBytes);
-                    if (percent != lastReported) {
-                        listener.onFileProgress(target.getName(), percent);
-                        lastReported = percent;
-                    }
-                } else if (listener != null && lastReported == -1) {
-                    listener.onFileProgress(target.getName(), -1);
-                    lastReported = -2;
-                }
-            }
-        } finally { c.disconnect(); }
-        if (listener != null) listener.onFileProgress(target.getName(), 100);
-        if (expectedSha1 != null && !expectedSha1.isEmpty() && !sha1(temp).equalsIgnoreCase(expectedSha1)) {
-            temp.delete(); throw new IOException("فشل التحقق SHA-1 للملف: " + target.getName());
+        if (parent != null && !parent.exists() && !parent.mkdirs()) {
+            throw new IOException("تعذر إنشاء " + parent);
         }
-        if (target.exists() && !target.delete()) throw new IOException("تعذر استبدال " + target.getName());
-        if (!temp.renameTo(target)) throw new IOException("تعذر حفظ " + target.getName());
-        if (expectedSha1 != null && !expectedSha1.isEmpty()) {
-            verifiedDownloads.setProperty(expectedSha1,
-                    target.length() + ":" + target.lastModified());
+        File temp = new File(target.getPath() + ".part");
+        HttpURLConnection connection = null;
+        boolean installed = false;
+        try {
+            connection = open(url);
+            int expectedLength = connection.getContentLength();
+            long downloadedBytes = 0L;
+            int lastReported = -1;
+            try (InputStream in = new BufferedInputStream(connection.getInputStream());
+                 OutputStream out = new BufferedOutputStream(new FileOutputStream(temp, false))) {
+                byte[] buffer = new byte[32768];
+                int count;
+                while ((count = in.read(buffer)) != -1) {
+                    out.write(buffer, 0, count);
+                    downloadedBytes += count;
+                    if (listener != null && expectedLength > 0) {
+                        int percent = (int) Math.min(100L,
+                                downloadedBytes * 100L / expectedLength);
+                        if (percent != lastReported) {
+                            listener.onFileProgress(target.getName(), percent);
+                            lastReported = percent;
+                        }
+                    } else if (listener != null && lastReported == -1) {
+                        listener.onFileProgress(target.getName(), -1);
+                        lastReported = -2;
+                    }
+                }
+                out.flush();
+            }
+
+            if (expectedLength >= 0 && downloadedBytes != expectedLength) {
+                throw new IOException("حجم الملف بعد التنزيل غير مكتمل: "
+                        + downloadedBytes + " / " + expectedLength + " بايت.");
+            }
+            if (expectedSha1 != null && !expectedSha1.isEmpty()
+                    && !sha1(temp).equalsIgnoreCase(expectedSha1)) {
+                throw new IOException("فشل التحقق SHA-1 للملف: " + target.getName());
+            }
+
+            if (target.exists() && !target.delete()) {
+                throw new IOException("تعذر استبدال " + target.getName());
+            }
+            if (!temp.renameTo(target)) {
+                throw new IOException("تعذر حفظ " + target.getName());
+            }
+            installed = true;
+            if (expectedSha1 != null && !expectedSha1.isEmpty()) {
+                verifiedDownloads.setProperty(expectedSha1,
+                        target.length() + ":" + target.lastModified());
+            }
+            if (listener != null) listener.onFileProgress(target.getName(), 100);
+        } catch (Exception error) {
+            if (temp.exists() && !temp.delete()) {
+                error.addSuppressed(new IOException("تعذر حذف الملف المؤقت: " + temp.getName()));
+            }
+            throw error;
+        } finally {
+            if (connection != null) connection.disconnect();
+            if (!installed && temp.exists()) temp.delete();
         }
     }
     private void saveDownloadVerificationCache() throws IOException {
