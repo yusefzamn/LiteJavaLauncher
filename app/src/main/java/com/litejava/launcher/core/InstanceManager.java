@@ -105,9 +105,9 @@ public final class InstanceManager {
         getMetadata(sourceId);
         File destination = instanceRoot(newId);
         if (destination.exists()) throw new IOException("Target profile already exists");
-        copyRecursively(source, source, destination);
 
         try {
+            copyRecursively(source, source, destination);
             JSONObject metadata = readMetadata(destination);
             metadata.put("id", newId);
             if (newName != null && !newName.trim().isEmpty()) {
@@ -218,7 +218,9 @@ public final class InstanceManager {
         File absolute = target.getAbsoluteFile();
         File canonical = target.getCanonicalFile();
         if (!canonical.equals(absolute)) {
-            throw new IOException("Symbolic links are not allowed in profile data");
+            // Delete a linked entry itself; never traverse or delete its destination.
+            if (!target.delete()) throw new IOException("Cannot remove symbolic link from profile");
+            return;
         }
         requireInside(root, canonical);
         if (canonical.isDirectory()) {
