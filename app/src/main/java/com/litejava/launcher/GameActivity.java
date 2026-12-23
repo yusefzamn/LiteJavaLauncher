@@ -286,6 +286,7 @@ public class GameActivity extends Activity implements SurfaceHolder.Callback {
 
                 if (x >= left && x < left + joystick.getWidth()
                         && y >= top && y < top + joystick.getHeight()) {
+                    performHudHaptic(joystick);
                     joystickPointerId = e.getPointerId(index);
                     joystick.beginCentralTouch(
                             joystickPointerId, x - left, y - top);
@@ -432,6 +433,7 @@ public class GameActivity extends Activity implements SurfaceHolder.Callback {
         GameLog.start(versionId, getApplicationContext());
         prefs = getSharedPreferences(PREFS, MODE_PRIVATE);
         loadLayout();
+        applyHudPreferences();
         logGameActivity("onCreate-layout-ready", null);
 
         FrameLayout root = new FrameLayout(this);
@@ -974,6 +976,38 @@ public class GameActivity extends Activity implements SurfaceHolder.Callback {
 
     // ---------- Layout persistence ----------
 
+    private void applyHudPreferences() {
+        if (prefs == null) return;
+        int scalePercent = Math.max(50, Math.min(150,
+                prefs.getInt("hud_control_scale_percent", 100)));
+        int opacityPercent = Math.max(10, Math.min(100,
+                prefs.getInt("hud_control_opacity_percent", 100)));
+        float scale = scalePercent / 100.0f;
+        float opacity = opacityPercent / 100.0f;
+        for (Control control : controls) {
+            if (control.type == Control.TYPE_JOYSTICK) {
+                control.sizeDp = Math.max(20, Math.min(1000,
+                        Math.round(control.sizeDp * scale)));
+            } else {
+                control.widthDp = Math.max(20, Math.min(1000,
+                        Math.round(control.widthDp * scale)));
+                control.heightDp = Math.max(20, Math.min(1000,
+                        Math.round(control.heightDp * scale)));
+                control.sizeDp = Math.max(control.widthDp, control.heightDp);
+            }
+            control.opacity = opacity;
+        }
+        logGameActivity("HUD preferences applied: size=" + scalePercent
+                + "% opacity=" + opacityPercent + "% vibration="
+                + prefs.getBoolean("hud_vibration_enabled", true), null);
+    }
+
+    private void performHudHaptic(View target) {
+        if (target == null || prefs == null
+                || !prefs.getBoolean("hud_vibration_enabled", true)) return;
+        target.performHapticFeedback(android.view.HapticFeedbackConstants.KEYBOARD_TAP);
+    }
+
     private void loadLayout() {
         controls.clear();
         String raw = prefs.getString(PREF_LAYOUT, null);
@@ -1197,6 +1231,7 @@ public class GameActivity extends Activity implements SurfaceHolder.Callback {
 
     private boolean onControlTouch(Control c, View v, MotionEvent e) {
         if (editMode) return onEditTouch(c, v, e);
+        if (e.getActionMasked() == MotionEvent.ACTION_DOWN) performHudHaptic(v);
         if ("settings".equals(c.id)) {
             if (e.getActionMasked() == MotionEvent.ACTION_UP) {
                 selectedControlId = c.id;
