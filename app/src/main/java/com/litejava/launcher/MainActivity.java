@@ -2535,7 +2535,12 @@ public class MainActivity extends Activity {
         if ("org.lwjgl:lwjgl:3.".equals(prefix)) {
             java.util.regex.Matcher matcher = java.util.regex.Pattern
                     .compile("^1\\.(\\d+)").matcher(versionId);
-            return matcher.find() && Integer.parseInt(matcher.group(1)) >= 13;
+            if (!matcher.find()) return false;
+            try {
+                return Integer.parseInt(matcher.group(1)) >= 13;
+            } catch (NumberFormatException ignored) {
+                return false;
+            }
         }
         return false;
     }
