@@ -3326,18 +3326,24 @@ public class MainActivity extends Activity {
                 if (archive.getEntry("pack.png") != null) iconPath = "pack.png";
             } else if ("shaderpacks".equals(type)) {
                 String[] candidates = {"icon.png", "preview.png", "thumbnail.png", "thumb.png",
-                        "preview.jpg", "thumbnail.jpg"};
+                        "cover.png", "preview.jpg", "thumbnail.jpg"};
                 for (String candidate : candidates) {
                     if (archive.getEntry(candidate) != null) { iconPath = candidate; break; }
                 }
             }
-            if (iconPath == null && "mods".equals(type)) {
+            if (iconPath == null && ("mods".equals(type) || "shaderpacks".equals(type))) {
                 Enumeration<? extends ZipEntry> entries = archive.entries();
                 int checked = 0;
                 while (entries.hasMoreElements() && checked++ < 1200) {
                     ZipEntry entry = entries.nextElement();
                     String name = entry.getName().toLowerCase(Locale.ROOT);
-                    if (!entry.isDirectory() && (name.equals("icon.png") || name.endsWith("/icon.png"))
+                    boolean imageCandidate = name.equals("icon.png") || name.endsWith("/icon.png")
+                            || name.equals("preview.png") || name.endsWith("/preview.png")
+                            || name.equals("thumbnail.png") || name.endsWith("/thumbnail.png")
+                            || name.equals("thumb.png") || name.endsWith("/thumb.png")
+                            || name.equals("preview.jpg") || name.endsWith("/preview.jpg")
+                            || name.equals("thumbnail.jpg") || name.endsWith("/thumbnail.jpg");
+                    if (!entry.isDirectory() && imageCandidate
                             && entry.getSize() > 0 && entry.getSize() <= 2L * 1024L * 1024L) {
                         iconPath = entry.getName();
                         break;
