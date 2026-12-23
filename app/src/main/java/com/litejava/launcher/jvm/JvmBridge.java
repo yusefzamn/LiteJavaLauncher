@@ -853,6 +853,41 @@ private static void installLibGl(Context context, File destDir) throws Exception
         return requested;
     }
 
+    /** Writes one profile-local file through a synced temporary file and atomic rename. */
+    private static void writeProfileFileAtomically(File gameDir, String fileName, String content)
+            throws IOException {
+        File target = safeProfileGameFile(gameDir, fileName);
+        File temporary = safeProfileGameFile(gameDir, fileName + ".litejava-part");
+        try (FileOutputStream output = new FileOutputStream(temporary, false)) {
+            output.write(content.getBytes(java.nio.charset.StandardCharsets.UTF_8));
+            output.flush();
+            output.getFD().sync();
+        } catch (IOException writeError) {
+            if (temporary.exists() && temporary.equals(temporary.getCanonicalFile())
+                    && !temporary.delete()) {
+                writeError.addSuppressed(new IOException("تعذر حذف الملف المؤقت: " + temporary.getName()));
+            }
+            throw writeError;
+        }
+        try {
+            safeProfileGameFile(gameDir, fileName);
+            safeProfileGameFile(gameDir, fileName + ".litejava-part");
+            android.system.Os.rename(temporary.getAbsolutePath(), target.getAbsolutePath());
+        } catch (android.system.ErrnoException renameError) {
+            if (temporary.exists() && temporary.equals(temporary.getCanonicalFile())
+                    && !temporary.delete()) {
+                renameError.addSuppressed(new IOException("تعذر حذف الملف المؤقت: " + temporary.getName()));
+            }
+            throw new IOException("تعذر حفظ ملف البروفايل بصورة ذرّية: " + fileName,
+                    renameError);
+        } catch (IOException validationError) {
+            if (temporary.exists() && temporary.equals(temporary.getCanonicalFile())) {
+                temporary.delete();
+            }
+            throw validationError;
+        }
+    }
+
     /**
      * Applies conservative chunk/render defaults once. Existing unrelated options are preserved,
      * and a marker prevents later launches from overwriting the player's settings.
@@ -917,17 +952,10 @@ private static void installLibGl(Context context, File destDir) throws Exception
             if (!written[i]) output.add(settings[i][0] + ":" + settings[i][1]);
         }
 
-        try (FileWriter writer = new FileWriter(options, false)) {
-            for (String line : output) {
-                writer.write(line);
-                writer.write("\n");
-            }
-            writer.flush();
-        }
-        try (FileWriter writer = new FileWriter(marker, false)) {
-            writer.write("applied\n");
-            writer.flush();
-        }
+        StringBuilder optionText = new StringBuilder();
+        for (String line : output) optionText.append(line).append('\n');
+        writeProfileFileAtomically(gameDir, "options.txt", optionText.toString());
+        writeProfileFileAtomically(gameDir, ".litejava-performance-applied-v1", "applied\n");
         return "تم ضبط مسافة الرؤية إلى 4 وتقليل المؤثرات ومعدل الإطارات إلى 45 مرة واحدة.";
     }
 
@@ -1008,14 +1036,9 @@ private static void installLibGl(Context context, File destDir) throws Exception
         }
         String optionLine = "preferredGraphicsBackend:\"" + preference + "\"";
         lines.add(optionLine);
-        try (OutputStreamWriter writer = new OutputStreamWriter(
-                new FileOutputStream(options, false), "UTF-8")) {
-            for (String line : lines) {
-                writer.write(line);
-                writer.write("\n");
-            }
-            writer.flush();
-        }
+        StringBuilder optionText = new StringBuilder();
+        for (String line : lines) optionText.append(line).append('\n');
+        writeProfileFileAtomically(gameDir, "options.txt", optionText.toString());
 
         return "requested=" + requested + " applied=" + preference
                 + " optionLine=" + optionLine
@@ -1094,14 +1117,9 @@ private static void installLibGl(Context context, File destDir) throws Exception
             if (!written[i]) output.add(settings[i][0] + ":" + settings[i][1]);
         }
 
-        try (OutputStreamWriter writer = new OutputStreamWriter(
-                new FileOutputStream(options, false), "UTF-8")) {
-            for (String line : output) {
-                writer.write(line);
-                writer.write("\n");
-            }
-            writer.flush();
-        }
+        StringBuilder optionText = new StringBuilder();
+        for (String line : output) optionText.append(line).append('\n');
+        writeProfileFileAtomically(gameDir, "options.txt", optionText.toString());
         return "requested=" + requestedFps + " effective=" + effectiveFps
                 + " enableVsync=" + vsync + " (Minecraft options.txt)";
     }
