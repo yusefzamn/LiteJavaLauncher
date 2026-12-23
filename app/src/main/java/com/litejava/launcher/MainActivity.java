@@ -710,6 +710,14 @@ public class MainActivity extends Activity {
         return name != null && name.matches("[A-Za-z0-9_]{3,16}");
     }
 
+    private static boolean containsControlCharacters(String value) {
+        if (value == null) return true;
+        for (int i = 0; i < value.length(); i++) {
+            if (Character.isISOControl(value.charAt(i))) return true;
+        }
+        return false;
+    }
+
     private void persistOfflineAccounts() {
         JSONArray saved = new JSONArray();
         for (String name : offlineAccounts) saved.put(name);
