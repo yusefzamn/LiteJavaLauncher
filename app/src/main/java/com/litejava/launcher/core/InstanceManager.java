@@ -170,7 +170,8 @@ public final class InstanceManager {
     public File getContentDirectory(String id, String contentType) throws IOException {
         if (!"mods".equals(contentType) && !"resourcepacks".equals(contentType)
                 && !"shaderpacks".equals(contentType) && !"saves".equals(contentType)
-                && !"config".equals(contentType) && !"logs".equals(contentType)) {
+                && !"config".equals(contentType) && !"logs".equals(contentType)
+                && !"screenshots".equals(contentType) && !"crash-reports".equals(contentType)) {
             throw new IllegalArgumentException("Unsupported profile content type");
         }
         File gameRoot = getGameDirectory(id);
