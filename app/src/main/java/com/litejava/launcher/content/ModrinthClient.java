@@ -554,10 +554,24 @@ public final class ModrinthClient {
 
     private static void deleteTree(File directory) {
         if (directory == null || !directory.exists()) return;
-        File[] children = directory.listFiles();
-        if (children != null) {
-            for (File child : children) deleteTree(child);
+        File canonical;
+        try {
+            canonical = directory.getCanonicalFile();
+        } catch (IOException error) {
+            directory.delete();
+            return;
         }
-        directory.delete();
+        if (!canonical.equals(directory.getAbsoluteFile())) {
+            // A staging link is removed as a link; its destination is never traversed.
+            directory.delete();
+            return;
+        }
+        if (canonical.isDirectory()) {
+            File[] children = canonical.listFiles();
+            if (children != null) {
+                for (File child : children) deleteTree(child);
+            }
+        }
+        canonical.delete();
     }
 }
