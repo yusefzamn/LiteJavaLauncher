@@ -4104,11 +4104,13 @@ public class MainActivity extends Activity {
             }
             return;
         }
-        if (requestCode == REQ_EXPORT_PROFILE && resultCode == RESULT_OK
-                && data != null && data.getData() != null && pendingProfileExportId != null) {
+        if (requestCode == REQ_EXPORT_PROFILE) {
             String profileId = pendingProfileExportId;
             pendingProfileExportId = null;
-            exportProfileTo(data.getData(), profileId);
+            if (resultCode == RESULT_OK && data != null && data.getData() != null
+                    && profileId != null) {
+                exportProfileTo(data.getData(), profileId);
+            }
             return;
         }
         if (requestCode == REQ_IMPORT_PROFILE && resultCode == RESULT_OK
