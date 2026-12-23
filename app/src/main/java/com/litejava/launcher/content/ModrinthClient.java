@@ -333,10 +333,12 @@ public final class ModrinthClient {
             if (status < 200 || status >= 300) {
                 throw new IOException("خادم Modrinth رجّع HTTP " + status + ".");
             }
-            if (!"https".equalsIgnoreCase(connection.getURL().getProtocol())) {
-                throw new IOException("رابط التنزيل النهائي غير مشفر.");
+            URL finalUrl = connection.getURL();
+            if (!"https".equalsIgnoreCase(finalUrl.getProtocol())
+                    || !isModrinthHost(finalUrl.getHost())) {
+                throw new IOException("رابط التنزيل النهائي مش تابع لدومين Modrinth الآمن.");
             }
-            long responseLength = connection.getContentLengthLong();
+            int responseLength = connection.getContentLength();
             if (responseLength > MAX_FILE_BYTES) {
                 throw new IOException("حجم الملف أكبر من 300 MB.");
             }
@@ -478,6 +480,12 @@ public final class ModrinthClient {
         }
     }
 
+    private static boolean isModrinthHost(String host) {
+        if (host == null) return false;
+        String normalized = host.toLowerCase(Locale.ROOT);
+        return "modrinth.com".equals(normalized) || normalized.endsWith(".modrinth.com");
+    }
+
     private static String readText(String address, int maxBytes) throws IOException {
         URL url;
         try {
@@ -499,6 +507,11 @@ public final class ModrinthClient {
             int status = connection.getResponseCode();
             InputStream stream = status >= 200 && status < 300
                     ? connection.getInputStream() : connection.getErrorStream();
+            URL finalUrl = connection.getURL();
+            if (!"https".equalsIgnoreCase(finalUrl.getProtocol())
+                    || !isModrinthHost(finalUrl.getHost())) {
+                throw new IOException("تحويل API خرج من نطاق Modrinth الآمن.");
+            }
             String body = readLimited(stream, maxBytes);
             if (status < 200 || status >= 300) {
                 String detail = body.length() > 300 ? body.substring(0, 300) : body;

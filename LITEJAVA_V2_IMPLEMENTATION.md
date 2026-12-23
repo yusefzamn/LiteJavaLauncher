@@ -11,7 +11,7 @@ This branch evolves the existing launcher without replacing the known-good runti
 - The profile manager supports metadata editing (display name, Minecraft version, loader, and RAM target), ZIP export/import, cloning, and confirmed deletion; the final remaining profile is protected.
 - A V2 quick-navigation row opens Home, Profiles, Content Hub, and Settings destinations.
 - Launcher activity logs are mirrored into the active profile's `.minecraft/logs/launcher.log`; log export and crash reports now include that profile's Minecraft `latest.log` and newest crash report where available.
-- The Content Hub lists, imports, and removes profile-scoped Fabric mods, resource packs, shader packs, and Minecraft worlds.
+- The Content Hub lists, imports, and removes profile-scoped mods, resource packs, shader packs, and Minecraft worlds. It also searches Modrinth for version/loader-compatible mods, resource packs, and shaders, then stages downloads, resolves required Modrinth dependencies for mods, verifies file hashes, validates archive contents, and installs into the active profile.
 - ZIP imports validate archive paths and duplicates, limit expanded size, stage world extraction, and avoid following symbolic links during recursive cleanup.
 - `ProfileArchiveManager` streams a profile to/from ZIP without loading the archive into memory.
 - Archive import uses a staging directory, validates metadata and path containment, rejects traversal and duplicate paths, and enforces entry and expanded-size limits.
@@ -27,7 +27,7 @@ The profile archive engine is implemented as a core utility; the profile manager
 
 1. Complete a second visual and interaction pass across the Home, Profiles, Content Hub, and Settings screens.
 2. Audit profile settings across every profile-switch, import, clone, and restore path.
-3. Extend the Content Hub with source browsing/downloads and Minecraft/Fabric/Quilt/Forge compatibility checks; current import is local-file based.
+3. Add more trusted content sources, broaden compatibility checks, and finish end-to-end download/recovery testing; Modrinth browsing and verified installs are now implemented in source.
 4. Add secure account management beyond the current offline-name mode.
 5. Finish compatibility diagnostics and profile-scoped log retention/rotation review.
 6. Audit installer and runtime flows for profile scoping, then complete a full source review before the single final APK build and device test.

@@ -691,12 +691,19 @@ public class MainActivity extends Activity {
                         gameVersion, loaderVersion);
                 runOnUiThread(() -> {
                     String activeInstance = prefs.getString(PREF_INSTANCE_ID, "default");
-                    JSONObject activeMetadata = instanceManager.getMetadata(activeInstance);
-                    instanceManager.updateMetadata(activeInstance,
-                            activeMetadata.optString("name", activeInstance),
-                            profileId, "fabric",
-                            activeMetadata.optInt("ramMb", selectedProfileRamMb()));
-                    instanceManager.setProfileSetting(activeInstance, "minecraftVersion", profileId);
+                    try {
+                        JSONObject activeMetadata = instanceManager.getMetadata(activeInstance);
+                        instanceManager.updateMetadata(activeInstance,
+                                activeMetadata.optString("name", activeInstance),
+                                profileId, "fabric",
+                                activeMetadata.optInt("ramMb", selectedProfileRamMb()));
+                        instanceManager.setProfileSetting(activeInstance, "minecraftVersion", profileId);
+                    } catch (Exception profileError) {
+                        appendLog("ERROR", "تعذر تحديث بيانات البروفايل بعد تثبيت Fabric: "
+                                + profileError.getMessage());
+                        Toast.makeText(this, "Fabric اتثبت لكن تعذر تحديث بيانات اللودر في البروفايل.",
+                                Toast.LENGTH_LONG).show();
+                    }
                     prefs.edit().putString(PREF_MINECRAFT_VERSION, profileId).apply();
                     versionPicker.setText(profileId, false);
                     refreshDashboardSummary();
@@ -905,6 +912,7 @@ public class MainActivity extends Activity {
     // ---------- V2 Content Hub: profile-scoped mods, packs, shaders and worlds ----------
 
     private void showContentHub() {
+        modrinthRequestSequence++;
         if (contentScreenContent == null) return;
         contentScreenContent.removeAllViews();
         addScreenIntro(contentScreenContent, "اكتشف ورتّب محتواك",
@@ -958,6 +966,7 @@ public class MainActivity extends Activity {
     }
 
     private void showContentCategory(String type) {
+        modrinthRequestSequence++;
         try {
             showLauncherPage(PAGE_CONTENT);
             contentScreenContent.removeAllViews();
