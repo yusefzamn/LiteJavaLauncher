@@ -843,12 +843,16 @@ public class MainActivity extends Activity {
     }
 
     private MinecraftInstaller createMinecraftInstaller() {
+        return createMinecraftInstaller(prefs.getString(PREF_INSTANCE_ID, "default"));
+    }
+
+    private MinecraftInstaller createMinecraftInstaller(String logProfileId) {
         return new MinecraftInstaller(getApplicationContext(),
                 new MinecraftInstaller.Listener() {
                     @Override public void onProgress(String message) {
                         runOnUiThread(() -> {
                             tvPlayStatus.setText(message);
-                            appendLog("INFO", message);
+                            appendLogToProfile("INFO", message, logProfileId);
                         });
                     }
                     @Override public void onFileProgress(String fileName, int percent) { }
@@ -870,7 +874,7 @@ public class MainActivity extends Activity {
         final String targetInstanceId = prefs.getString(PREF_INSTANCE_ID, "default");
         executor.execute(() -> {
             try {
-                FabricInstaller fabric = new FabricInstaller(createMinecraftInstaller());
+                FabricInstaller fabric = new FabricInstaller(createMinecraftInstaller(targetInstanceId));
                 List<FabricInstaller.LoaderVersion> loaders =
                         fabric.listLoaderVersions(gameVersion);
                 runOnUiThread(() -> {
@@ -910,7 +914,7 @@ public class MainActivity extends Activity {
         tvPlayStatus.setText("جارٍ تثبيت Fabric لـ Minecraft " + gameVersion + "...");
         executor.execute(() -> {
             try {
-                MinecraftInstaller installer = createMinecraftInstaller();
+                MinecraftInstaller installer = createMinecraftInstaller(targetInstanceId);
                 String profileId = new FabricInstaller(installer).install(
                         gameVersion, loaderVersion);
                 runOnUiThread(() -> {
@@ -922,8 +926,8 @@ public class MainActivity extends Activity {
                                 targetMetadata.optInt("ramMb", RAM_MIN_MB));
                         instanceManager.setProfileSetting(targetInstanceId, "minecraftVersion", profileId);
                     } catch (Exception profileError) {
-                        appendLog("ERROR", "تعذر تحديث بيانات البروفايل " + targetInstanceId
-                                + " بعد تثبيت Fabric: " + profileError.getMessage());
+                        appendLogToProfile("ERROR", "تعذر تحديث بيانات البروفايل " + targetInstanceId
+                                + " بعد تثبيت Fabric: " + profileError.getMessage(), targetInstanceId);
                         setBusy(false);
                         Toast.makeText(this, "Fabric اتثبت لكن تعذر تحديث البروفايل المستهدف.",
                                 Toast.LENGTH_LONG).show();
@@ -939,8 +943,8 @@ public class MainActivity extends Activity {
                         loadVersions();
                     }
                     tvPlayStatus.setText("Fabric جاهز للبروفايل " + targetInstanceId + ": " + profileId);
-                    appendLog("INFO", "Fabric profile installed for instance "
-                            + targetInstanceId + ": " + profileId);
+                    appendLogToProfile("INFO", "Fabric profile installed for instance "
+                            + targetInstanceId + ": " + profileId, targetInstanceId);
                     setBusy(false);
                     Toast.makeText(this, stillSelected
                                     ? "تم تثبيت Fabric. أضف مودات متوافقة من إدارة المودات."
@@ -951,7 +955,7 @@ public class MainActivity extends Activity {
                 runOnUiThread(() -> {
                     setBusy(false);
                     tvPlayStatus.setText("فشل تثبيت Fabric: " + error.getMessage());
-                    appendLog("ERROR", "Fabric install failed: " + error);
+                    appendLogToProfile("ERROR", "Fabric install failed: " + error, targetInstanceId);
                     Toast.makeText(this, "فشل تثبيت Fabric: " + error.getMessage(),
                             Toast.LENGTH_LONG).show();
                 });
@@ -974,7 +978,7 @@ public class MainActivity extends Activity {
         final String targetInstanceId = prefs.getString(PREF_INSTANCE_ID, "default");
         executor.execute(() -> {
             try {
-                QuiltInstaller quilt = new QuiltInstaller(createMinecraftInstaller());
+                QuiltInstaller quilt = new QuiltInstaller(createMinecraftInstaller(targetInstanceId));
                 List<QuiltInstaller.LoaderVersion> loaders = quilt.listLoaderVersions(gameVersion);
                 runOnUiThread(() -> {
                     setBusy(false);
@@ -1014,7 +1018,7 @@ public class MainActivity extends Activity {
         tvPlayStatus.setText("جارٍ تثبيت Quilt لـ Minecraft " + gameVersion + "...");
         executor.execute(() -> {
             try {
-                MinecraftInstaller installer = createMinecraftInstaller();
+                MinecraftInstaller installer = createMinecraftInstaller(targetInstanceId);
                 String profileId = new QuiltInstaller(installer).install(gameVersion, loaderVersion);
                 runOnUiThread(() -> {
                     try {
@@ -1025,8 +1029,8 @@ public class MainActivity extends Activity {
                                 targetMetadata.optInt("ramMb", RAM_MIN_MB));
                         instanceManager.setProfileSetting(targetInstanceId, "minecraftVersion", profileId);
                     } catch (Exception profileError) {
-                        appendLog("ERROR", "تعذر تحديث بيانات البروفايل " + targetInstanceId
-                                + " بعد تثبيت Quilt: " + profileError.getMessage());
+                        appendLogToProfile("ERROR", "تعذر تحديث بيانات البروفايل " + targetInstanceId
+                                + " بعد تثبيت Quilt: " + profileError.getMessage(), targetInstanceId);
                         setBusy(false);
                         Toast.makeText(this, "Quilt اتثبت لكن تعذر تحديث البروفايل المستهدف.",
                                 Toast.LENGTH_LONG).show();
@@ -1042,8 +1046,8 @@ public class MainActivity extends Activity {
                         loadVersions();
                     }
                     tvPlayStatus.setText("Quilt جاهز للبروفايل " + targetInstanceId + ": " + profileId);
-                    appendLog("INFO", "Quilt profile installed for instance "
-                            + targetInstanceId + ": " + profileId);
+                    appendLogToProfile("INFO", "Quilt profile installed for instance "
+                            + targetInstanceId + ": " + profileId, targetInstanceId);
                     setBusy(false);
                     Toast.makeText(this, stillSelected
                                     ? "تم تثبيت Quilt. أضف مودات متوافقة من مركز المحتوى."
@@ -1054,7 +1058,7 @@ public class MainActivity extends Activity {
                 runOnUiThread(() -> {
                     setBusy(false);
                     tvPlayStatus.setText("فشل تثبيت Quilt: " + error.getMessage());
-                    appendLog("ERROR", "Quilt install failed: " + error);
+                    appendLogToProfile("ERROR", "Quilt install failed: " + error, targetInstanceId);
                     Toast.makeText(this, "فشل تثبيت Quilt: " + error.getMessage(),
                             Toast.LENGTH_LONG).show();
                 });
@@ -1841,7 +1845,7 @@ public class MainActivity extends Activity {
         status.setTextSize(12);
         status.setPadding(0, uiDp(12), 0, uiDp(12));
         contentScreenContent.addView(status);
-        appendLog("INFO", "Starting Modrinth download: " + title);
+        appendLogToProfile("INFO", "Starting Modrinth download: " + title, targetProfileId);
         executor.execute(() -> {
             try {
                 File directory = instanceManager.getContentDirectory(targetProfileId, contentType);
@@ -1849,16 +1853,19 @@ public class MainActivity extends Activity {
                         version, directory, contentType, loader, gameVersion);
                 runOnUiThread(() -> {
                     contentDownloadBusy = false;
-                    appendLog("INFO", "Installed Modrinth content " + title + ": " + installed);
-                    Toast.makeText(this, "تم تثبيت " + installed.size() + " ملف بنجاح.",
-                            Toast.LENGTH_LONG).show();
-                    showContentCategory(contentType);
+                    appendLogToProfile("INFO", "Installed Modrinth content " + title + ": " + installed,
+                            targetProfileId);
+                    Toast.makeText(this, "تم تثبيت " + installed.size() + " ملف في البروفايل "
+                            + targetProfileId + " بنجاح.", Toast.LENGTH_LONG).show();
+                    if (targetProfileId.equals(prefs.getString(PREF_INSTANCE_ID, "default"))) {
+                        showContentCategory(contentType);
+                    }
                 });
             } catch (Exception error) {
                 runOnUiThread(() -> {
                     contentDownloadBusy = false;
                     status.setText("فشل التنزيل: " + error.getMessage());
-                    appendLog("ERROR", "Modrinth install failed: " + error.getMessage());
+                    appendLogToProfile("ERROR", "Modrinth install failed: " + error.getMessage(), targetProfileId);
                     Toast.makeText(this, "فشل تنزيل المحتوى: " + error.getMessage(),
                             Toast.LENGTH_LONG).show();
                 });
