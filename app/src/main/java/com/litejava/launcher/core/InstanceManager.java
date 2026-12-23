@@ -86,7 +86,7 @@ public final class InstanceManager {
         if (!source.isDirectory()) throw new IOException("Source profile does not exist");
         File destination = instanceRoot(newId);
         if (destination.exists()) throw new IOException("Target profile already exists");
-        copyRecursively(source, destination);
+        copyRecursively(source, source, destination);
 
         try {
             JSONObject metadata = readMetadata(destination);
@@ -307,8 +307,20 @@ public final class InstanceManager {
         }
     }
 
-    private static void copyRecursively(File source, File destination) throws IOException {
-        if (source.isDirectory()) {
+    private static void copyRecursively(File sourceRoot, File source,
+                                         File destination) throws IOException {
+        File absolute = source.getAbsoluteFile();
+        File canonical = source.getCanonicalFile();
+        if (!canonical.equals(absolute)) {
+            throw new IOException("Symbolic links are not allowed in profile data");
+        }
+        String rootPath = sourceRoot.getCanonicalPath();
+        String sourcePath = canonical.getPath();
+        if (!sourcePath.equals(rootPath)
+                && !sourcePath.startsWith(rootPath + File.separator)) {
+            throw new IOException("Profile clone source escaped its root");
+        }
+        if (canonical.isDirectory()) {
             if (!destination.mkdirs() && !destination.isDirectory()) {
                 throw new IOException("Cannot create clone directory: " + destination);
             }
@@ -316,7 +328,7 @@ public final class InstanceManager {
             if (children == null) throw new IOException("Cannot read profile directory");
             for (File child : children) {
                 if ("instance.json.tmp".equals(child.getName())) continue;
-                copyRecursively(child, new File(destination, child.getName()));
+                copyRecursively(sourceRoot, child, new File(destination, child.getName()));
             }
         } else {
             File parent = destination.getParentFile();
@@ -335,12 +347,24 @@ public final class InstanceManager {
 
     private static void deleteRecursively(File file) {
         if (file == null || !file.exists()) return;
-        if (file.isDirectory()) {
-            File[] children = file.listFiles();
+        File canonical;
+        try {
+            canonical = file.getCanonicalFile();
+        } catch (IOException error) {
+            // Cleanup must not dereference a path that could not be resolved.
+            file.delete();
+            return;
+        }
+        if (!canonical.equals(file.getAbsoluteFile())) {
+            // Remove a symbolic link itself, never recurse into its target.
+            file.delete();
+            return;
+        }
+        if (canonical.isDirectory()) {
+            File[] children = canonical.listFiles();
             if (children != null) for (File child : children) deleteRecursively(child);
         }
         // Best effort cleanup after a failed create/clone; never used for user deletion.
-        //noinspection ResultOfMethodCallIgnored
-        file.delete();
+        canonical.delete();
     }
 }
