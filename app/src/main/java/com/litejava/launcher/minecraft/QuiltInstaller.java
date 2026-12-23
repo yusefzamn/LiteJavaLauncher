@@ -17,8 +17,8 @@ import java.util.List;
 /** Installs official Quilt client profiles through Quilt Meta API v3. */
 public final class QuiltInstaller {
     private static final String META =
-    private static final int MAX_META_RESPONSE_BYTES = 4 * 1024 * 1024;
             "https://meta.quiltmc.org/v3/versions/loader/";
+    private static final int MAX_META_RESPONSE_BYTES = 4 * 1024 * 1024;
     private final MinecraftInstaller minecraft;
     private final File gameDir;
 
