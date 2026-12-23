@@ -154,6 +154,15 @@ public class MainActivity extends Activity {
     private final ExecutorService executor = Executors.newSingleThreadExecutor();
     private final ExecutorService versionExecutor = Executors.newSingleThreadExecutor();
     private final List<MinecraftInstaller.VersionInfo> versions = new ArrayList<>();
+    private volatile boolean activityDestroyed;
+
+    /** Drops asynchronous UI work once this Activity has been destroyed. */
+    private void postToUi(Runnable action) {
+        if (action == null || activityDestroyed) return;
+        runOnUiThread(() -> {
+            if (!activityDestroyed) action.run();
+        });
+    }
 
     @Override protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
@@ -855,7 +864,7 @@ public class MainActivity extends Activity {
         return new MinecraftInstaller(getApplicationContext(),
                 new MinecraftInstaller.Listener() {
                     @Override public void onProgress(String message) {
-                        runOnUiThread(() -> {
+                        postToUi(() -> {
                             tvPlayStatus.setText(message);
                             appendLogToProfile("INFO", message, logProfileId);
                         });
@@ -882,7 +891,7 @@ public class MainActivity extends Activity {
                 FabricInstaller fabric = new FabricInstaller(createMinecraftInstaller(targetInstanceId));
                 List<FabricInstaller.LoaderVersion> loaders =
                         fabric.listLoaderVersions(gameVersion);
-                runOnUiThread(() -> {
+                postToUi(() -> {
                     setBusy(false);
                     if (loaders.isEmpty()) {
                         Toast.makeText(this, "لا يوجد إصدار Fabric متوافق مع " + gameVersion,
@@ -902,7 +911,7 @@ public class MainActivity extends Activity {
                             .show();
                 });
             } catch (Exception error) {
-                runOnUiThread(() -> {
+                postToUi(() -> {
                     setBusy(false);
                     tvPlayStatus.setText("تعذر جلب Fabric: " + error.getMessage());
                     Toast.makeText(this, "فشل جلب إصدارات Fabric: " + error.getMessage(),
@@ -922,7 +931,7 @@ public class MainActivity extends Activity {
                 MinecraftInstaller installer = createMinecraftInstaller(targetInstanceId);
                 String profileId = new FabricInstaller(installer).install(
                         gameVersion, loaderVersion);
-                runOnUiThread(() -> {
+                postToUi(() -> {
                     try {
                         JSONObject targetMetadata = instanceManager.getMetadata(targetInstanceId);
                         instanceManager.updateMetadata(targetInstanceId,
@@ -957,7 +966,7 @@ public class MainActivity extends Activity {
                             Toast.LENGTH_LONG).show();
                 });
             } catch (Exception error) {
-                runOnUiThread(() -> {
+                postToUi(() -> {
                     setBusy(false);
                     tvPlayStatus.setText("فشل تثبيت Fabric: " + error.getMessage());
                     appendLogToProfile("ERROR", "Fabric install failed: " + error, targetInstanceId);
@@ -985,7 +994,7 @@ public class MainActivity extends Activity {
             try {
                 QuiltInstaller quilt = new QuiltInstaller(createMinecraftInstaller(targetInstanceId));
                 List<QuiltInstaller.LoaderVersion> loaders = quilt.listLoaderVersions(gameVersion);
-                runOnUiThread(() -> {
+                postToUi(() -> {
                     setBusy(false);
                     if (loaders.isEmpty()) {
                         Toast.makeText(this, "لا يوجد إصدار Quilt متوافق مع " + gameVersion,
@@ -1006,7 +1015,7 @@ public class MainActivity extends Activity {
                             .show();
                 });
             } catch (Exception error) {
-                runOnUiThread(() -> {
+                postToUi(() -> {
                     setBusy(false);
                     tvPlayStatus.setText("تعذر جلب Quilt: " + error.getMessage());
                     Toast.makeText(this, "فشل جلب إصدارات Quilt: " + error.getMessage(),
@@ -1025,7 +1034,7 @@ public class MainActivity extends Activity {
             try {
                 MinecraftInstaller installer = createMinecraftInstaller(targetInstanceId);
                 String profileId = new QuiltInstaller(installer).install(gameVersion, loaderVersion);
-                runOnUiThread(() -> {
+                postToUi(() -> {
                     try {
                         JSONObject targetMetadata = instanceManager.getMetadata(targetInstanceId);
                         instanceManager.updateMetadata(targetInstanceId,
@@ -1060,7 +1069,7 @@ public class MainActivity extends Activity {
                             Toast.LENGTH_LONG).show();
                 });
             } catch (Exception error) {
-                runOnUiThread(() -> {
+                postToUi(() -> {
                     setBusy(false);
                     tvPlayStatus.setText("فشل تثبيت Quilt: " + error.getMessage());
                     appendLogToProfile("ERROR", "Quilt install failed: " + error, targetInstanceId);
@@ -1601,7 +1610,7 @@ public class MainActivity extends Activity {
             try {
                 JSONArray projects = ModrinthClient.searchProjects(query,
                         modrinthProjectType(contentType), gameVersion, loader);
-                runOnUiThread(() -> {
+                postToUi(() -> {
                     if (request != modrinthRequestSequence || currentPage != PAGE_CONTENT) return;
                     results.removeAllViews();
                     if (projects.length() == 0) {
@@ -1630,7 +1639,7 @@ public class MainActivity extends Activity {
                     }
                 });
             } catch (Exception error) {
-                runOnUiThread(() -> {
+                postToUi(() -> {
                     if (request != modrinthRequestSequence || currentPage != PAGE_CONTENT) return;
                     status.setText("تعذر البحث: " + error.getMessage());
                     appendLog("ERROR", "Modrinth search failed: " + error.getMessage());
@@ -1662,7 +1671,7 @@ public class MainActivity extends Activity {
             try {
                 JSONArray versions = ModrinthClient.getCompatibleVersions(projectId,
                         gameVersion, loader, modrinthProjectType(contentType));
-                runOnUiThread(() -> {
+                postToUi(() -> {
                     if (request != modrinthRequestSequence || currentPage != PAGE_CONTENT) return;
                     versionList.removeAllViews();
                     if (versions.length() == 0) {
@@ -1690,7 +1699,7 @@ public class MainActivity extends Activity {
                     }
                 });
             } catch (Exception error) {
-                runOnUiThread(() -> {
+                postToUi(() -> {
                     if (request != modrinthRequestSequence || currentPage != PAGE_CONTENT) return;
                     status.setText("تعذر جلب الإصدارات: " + error.getMessage());
                     appendLog("ERROR", "Modrinth versions failed: " + error.getMessage());
@@ -1757,7 +1766,7 @@ public class MainActivity extends Activity {
                 File directory = instanceManager.getContentDirectory(targetProfileId, contentType);
                 List<String> installed = ModrinthClient.installVersion(
                         version, directory, contentType, loader, gameVersion);
-                runOnUiThread(() -> {
+                postToUi(() -> {
                     contentDownloadBusy = false;
                     appendLogToProfile("INFO", "Installed Modrinth content " + title + ": " + installed,
                             targetProfileId);
@@ -1769,7 +1778,7 @@ public class MainActivity extends Activity {
                     }
                 });
             } catch (Exception error) {
-                runOnUiThread(() -> {
+                postToUi(() -> {
                     contentDownloadBusy = false;
                     status.setText("فشل التنزيل: " + error.getMessage());
                     appendLogToProfile("ERROR", "Modrinth install failed: " + error.getMessage(), targetProfileId);
@@ -1820,7 +1829,7 @@ public class MainActivity extends Activity {
                                             throw new IOException("مسار العنصر غير آمن أو رابط رمزي");
                                         }
                                         deleteContentTree(canonical);
-                                        runOnUiThread(() -> {
+                                        postToUi(() -> {
                                             appendLogToProfile("INFO", "Removed " + type + ": "
                                                     + target.getName(), profileId);
                                             setBusy(false);
@@ -1833,7 +1842,7 @@ public class MainActivity extends Activity {
                                             }
                                         });
                                     } catch (Exception error) {
-                                        runOnUiThread(() -> {
+                                        postToUi(() -> {
                                             setBusy(false);
                                             Toast.makeText(this, "فشل الحذف: "
                                                     + error.getMessage(), Toast.LENGTH_LONG).show();
@@ -2230,14 +2239,14 @@ public class MainActivity extends Activity {
                 MinecraftInstaller metadataInstaller = new MinecraftInstaller(
                         getApplicationContext(), new MinecraftInstaller.Listener() {
                     @Override public void onProgress(String message) {
-                        runOnUiThread(() -> { tvJavaStatus.setText(message); appendLog("INFO", message); });
+                        postToUi(() -> { tvJavaStatus.setText(message); appendLog("INFO", message); });
                     }
                     @Override public void onFileProgress(String fileName, int percent) { }
                 });
                 javaVersion[0] = resolveJavaRuntimeVersion(metadataInstaller, choice);
                 if (javaInstalled(javaVersion[0])) {
                     final int installed = javaVersion[0];
-                    runOnUiThread(() -> {
+                    postToUi(() -> {
                         javaProgress.setVisibility(View.GONE);
                         tvJavaStatus.setText("Java " + installed + " مثبتة بالفعل.");
                         appendLog("INFO", "Java " + installed + " مثبتة بالفعل.");
@@ -2248,10 +2257,10 @@ public class MainActivity extends Activity {
                 }
 
                 final int installing = javaVersion[0];
-                runOnUiThread(() -> tvJavaStatus.setText(
+                postToUi(() -> tvJavaStatus.setText(
                         "جارٍ تجهيز Java " + installing + " ARM64..."));
                 installJavaBlocking(installing);
-                runOnUiThread(() -> {
+                postToUi(() -> {
                     javaProgress.setIndeterminate(false);
                     javaProgress.setProgress(100);
                     javaProgress.setVisibility(View.GONE);
@@ -2262,7 +2271,7 @@ public class MainActivity extends Activity {
                 });
             } catch (Exception e) {
                 final int failedVersion = javaVersion[0];
-                runOnUiThread(() -> {
+                postToUi(() -> {
                     javaProgress.setIndeterminate(false);
                     javaProgress.setVisibility(View.GONE);
                     String prefix = failedVersion > 0 ? "Java " + failedVersion : "Java";
@@ -2305,13 +2314,13 @@ public class MainActivity extends Activity {
         AutoRuntimeInstaller installer = new AutoRuntimeInstaller(getApplicationContext(),
                 new AutoRuntimeInstaller.Listener() {
                     @Override public void onStatus(String message) {
-                        runOnUiThread(() -> {
+                        postToUi(() -> {
                             tvJavaStatus.setText(message);
                             appendLogToProfile("INFO", message, logProfileId);
                         });
                     }
                     @Override public void onProgress(int percent) {
-                        runOnUiThread(() -> {
+                        postToUi(() -> {
                             if (percent < 0) javaProgress.setIndeterminate(true);
                             else { javaProgress.setIndeterminate(false); javaProgress.setProgress(percent); }
                         });
@@ -2354,7 +2363,7 @@ public class MainActivity extends Activity {
             } catch (Exception e) {
                 report.append("فشل الفحص: ").append(e.getMessage());
             } finally {
-                runOnUiThread(() -> {
+                postToUi(() -> {
                     setBusy(false);
                     new AlertDialog.Builder(this)
                             .setTitle("نتيجة فحص Java " + javaVersion)
@@ -2423,11 +2432,11 @@ public class MainActivity extends Activity {
             try {
                 MinecraftInstaller installer = new MinecraftInstaller(getApplicationContext(),
                         new MinecraftInstaller.Listener() {
-                            @Override public void onProgress(String message) { runOnUiThread(() -> appendLog("INFO", message)); }
+                            @Override public void onProgress(String message) { postToUi(() -> appendLog("INFO", message)); }
                             @Override public void onFileProgress(String fileName, int percent) { }
                         });
                 List<MinecraftInstaller.VersionInfo> found = installer.listAllVersions();
-                runOnUiThread(() -> {
+                postToUi(() -> {
                     versions.clear();
                     versions.addAll(found);
                     List<String> labels = new ArrayList<>();
@@ -2469,7 +2478,7 @@ public class MainActivity extends Activity {
                     appendLog("INFO", "الإصدارات جاهزة: " + found.size() + ".");
                 });
             } catch (Exception e) {
-                runOnUiThread(() -> {
+                postToUi(() -> {
                     btnRefresh.setEnabled(true);
                     appendLog("ERROR", "تعذر جلب الإصدارات: " + e.getMessage());
                 });
@@ -2562,10 +2571,10 @@ public class MainActivity extends Activity {
                 MinecraftInstaller installer = new MinecraftInstaller(getApplicationContext(),
                         new MinecraftInstaller.Listener() {
                             @Override public void onProgress(String message) {
-                                runOnUiThread(() -> { tvPlayStatus.setText(message); appendLogToProfile("INFO", message, launchInstanceId); });
+                                postToUi(() -> { tvPlayStatus.setText(message); appendLogToProfile("INFO", message, launchInstanceId); });
                             }
                             @Override public void onFileProgress(String fileName, int percent) {
-                                runOnUiThread(() -> {
+                                postToUi(() -> {
                                     playProgress.setIndeterminate(percent < 0);
                                     if (percent >= 0) playProgress.setProgress(percent);
                                     tvPlayStatus.setText("تنزيل " + fileName + (percent >= 0 ? " — " + percent + "%" : ""));
@@ -2577,7 +2586,7 @@ public class MainActivity extends Activity {
                 javaVersion[0] = resolveJavaRuntimeVersion(installer, choice, launchJavaSelection);
                 if (!javaInstalled(javaVersion[0])) {
                     final int requiredRuntime = javaVersion[0];
-                    runOnUiThread(() -> tvPlayStatus.setText("تنزيل Java " + requiredRuntime + " أولاً..."));
+                    postToUi(() -> tvPlayStatus.setText("تنزيل Java " + requiredRuntime + " أولاً..."));
                     installJavaBlocking(requiredRuntime, launchInstanceId);
                 }
 
@@ -2591,7 +2600,7 @@ public class MainActivity extends Activity {
                 } else {
                     version = installer.installVersion(choice);
                 }
-                runOnUiThread(() -> {
+                postToUi(() -> {
                     playProgress.setIndeterminate(false);
                     playProgress.setProgress(100);
                     tvPlayStatus.setText("جاهز للتشغيل: " + version);
@@ -2609,7 +2618,7 @@ public class MainActivity extends Activity {
                     startActivity(game);
                 });
             } catch (Exception e) {
-                runOnUiThread(() -> {
+                postToUi(() -> {
                     playProgress.setIndeterminate(false);
                     playProgress.setVisibility(View.GONE);
                     tvPlayStatus.setText("توقف التجهيز: " + e.getMessage());
@@ -2932,7 +2941,7 @@ public class MainActivity extends Activity {
                         try {
                             instanceManager.deleteInstance(profileId);
                             List<String> remaining = instanceManager.listInstanceIds();
-                            runOnUiThread(() -> {
+                            postToUi(() -> {
                                 boolean deletedSelection = profileId.equals(
                                         prefs.getString(PREF_INSTANCE_ID, "default"));
                                 if (deletedSelection && !remaining.isEmpty()) {
@@ -2947,7 +2956,7 @@ public class MainActivity extends Activity {
                                 }
                             });
                         } catch (Exception error) {
-                            runOnUiThread(() -> {
+                            postToUi(() -> {
                                 setBusy(false);
                                 Toast.makeText(this, "تعذر حذف البروفايل: " + error.getMessage(),
                                         Toast.LENGTH_LONG).show();
@@ -3000,7 +3009,7 @@ public class MainActivity extends Activity {
                             if (inputStream == null) throw new IOException("تعذر قراءة ملف ZIP.");
                             ProfileArchiveManager.importProfile(
                                     inputStream, instanceManager.getInstancesRoot(), id);
-                            runOnUiThread(() -> {
+                            postToUi(() -> {
                                 boolean selectionUnchanged = startingSelection.equals(
                                         prefs.getString(PREF_INSTANCE_ID, "default"));
                                 if (selectionUnchanged) {
@@ -3017,7 +3026,7 @@ public class MainActivity extends Activity {
                                 }
                             });
                         } catch (Exception error) {
-                            runOnUiThread(() -> {
+                            postToUi(() -> {
                                 setBusy(false);
                                 Toast.makeText(this, "فشل استيراد البروفايل: "
                                         + error.getMessage(), Toast.LENGTH_LONG).show();
@@ -3034,13 +3043,13 @@ public class MainActivity extends Activity {
             try (OutputStream output = getContentResolver().openOutputStream(destinationUri)) {
                 if (output == null) throw new IOException("تعذر فتح ملف الحفظ.");
                 ProfileArchiveManager.exportProfile(instanceManager.getInstanceRoot(profileId), output);
-                runOnUiThread(() -> {
+                postToUi(() -> {
                     setBusy(false);
                     appendLog("INFO", "Exported profile archive: " + profileId);
                     Toast.makeText(this, "تم تصدير البروفايل بنجاح.", Toast.LENGTH_LONG).show();
                 });
             } catch (Exception error) {
-                runOnUiThread(() -> {
+                postToUi(() -> {
                     setBusy(false);
                     Toast.makeText(this, "فشل تصدير البروفايل: "
                             + error.getMessage(), Toast.LENGTH_LONG).show();
@@ -3084,7 +3093,7 @@ public class MainActivity extends Activity {
                                 instanceManager.createInstance(id, name,
                                         inheritedVersion, "vanilla", inheritedRam);
                             }
-                            runOnUiThread(() -> {
+                            postToUi(() -> {
                                 boolean selectionUnchanged = startingSelection.equals(
                                         prefs.getString(PREF_INSTANCE_ID, "default"));
                                 if (selectionUnchanged) {
@@ -3102,7 +3111,7 @@ public class MainActivity extends Activity {
                                 }
                             });
                         } catch (Exception error) {
-                            runOnUiThread(() -> {
+                            postToUi(() -> {
                                 setBusy(false);
                                 Toast.makeText(this, "فشل تجهيز البروفايل: "
                                         + error.getMessage(), Toast.LENGTH_LONG).show();
@@ -3270,7 +3279,7 @@ public class MainActivity extends Activity {
                         .append(profileError.getClass().getSimpleName()).append("]");
             }
             final String reportText = report.toString();
-            runOnUiThread(() -> {
+            postToUi(() -> {
                 setBusy(false);
                 Intent send = new Intent(Intent.ACTION_SEND);
                 send.setType("text/plain");
@@ -3355,7 +3364,7 @@ public class MainActivity extends Activity {
                 executor.execute(() -> {
                     try {
                         importCosmetic(uri, type);
-                        runOnUiThread(() -> {
+                        postToUi(() -> {
                             setBusy(false);
                             appendLog("INFO", "Added " + type + " texture: " + queryDisplayName(uri));
                             Toast.makeText(this, "اتضافت الصورة للمكتبة بنجاح.",
@@ -3363,7 +3372,7 @@ public class MainActivity extends Activity {
                             showCosmeticLibrary(type);
                         });
                     } catch (Exception error) {
-                        runOnUiThread(() -> {
+                        postToUi(() -> {
                             setBusy(false);
                             Toast.makeText(this, "فشلت إضافة الصورة: " + error.getMessage(),
                                     Toast.LENGTH_LONG).show();
@@ -3387,7 +3396,7 @@ public class MainActivity extends Activity {
                 executor.execute(() -> {
                     try {
                         importProfileContent(uri, type, profileId, loader);
-                        runOnUiThread(() -> {
+                        postToUi(() -> {
                             setBusy(false);
                             appendLogToProfile("INFO", "Imported content into " + type + ": "
                                     + queryDisplayName(uri), profileId);
@@ -3399,7 +3408,7 @@ public class MainActivity extends Activity {
                             }
                         });
                     } catch (Exception error) {
-                        runOnUiThread(() -> {
+                        postToUi(() -> {
                             setBusy(false);
                             appendLogToProfile("ERROR", "Content import failed: " + error, profileId);
                             Toast.makeText(this, "فشلت إضافة المحتوى: " + error.getMessage(),
@@ -3468,14 +3477,14 @@ public class MainActivity extends Activity {
                     out.write(sanitizeDiagnosticText(fallbackLogs).getBytes("UTF-8"));
                 }
                 final int exportedCount = exported;
-                runOnUiThread(() -> {
+                postToUi(() -> {
                     setBusy(false);
                     Toast.makeText(this, "تم تصدير سجل التشخيص المنقّى ("
                             + exportedCount + " ملفات)", Toast.LENGTH_LONG).show();
                 });
             } catch (Exception e) {
                 final String errorMessage = e.getMessage();
-                runOnUiThread(() -> {
+                postToUi(() -> {
                     setBusy(false);
                     Toast.makeText(this, "فشل التصدير: " + errorMessage,
                             Toast.LENGTH_LONG).show();
@@ -3563,7 +3572,9 @@ public class MainActivity extends Activity {
 
     @Override protected void onDestroy() {
         saveOfflinePlayerName();
-        super.onDestroy();
+        activityDestroyed = true;
         executor.shutdown();
+        versionExecutor.shutdown();
+        super.onDestroy();
     }
 }
