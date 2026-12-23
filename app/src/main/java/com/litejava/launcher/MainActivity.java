@@ -217,6 +217,28 @@ public class MainActivity extends Activity {
         });
 
         appendLog("INFO", "تم تشغيل LiteJava Launcher.");
+        setBusy(true);
+        executor.execute(() -> {
+            int cleaned = 0;
+            String cleanupError = null;
+            try {
+                cleaned = instanceManager.cleanupInterruptedOperations();
+            } catch (Exception error) {
+                cleanupError = error.getMessage();
+            }
+            final int cleanedCount = cleaned;
+            final String failure = cleanupError;
+            postToUi(() -> {
+                setBusy(false);
+                if (cleanedCount > 0) {
+                    appendLog("INFO", "تم تنظيف " + cleanedCount
+                            + " عنصر مؤقت متبقي من عملية سابقة.");
+                }
+                if (failure != null) {
+                    appendLog("WARN", "تعذر تنظيف كل ملفات التجهيز المؤقتة: " + failure);
+                }
+            });
+        });
         loadVersions();
     }
 
