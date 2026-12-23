@@ -534,6 +534,25 @@ private static void installLibGl(Context context, File destDir) throws Exception
                     || !profileGameDir.isDirectory()) {
                 return launchFailure(log, "مجلد بيانات اللعبة داخل البروفايل غير صالح.");
             }
+
+            String[] profileGameFolders = {
+                    "mods", "resourcepacks", "shaderpacks", "config", "saves",
+                    "logs", "screenshots", "crash-reports"
+            };
+            for (String folderName : profileGameFolders) {
+                File requestedFolder = new File(profileGameDir, folderName).getAbsoluteFile();
+                File canonicalFolder = requestedFolder.getCanonicalFile();
+                if (!requestedFolder.equals(canonicalFolder)
+                        || !canonicalFolder.getParentFile().equals(profileGameDir)) {
+                    return launchFailure(log, "مجلد " + folderName
+                            + " داخل البروفايل يشير لمسار غير آمن.");
+                }
+                if (!canonicalFolder.isDirectory() && !canonicalFolder.mkdirs()) {
+                    return launchFailure(log, "تعذر تجهيز مجلد " + folderName
+                            + " داخل البروفايل.");
+                }
+            }
+
             File requestedProfileLogsDir = new File(profileGameDir, "logs").getAbsoluteFile();
             File profileLogsDir = requestedProfileLogsDir.getCanonicalFile();
             if (!requestedProfileLogsDir.equals(profileLogsDir)
