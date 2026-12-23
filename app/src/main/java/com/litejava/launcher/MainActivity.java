@@ -1812,6 +1812,8 @@ public class MainActivity extends Activity {
         queryInput.setTextSize(14);
         queryInput.setPadding(uiDp(14), uiDp(10), uiDp(14), uiDp(10));
         queryInput.setBackgroundResource(R.drawable.bg_input_minecraft);
+        queryInput.setContentDescription("اكتب اسم المود أو حزمة الموارد أو الشيدر للبحث في Modrinth.");
+        queryInput.setImeOptions(android.view.inputmethod.EditorInfo.IME_ACTION_SEARCH);
         contentScreenContent.addView(queryInput);
 
         Button searchButton = createScreenButton("بحث في Modrinth", true, null);
@@ -1843,6 +1845,18 @@ public class MainActivity extends Activity {
             return;
         }
 
+        queryInput.setOnEditorActionListener((view, actionId, event) -> {
+            if (actionId != android.view.inputmethod.EditorInfo.IME_ACTION_SEARCH) return false;
+            if (!busy) {
+                searchModrinthProjects(contentType,
+                        queryInput.getText().toString().trim(), gameVersion, loader, status, results);
+            }
+            android.view.inputmethod.InputMethodManager keyboard =
+                    (android.view.inputmethod.InputMethodManager)
+                            getSystemService(INPUT_METHOD_SERVICE);
+            if (keyboard != null) keyboard.hideSoftInputFromWindow(queryInput.getWindowToken(), 0);
+            return true;
+        });
         searchButton.setOnClickListener(v -> {
             if (busy) return;
             searchModrinthProjects(contentType,
