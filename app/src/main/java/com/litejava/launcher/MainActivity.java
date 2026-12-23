@@ -2690,6 +2690,7 @@ public class MainActivity extends Activity {
 
         EditText query = new EditText(this);
         query.setSingleLine(true);
+        query.setImeOptions(android.view.inputmethod.EditorInfo.IME_ACTION_SEARCH);
         query.setTextDirection(View.TEXT_DIRECTION_FIRST_STRONG);
         query.setHint(CosmeticLibraryManager.SKINS.equals(category)
                 ? "ابحث عن سكن..." : "ابحث عن كاب...");
@@ -2833,7 +2834,7 @@ public class MainActivity extends Activity {
                                 LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
 
                         ImageView image = new ImageView(this);
-                        image.setScaleType(ImageView.ScaleType.CENTER_CROP);
+                        image.setScaleType(ImageView.ScaleType.FIT_CENTER);
                         image.setBackgroundResource(R.drawable.bg_input_minecraft);
                         LinearLayout.LayoutParams imageParams =
                                 new LinearLayout.LayoutParams(uiDp(60), uiDp(60));
