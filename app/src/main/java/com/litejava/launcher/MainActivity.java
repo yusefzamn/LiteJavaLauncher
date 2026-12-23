@@ -373,8 +373,10 @@ public class MainActivity extends Activity {
         tvDashboardVersion = findViewById(R.id.tvDashboardVersion);
         tvDashboardRam = findViewById(R.id.tvDashboardRam);
         tvDashboardJava = findViewById(R.id.tvDashboardJava);
-        if (tvDashboardRam != null && tvDashboardRam.getParent() instanceof View) {
-            ((View) tvDashboardRam.getParent()).setVisibility(View.GONE);
+        if (tvDashboardRam != null && tvDashboardRam.getParent() instanceof View
+                && tvDashboardRam.getParent().getParent() instanceof View) {
+            // Keep the memory value in the fixed profile dock; remove the old two-tile row.
+            ((View) tvDashboardRam.getParent().getParent()).setVisibility(View.GONE);
         }
         pageHome = findViewById(R.id.pageHome);
         pageProfiles = findViewById(R.id.pageProfiles);
@@ -1204,7 +1206,7 @@ public class MainActivity extends Activity {
             pathValue.setPadding(0, uiDp(5), 0, uiDp(9));
             panel.addView(pathValue);
 
-            String[] folders = {"mods", "resourcepacks", "shaderpacks", "config", "saves", "logs"};
+            String[] folders = {"mods", "resourcepacks", "shaderpacks", "config", "saves", "logs", "screenshots", "crash-reports"};
             for (String folder : folders) {
                 File directory = instanceManager.getContentDirectory(id, folder);
                 File[] entries = directory.listFiles();
@@ -1679,6 +1681,24 @@ public class MainActivity extends Activity {
             params.topMargin = uiDp(9);
             contentScreenContent.addView(card, params);
         }
+        LinearLayout fabricCard = createLauncherPickerCard("F", "تثبيت Fabric",
+                "إضافة Fabric Loader لإصدار Minecraft المختار.");
+        makeCardActionable(fabricCard, "تثبيت Fabric", "لإعداد بروفايل Fabric.",
+                v -> installFabricForSelectedVersion());
+        LinearLayout.LayoutParams loaderParams = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        loaderParams.topMargin = uiDp(9);
+        contentScreenContent.addView(fabricCard, loaderParams);
+
+        LinearLayout quiltCard = createLauncherPickerCard("Q", "تثبيت Quilt",
+                "إضافة Quilt Loader لإصدار Minecraft المختار.");
+        makeCardActionable(quiltCard, "تثبيت Quilt", "لإعداد بروفايل Quilt.",
+                v -> installQuiltForSelectedVersion());
+        LinearLayout.LayoutParams quiltParams = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        quiltParams.topMargin = uiDp(9);
+        contentScreenContent.addView(quiltCard, quiltParams);
+
         LinearLayout cosmeticsCard = createLauncherPickerCard("✧", "السكنات والكابات",
                 "مكتبتك المحلية للسكنات والكابات مع إضافة ملفات PNG يدويًا.");
         makeCardActionable(cosmeticsCard, "السكنات والكابات",
@@ -4284,7 +4304,7 @@ public class MainActivity extends Activity {
                 export.put("schemaVersion", 1);
                 export.put("metadata", metadata);
                 JSONArray folders = new JSONArray();
-                String[] names = {"mods", "resourcepacks", "shaderpacks", "config", "saves", "logs"};
+                String[] names = {"mods", "resourcepacks", "shaderpacks", "config", "saves", "logs", "screenshots", "crash-reports"};
                 for (String name : names) {
                     File directory = instanceManager.getContentDirectory(profileId, name);
                     JSONObject folder = new JSONObject();
