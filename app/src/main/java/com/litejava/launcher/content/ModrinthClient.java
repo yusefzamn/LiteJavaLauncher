@@ -453,27 +453,31 @@ public final class ModrinthClient {
 
     private static void validateArchive(File file, String contentType, String loader)
             throws IOException {
+        final long maxEntryBytes = 300L * 1024L * 1024L;
+        final long maxExpandedBytes = 512L * 1024L * 1024L;
         try (ZipFile archive = new ZipFile(file)) {
             Enumeration<? extends ZipEntry> entries = archive.entries();
             Set<String> names = new HashSet<>();
             int count = 0;
-            boolean fabric = false;
-            boolean quilt = false;
+            long totalExpanded = 0L;
+            ZipEntry fabricDescriptor = null;
+            ZipEntry quiltDescriptor = null;
+            ZipEntry resourcePackMetadata = null;
             boolean forge = false;
             boolean neoforge = false;
-            boolean resourcePack = false;
             boolean shaderProgram = false;
+            byte[] buffer = new byte[32768];
             while (entries.hasMoreElements()) {
                 ZipEntry entry = entries.nextElement();
                 if (++count > 30000) throw new IOException("الأرشيف فيه عناصر أكتر من الحد المسموح.");
                 String name = entry.getName();
                 validateArchivePath(name);
                 if (!names.add(name)) throw new IOException("الأرشيف فيه مسارات مكررة.");
-                if ("fabric.mod.json".equals(name)) fabric = true;
-                if ("quilt.mod.json".equals(name)) quilt = true;
+                if ("fabric.mod.json".equals(name)) fabricDescriptor = entry;
+                if ("quilt.mod.json".equals(name)) quiltDescriptor = entry;
                 if ("META-INF/mods.toml".equalsIgnoreCase(name)) forge = true;
                 if ("META-INF/neoforge.mods.toml".equalsIgnoreCase(name)) neoforge = true;
-                if ("pack.mcmeta".equals(name)) resourcePack = true;
+                if ("pack.mcmeta".equals(name)) resourcePackMetadata = entry;
                 String lowerName = name.toLowerCase(Locale.ROOT);
                 if (lowerName.startsWith("shaders/")
                         && (lowerName.endsWith(".vsh") || lowerName.endsWith(".fsh")
@@ -482,25 +486,101 @@ public final class ModrinthClient {
                         || lowerName.endsWith(".glsl"))) {
                     shaderProgram = true;
                 }
+                if (entry.getSize() > maxEntryBytes) {
+                    throw new IOException("أحد عناصر الأرشيف أكبر من الحد المسموح بعد فك الضغط.");
+                }
+                try (InputStream input = archive.getInputStream(entry)) {
+                    int read;
+                    long entryBytes = 0L;
+                    while ((read = input.read(buffer)) != -1) {
+                        entryBytes += read;
+                        totalExpanded += read;
+                        if (entryBytes > maxEntryBytes || totalExpanded > maxExpandedBytes) {
+                            throw new IOException("حجم الأرشيف بعد فك الضغط أكبر من الحد المسموح.");
+                        }
+                    }
+                }
             }
             if (count == 0) throw new IOException("الملف المضغوط فارغ.");
             if ("mods".equals(contentType)) {
-                boolean valid = "fabric".equals(loader) ? fabric
-                        : "quilt".equals(loader) ? (quilt || fabric)
-                        : "forge".equals(loader) ? forge
-                        : "neoforge".equals(loader) ? neoforge
-                        : false;
-                if (!valid) {
-                    throw new IOException("ملف JAR مفيهوش بيانات مود معروفة للودر " + loader + ".");
+                boolean valid = false;
+                if ("fabric".equals(loader) && fabricDescriptor != null) {
+                    valid = hasValidModDescriptor(readZipJson(archive, fabricDescriptor,
+                            "fabric.mod.json"), false);
+                } else if ("quilt".equals(loader)) {
+                    if (quiltDescriptor != null) {
+                        valid = hasValidModDescriptor(readZipJson(archive, quiltDescriptor,
+                                "quilt.mod.json"), true);
+                    } else if (fabricDescriptor != null) {
+                        valid = hasValidModDescriptor(readZipJson(archive, fabricDescriptor,
+                                "fabric.mod.json"), false);
+                    }
+                } else if ("forge".equals(loader)) {
+                    valid = forge;
+                } else if ("neoforge".equals(loader)) {
+                    valid = neoforge;
                 }
-            } else if ("resourcepacks".equals(contentType) && !resourcePack) {
-                throw new IOException("حزمة الموارد مفيهاش pack.mcmeta في جذر الملف.");
+                if (!valid) {
+                    throw new IOException("ملف JAR مفيهوش بيانات مود صالحة للودر " + loader + ".");
+                }
+            } else if ("resourcepacks".equals(contentType)) {
+                if (resourcePackMetadata == null
+                        || !hasValidResourcePackMetadata(readZipJson(archive,
+                                resourcePackMetadata, "pack.mcmeta"))) {
+                    throw new IOException("بيانات pack.mcmeta في حزمة الموارد غير صالحة.");
+                }
             } else if ("shaderpacks".equals(contentType) && !shaderProgram) {
                 throw new IOException("حزمة الشيدر مفيهاش ملفات تظليل معروفة داخل مجلد shaders.");
             }
         } catch (java.util.zip.ZipException error) {
             throw new IOException("الملف تالف أو مش ZIP/JAR صالح.", error);
         }
+    }
+
+    private static JSONObject readZipJson(ZipFile archive, ZipEntry entry, String label)
+            throws IOException {
+        if (entry == null) throw new IOException("ملف " + label + " غير موجود.");
+        final long maxBytes = 1024L * 1024L;
+        if (entry.getSize() > maxBytes) {
+            throw new IOException("ملف " + label + " أكبر من الحد المسموح.");
+        }
+        java.io.ByteArrayOutputStream output = new java.io.ByteArrayOutputStream();
+        byte[] buffer = new byte[8192];
+        long total = 0L;
+        try (InputStream input = archive.getInputStream(entry)) {
+            int count;
+            while ((count = input.read(buffer)) != -1) {
+                total += count;
+                if (total > maxBytes) throw new IOException("ملف " + label + " أكبر من الحد المسموح.");
+                output.write(buffer, 0, count);
+            }
+        }
+        try {
+            return new JSONObject(output.toString("UTF-8"));
+        } catch (Exception error) {
+            throw new IOException("ملف " + label + " مش بصيغة JSON سليمة.", error);
+        }
+    }
+
+    private static boolean hasValidModDescriptor(JSONObject descriptor, boolean quiltDescriptor) {
+        if (descriptor == null) return false;
+        JSONObject values = descriptor;
+        if (quiltDescriptor) {
+            values = descriptor.optJSONObject("quilt_loader");
+            if (values == null) return false;
+        }
+        String id = values.optString("id", "");
+        String version = values.optString("version", "");
+        return id.matches("[a-z][a-z0-9_.-]{0,63}")
+                && !version.trim().isEmpty() && version.length() <= 128;
+    }
+
+    private static boolean hasValidResourcePackMetadata(JSONObject root) {
+        if (root == null) return false;
+        JSONObject pack = root.optJSONObject("pack");
+        if (pack == null) return false;
+        Object format = pack.opt("pack_format");
+        return format instanceof Number && ((Number) format).intValue() > 0;
     }
 
     private static void validateArchivePath(String name) throws IOException {
