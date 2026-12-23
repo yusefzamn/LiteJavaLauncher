@@ -1392,23 +1392,7 @@ public class MainActivity extends Activity {
         ImageView preview = new ImageView(this);
         preview.setScaleType(ImageView.ScaleType.FIT_CENTER);
         preview.setBackgroundResource(R.drawable.bg_input_minecraft);
-        try {
-            android.graphics.BitmapFactory.Options bounds =
-                    new android.graphics.BitmapFactory.Options();
-            bounds.inJustDecodeBounds = true;
-            android.graphics.BitmapFactory.decodeFile(item.getAbsolutePath(), bounds);
-            int sampleSize = 1;
-            while (bounds.outWidth / (sampleSize * 2) >= 128
-                    && bounds.outHeight / (sampleSize * 2) >= 128) {
-                sampleSize *= 2;
-            }
-            android.graphics.BitmapFactory.Options options =
-                    new android.graphics.BitmapFactory.Options();
-            options.inSampleSize = sampleSize;
-            options.inPreferredConfig = android.graphics.Bitmap.Config.RGB_565;
-            preview.setImageBitmap(android.graphics.BitmapFactory.decodeFile(
-                    item.getAbsolutePath(), options));
-        } catch (Exception ignored) { }
+        preview.setImageBitmap(decodeCosmeticPreview(item, 128));
         LinearLayout.LayoutParams imageParams = new LinearLayout.LayoutParams(uiDp(62), uiDp(62));
         imageParams.setMargins(0, 0, uiDp(12), 0);
         card.addView(preview, imageParams);
@@ -1476,12 +1460,32 @@ public class MainActivity extends Activity {
                 .show();
     }
 
+    private android.graphics.Bitmap decodeCosmeticPreview(File item, int maxEdge) {
+        if (item == null || !item.isFile()) return null;
+        android.graphics.BitmapFactory.Options bounds =
+                new android.graphics.BitmapFactory.Options();
+        bounds.inJustDecodeBounds = true;
+        android.graphics.BitmapFactory.decodeFile(item.getAbsolutePath(), bounds);
+        if (bounds.outWidth < 1 || bounds.outHeight < 1) return null;
+
+        int sampleSize = 1;
+        while (bounds.outWidth / (sampleSize * 2) >= maxEdge
+                && bounds.outHeight / (sampleSize * 2) >= maxEdge) {
+            sampleSize *= 2;
+        }
+        android.graphics.BitmapFactory.Options options =
+                new android.graphics.BitmapFactory.Options();
+        options.inSampleSize = sampleSize;
+        options.inPreferredConfig = android.graphics.Bitmap.Config.ARGB_8888;
+        return android.graphics.BitmapFactory.decodeFile(item.getAbsolutePath(), options);
+    }
+
     private void previewCosmetic(File item) {
         ImageView image = new ImageView(this);
         image.setAdjustViewBounds(true);
         image.setScaleType(ImageView.ScaleType.FIT_CENTER);
         image.setPadding(uiDp(12), uiDp(12), uiDp(12), uiDp(12));
-        image.setImageBitmap(android.graphics.BitmapFactory.decodeFile(item.getAbsolutePath()));
+        image.setImageBitmap(decodeCosmeticPreview(item, 512));
         new AlertDialog.Builder(this).setTitle("معاينة الصورة").setView(image)
                 .setPositiveButton("تمام", null).show();
     }
