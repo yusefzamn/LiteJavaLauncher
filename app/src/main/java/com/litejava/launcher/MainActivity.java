@@ -119,6 +119,8 @@ public class MainActivity extends Activity {
     private String openProfileActionsId = "";
     private String openContentCategory = "";
     private String openModrinthCategory = "";
+    private boolean modrinthVersionsOpen = false;
+    private String modrinthActiveQuery = "";
     private int modrinthRequestSequence = 0;
     private boolean contentDownloadBusy = false;
     private String modrinthBrowserProfileId = "";
@@ -1780,6 +1782,8 @@ public class MainActivity extends Activity {
                 && !"shaderpacks".equals(contentType)) return;
         openContentCategory = contentType;
         openModrinthCategory = contentType;
+        modrinthVersionsOpen = false;
+        modrinthActiveQuery = initialQuery == null ? "" : initialQuery;
         showLauncherPage(PAGE_CONTENT);
         modrinthBrowserProfileId = prefs.getString(PREF_INSTANCE_ID, "default");
         contentScreenContent.removeAllViews();
@@ -1869,6 +1873,7 @@ public class MainActivity extends Activity {
     private void searchModrinthProjects(String contentType, String query, String gameVersion,
                                         String loader, TextView status, LinearLayout results) {
         if (busy) return;
+        modrinthActiveQuery = query == null ? "" : query;
         final int request = ++modrinthRequestSequence;
         results.removeAllViews();
         status.setText("جاري البحث في Modrinth...");
@@ -1917,6 +1922,8 @@ public class MainActivity extends Activity {
 
     private void showModrinthVersions(String contentType, String projectId, String title,
                                       String query, String gameVersion, String loader) {
+        modrinthVersionsOpen = true;
+        modrinthActiveQuery = query == null ? "" : query;
         contentScreenContent.removeAllViews();
         addScreenIntro(contentScreenContent, title, "اختار إصدار متوافق مع Minecraft " + gameVersion
                 + ("mods".equals(contentType) ? " • " + loader : ""));
@@ -4312,8 +4319,12 @@ public class MainActivity extends Activity {
         if (currentPage == PAGE_CONTENT) {
             if (!openModrinthCategory.isEmpty()) {
                 String type = openModrinthCategory;
-                openModrinthCategory = "";
-                showContentCategory(type);
+                if (modrinthVersionsOpen) {
+                    showModrinthBrowser(type, modrinthActiveQuery);
+                } else {
+                    openModrinthCategory = "";
+                    showContentCategory(type);
+                }
                 return;
             }
             if (!openContentCategory.isEmpty()) {
