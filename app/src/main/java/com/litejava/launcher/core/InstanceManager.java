@@ -69,6 +69,24 @@ public final class InstanceManager {
                                             String minecraftVersion, String loader,
                                             int ramMb) throws IOException {
         validateId(id);
+        String cleanName = name == null || name.trim().isEmpty() ? id : name.trim();
+        if (cleanName.length() > 80) {
+            throw new IllegalArgumentException("Profile name must contain 1 to 80 characters");
+        }
+        String cleanVersion = minecraftVersion == null ? "" : minecraftVersion.trim();
+        if (!cleanVersion.isEmpty()
+                && !cleanVersion.matches("[A-Za-z0-9._+-]{1,128}")) {
+            throw new IllegalArgumentException("Invalid Minecraft version");
+        }
+        String cleanLoader = loader == null || loader.trim().isEmpty()
+                ? "vanilla" : loader.trim().toLowerCase(java.util.Locale.ROOT);
+        if (!("vanilla".equals(cleanLoader) || "fabric".equals(cleanLoader)
+                || "quilt".equals(cleanLoader) || "forge".equals(cleanLoader)
+                || "neoforge".equals(cleanLoader))) {
+            throw new IllegalArgumentException("Unsupported profile loader");
+        }
+        int cleanRam = Math.max(512, Math.min(8192, ramMb));
+
         File root = instanceRoot(id);
         if (root.exists()) throw new IOException("Profile already exists: " + id);
         if (!root.mkdirs()) throw new IOException("Cannot create profile: " + root);
@@ -85,12 +103,12 @@ public final class InstanceManager {
             JSONObject metadata = new JSONObject();
             metadata.put("schema", 1);
             metadata.put("id", id);
-            metadata.put("name", name == null || name.trim().isEmpty() ? id : name.trim());
-            metadata.put("minecraftVersion", minecraftVersion == null ? "" : minecraftVersion);
-            metadata.put("loader", loader == null || loader.trim().isEmpty()
-                    ? "vanilla" : loader.trim().toLowerCase(java.util.Locale.ROOT));
-            metadata.put("ramMb", Math.max(512, ramMb));
+            metadata.put("name", cleanName);
+            metadata.put("minecraftVersion", cleanVersion);
+            metadata.put("loader", cleanLoader);
+            metadata.put("ramMb", cleanRam);
             JSONObject settings = new JSONObject();
+            settings.put("minecraftVersion", cleanVersion);
             settings.put("javaRuntime", "auto");
             settings.put("resolutionScalePercent", 60);
             settings.put("fpsLimit", 45);
@@ -254,7 +272,8 @@ public final class InstanceManager {
             throw new IllegalArgumentException("Profile name must contain 1 to 80 characters");
         }
         String cleanVersion = minecraftVersion == null ? "" : minecraftVersion.trim();
-        if (cleanVersion.length() > 64 || cleanVersion.contains("/") || cleanVersion.contains("\\")) {
+        if (!cleanVersion.isEmpty()
+                && !cleanVersion.matches("[A-Za-z0-9._+-]{1,128}")) {
             throw new IllegalArgumentException("Invalid Minecraft version");
         }
         String cleanLoader = loader == null ? "vanilla"
