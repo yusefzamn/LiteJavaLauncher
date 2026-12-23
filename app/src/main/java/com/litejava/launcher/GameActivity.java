@@ -113,6 +113,9 @@ public class GameActivity extends Activity implements SurfaceHolder.Callback {
     private float screenWdp;
     private float screenHdp;
 
+    private float hudControlScale = 1.0f;
+    private float hudControlOpacity = 1.0f;
+
     private boolean longFired;
     private boolean moved;
     // Only one finger drives the camera/mouse. Other fingers can operate the left joystick
@@ -982,24 +985,23 @@ public class GameActivity extends Activity implements SurfaceHolder.Callback {
                 prefs.getInt("hud_control_scale_percent", 100)));
         int opacityPercent = Math.max(10, Math.min(100,
                 prefs.getInt("hud_control_opacity_percent", 100)));
-        float scale = scalePercent / 100.0f;
-        float opacity = opacityPercent / 100.0f;
-        for (Control control : controls) {
-            if (control.type == Control.TYPE_JOYSTICK) {
-                control.sizeDp = Math.max(20, Math.min(1000,
-                        Math.round(control.sizeDp * scale)));
-            } else {
-                control.widthDp = Math.max(20, Math.min(1000,
-                        Math.round(control.widthDp * scale)));
-                control.heightDp = Math.max(20, Math.min(1000,
-                        Math.round(control.heightDp * scale)));
-                control.sizeDp = Math.max(control.widthDp, control.heightDp);
-            }
-            control.opacity = opacity;
-        }
+        hudControlScale = scalePercent / 100.0f;
+        hudControlOpacity = opacityPercent / 100.0f;
         logGameActivity("HUD preferences applied: size=" + scalePercent
                 + "% opacity=" + opacityPercent + "% vibration="
                 + prefs.getBoolean("hud_vibration_enabled", true), null);
+    }
+
+    private int controlWidthDp(Control control) {
+        int base = control.type == Control.TYPE_JOYSTICK
+                ? control.sizeDp : control.widthDp;
+        return Math.max(20, Math.min(1000, Math.round(base * hudControlScale)));
+    }
+
+    private int controlHeightDp(Control control) {
+        int base = control.type == Control.TYPE_JOYSTICK
+                ? control.sizeDp : control.heightDp;
+        return Math.max(20, Math.min(1000, Math.round(base * hudControlScale)));
     }
 
     private void performHudHaptic(View target) {
@@ -1131,11 +1133,10 @@ public class GameActivity extends Activity implements SurfaceHolder.Callback {
                 applyButtonIcon(b, c);
                 v = b;
             }
-            v.setAlpha(Math.max(0.10f, Math.min(1.0f, c.opacity)));
+            v.setAlpha(Math.max(0.10f, Math.min(1.0f, c.opacity * hudControlOpacity)));
             v.setOnTouchListener((vv, e) -> onControlTouch(c, vv, e));
             overlay.addView(v, new FrameLayout.LayoutParams(
-                    dp(c.type == Control.TYPE_JOYSTICK ? c.sizeDp : c.widthDp),
-                    dp(c.type == Control.TYPE_JOYSTICK ? c.sizeDp : c.heightDp)));
+                    dp(controlWidthDp(c)), dp(controlHeightDp(c))));
             views.put(c.id, v);
         }
 
@@ -1184,8 +1185,8 @@ public class GameActivity extends Activity implements SurfaceHolder.Callback {
         for (Control c : controls) {
             View v = views.get(c.id);
             if (v == null) continue;
-            int width = dp(c.type == Control.TYPE_JOYSTICK ? c.sizeDp : c.widthDp);
-            int height = dp(c.type == Control.TYPE_JOYSTICK ? c.sizeDp : c.heightDp);
+            int width = dp(controlWidthDp(c));
+            int height = dp(controlHeightDp(c));
             v.setX(c.xFrac * Math.max(0, w - width));
             v.setY(c.yFrac * Math.max(0, h - height));
         }
