@@ -467,29 +467,43 @@ public final class MinecraftInstaller {
         try { return new JSONObject(read(c.getInputStream())); } finally { c.disconnect(); }
     }
     private HttpURLConnection open(String url) throws Exception {
-        URL requested = new URL(url);
-        if (!"https".equalsIgnoreCase(requested.getProtocol())) {
-            throw new IOException("تم رفض رابط تنزيل Minecraft غير المشفّر.");
-        }
-        HttpURLConnection c = (HttpURLConnection) requested.openConnection();
-        c.setConnectTimeout(20000);
-        c.setReadTimeout(30000);
-        c.setInstanceFollowRedirects(true);
-        c.setRequestProperty("User-Agent", "LiteJavaLauncher/1.3");
-        try {
-            int code = c.getResponseCode();
-            URL resolved = c.getURL();
-            if (!"https".equalsIgnoreCase(resolved.getProtocol())) {
-                throw new IOException("تم رفض تحويل تنزيل Minecraft إلى اتصال غير مشفّر.");
+        URL current = new URL(url);
+        for (int redirects = 0; redirects <= 5; redirects++) {
+            if (!"https".equalsIgnoreCase(current.getProtocol())
+                    || current.getUserInfo() != null) {
+                throw new IOException("تم رفض رابط أو تحويل تنزيل Minecraft غير آمن.");
+            }
+            HttpURLConnection connection = (HttpURLConnection) current.openConnection();
+            connection.setConnectTimeout(20000);
+            connection.setReadTimeout(30000);
+            connection.setInstanceFollowRedirects(false);
+            connection.setRequestProperty("User-Agent", "LiteJavaLauncher/1.3");
+            int code;
+            try {
+                code = connection.getResponseCode();
+            } catch (Exception error) {
+                connection.disconnect();
+                throw error;
+            }
+            if (code == HttpURLConnection.HTTP_MOVED_PERM
+                    || code == HttpURLConnection.HTTP_MOVED_TEMP
+                    || code == HttpURLConnection.HTTP_SEE_OTHER
+                    || code == 307 || code == 308) {
+                String location = connection.getHeaderField("Location");
+                connection.disconnect();
+                if (location == null || location.trim().isEmpty() || redirects == 5) {
+                    throw new IOException("تحويل تنزيل Minecraft غير صالح أو تجاوز الحد المسموح.");
+                }
+                current = new URL(current, location.trim());
+                continue;
             }
             if (code < 200 || code >= 300) {
+                connection.disconnect();
                 throw new IOException("HTTP " + code + " عند تنزيل " + url);
             }
-            return c;
-        } catch (Exception error) {
-            c.disconnect();
-            throw error;
+            return connection;
         }
+        throw new IOException("عدد تحويلات تنزيل Minecraft أكبر من الحد المسموح.");
     }
     private void download(String url, File target, String expectedSha1) throws Exception {
         if (target == null) throw new IOException("مسار تنزيل Minecraft غير محدد.");
