@@ -1505,14 +1505,17 @@ private static void installLibGl(Context context, File destDir) throws Exception
         java.util.Map<String, String> values = new java.util.HashMap<>();
         String playerName = offlinePlayerName != null && offlinePlayerName.matches("[A-Za-z0-9_]{3,16}")
                 ? offlinePlayerName : "Player";
+        String playerUuid = java.util.UUID.nameUUIDFromBytes(
+                ("OfflinePlayer:" + playerName).getBytes(java.nio.charset.StandardCharsets.UTF_8))
+                .toString().replace("-", "");
         values.put("auth_player_name", playerName);
         values.put("version_name", versionId);
         values.put("game_directory", profileGameDir.getAbsolutePath());
         values.put("assets_root", new File(sharedGameDir, "assets").getAbsolutePath());
         values.put("assets_index_name", assetsId);
-        values.put("auth_uuid", "00000000000000000000000000000000");
+        values.put("auth_uuid", playerUuid);
         values.put("auth_access_token", "0");
-        values.put("auth_session", "token:0:00000000000000000000000000000000");
+        values.put("auth_session", "token:0:" + playerUuid);
         values.put("clientid", "");
         values.put("auth_xuid", "");
         values.put("user_type", "legacy");
