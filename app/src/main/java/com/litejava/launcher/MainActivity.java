@@ -63,6 +63,7 @@ import java.util.Date;
 import java.util.List;
 import java.util.Locale;
 import java.util.Properties;
+import java.util.Enumeration;
 import java.util.zip.ZipFile;
 import java.util.zip.ZipInputStream;
 import java.util.zip.ZipEntry;
@@ -2975,7 +2976,11 @@ public class MainActivity extends Activity {
         JSONObject files = root.optJSONObject("files");
         if (files == null) return;
         files.remove(contentEntryKey(new File(filename)));
-        root.put("files", files);
+        try {
+            root.put("files", files);
+        } catch (org.json.JSONException error) {
+            throw new IOException("تعذر تحديث بيانات صور المحتوى.", error);
+        }
         writeContentPresentationMetadata(directory, root);
     }
 
