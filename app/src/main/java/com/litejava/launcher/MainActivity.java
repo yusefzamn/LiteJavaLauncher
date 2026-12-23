@@ -1408,6 +1408,11 @@ public class MainActivity extends Activity {
         if (versionId.isEmpty()) return "vanilla".equals(declared) ? "vanilla" : "unknown";
         try {
             String actual = detectInstalledLoader(readSharedVersionMetadata(versionId));
+            if ("unknown".equals(actual) && "vanilla".equals(declared)
+                    && isPlainMinecraftVersionId(versionId)) {
+                // An interrupted first install may leave valid metadata before its client JAR.
+                return "vanilla";
+            }
             return actual.equals(declared) ? actual : "unknown";
         } catch (Exception ignored) {
             // A vanilla profile may point at a valid official version selected for first-time
