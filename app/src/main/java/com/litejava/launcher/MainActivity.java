@@ -785,7 +785,7 @@ public class MainActivity extends Activity {
         btnInstallJava.setOnClickListener(v -> installSelectedJava());
         btnCheckJava.setOnClickListener(v -> runDiagnostics());
         btnExportLogs.setOnClickListener(v -> chooseLogExport());
-        btnClearLogs.setOnClickListener(v -> clearLogs());
+        btnClearLogs.setOnClickListener(v -> confirmClearLogs());
         btnShareCrashReport.setOnClickListener(v -> confirmShareCrashReport());
     }
 
@@ -3185,6 +3185,15 @@ public class MainActivity extends Activity {
                 throw new IOException("تعذر حذف نسخة السجل القديمة: " + backup.getName());
             }
         }
+    }
+
+    private void confirmClearLogs() {
+        new AlertDialog.Builder(this)
+                .setTitle("مسح سجلات التشخيص")
+                .setMessage("هيتم مسح سجل اللانشر وسجل البروفايل الحالي والنسخ القديمة. مش هتقدر تسترجعهم بعد المسح.")
+                .setNegativeButton("إلغاء", null)
+                .setPositiveButton("مسح السجلات", (dialog, which) -> clearLogs())
+                .show();
     }
 
     private void clearLogs() {
