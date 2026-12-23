@@ -1079,10 +1079,9 @@ public class MainActivity extends Activity {
             try {
                 File metadataFile = safeSharedVersionFile(version.id, ".json");
                 if (!metadataFile.isFile() || metadataFile.length() <= 0L) continue;
-                JSONObject metadata = readSharedVersionMetadata(version.id);
-                String loader = detectInstalledLoader(metadata);
-                boolean loaderProfile = "fabric".equals(loader) || "quilt".equals(loader)
-                        || "forge".equals(loader) || "neoforge".equals(loader);
+                String loaderType = version.type == null ? "" : version.type.toLowerCase(Locale.ROOT);
+                boolean loaderProfile = "fabric".equals(loaderType) || "quilt".equals(loaderType)
+                        || "forge".equals(loaderType) || "neoforge".equals(loaderType);
                 boolean clientJar = safeSharedVersionFile(version.id, ".jar").isFile();
                 if (loaderProfile || clientJar) installed.add(version);
             } catch (Exception ignored) { }
