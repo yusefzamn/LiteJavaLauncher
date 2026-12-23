@@ -16,6 +16,7 @@ import android.os.Bundle;
 import android.provider.OpenableColumns;
 import android.view.View;
 import android.view.Gravity;
+import android.graphics.drawable.Drawable;
 import android.widget.ArrayAdapter;
 import android.widget.AdapterView;
 import android.widget.AutoCompleteTextView;
@@ -98,7 +99,7 @@ public class MainActivity extends Activity {
     private Button btnInstallJava, btnCheckJava;
     private Button btnInstallFabric, btnManageMods, btnContentHub;
     private ScrollView mainScroll;
-    private Button navHome, navProfiles, navContent, navSettings;
+    private TextView navHome, navProfiles, navContent, navSettings;
     private Spinner javaVersionPicker;
     private TextView tvJavaVersions;
     private SeekBar seekScale;
@@ -546,14 +547,16 @@ public class MainActivity extends Activity {
         btnShareCrashReport.setOnClickListener(v -> confirmShareCrashReport());
     }
 
-    private void selectNavigation(Button selected) {
-        Button[] tabs = {navHome, navProfiles, navContent, navSettings};
+    private void selectNavigation(TextView selected) {
+        TextView[] tabs = {navHome, navProfiles, navContent, navSettings};
         for (Button tab : tabs) {
             boolean active = tab == selected;
             tab.setBackgroundResource(active
                     ? R.drawable.bg_nav_selected : R.drawable.bg_nav_idle);
             tab.setTextColor(active ? 0xFFC9F5D5 : 0xFF9EB5A5);
-            tab.setAlpha(active ? 1.0f : 0.84f);
+            Drawable[] icons = tab.getCompoundDrawables();
+            if (icons[1] != null) icons[1].setTint(active ? 0xFFC9F5D5 : 0xFF789281);
+            tab.setAlpha(active ? 1.0f : 0.88f);
         }
     }
 
@@ -786,7 +789,7 @@ public class MainActivity extends Activity {
         card.setGravity(Gravity.CENTER_VERTICAL);
         card.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);
         card.setPadding(uiDp(13), uiDp(12), uiDp(13), uiDp(12));
-        card.setBackgroundResource(R.drawable.bg_dashboard_tile);
+        card.setBackgroundResource(R.drawable.bg_picker_card);
         card.setClickable(true);
         card.setFocusable(true);
 
@@ -1896,7 +1899,7 @@ public class MainActivity extends Activity {
         for (int i = 0; i < titles.length; i++) {
             final int action = i;
             LinearLayout card = createLauncherPickerCard(glyphs[i], titles[i], subtitles[i]);
-            if (i == 3) card.setBackgroundResource(R.drawable.bg_dashboard_tile_accent);
+            if (i == 3) card.setBackgroundResource(R.drawable.bg_dashboard_tile_danger);
             card.setOnClickListener(v -> {
                 dialog.dismiss();
                 if (action == 0) editProfileMetadata(profileId);
