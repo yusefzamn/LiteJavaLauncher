@@ -190,17 +190,43 @@ public final class FabricInstaller {
     }
 
     private HttpURLConnection open(String address) throws Exception {
-        HttpURLConnection connection = (HttpURLConnection) new URL(address).openConnection();
-        connection.setConnectTimeout(20000);
-        connection.setReadTimeout(45000);
-        connection.setInstanceFollowRedirects(true);
-        connection.setRequestProperty("User-Agent", "LiteJavaLauncher/1.5");
-        int code = connection.getResponseCode();
-        if (code < 200 || code >= 300) {
-            connection.disconnect();
-            throw new IOException("Fabric Meta HTTP " + code + " أثناء الاتصال بالخدمة.");
+        URL current = new URL(address);
+        for (int redirects = 0; redirects <= 5; redirects++) {
+            if (!"https".equalsIgnoreCase(current.getProtocol())
+                    || current.getUserInfo() != null) {
+                throw new IOException("تم رفض رابط أو تحويل Fabric Meta غير آمن.");
+            }
+            HttpURLConnection connection = (HttpURLConnection) current.openConnection();
+            connection.setConnectTimeout(20000);
+            connection.setReadTimeout(45000);
+            connection.setInstanceFollowRedirects(false);
+            connection.setRequestProperty("User-Agent", "LiteJavaLauncher/1.5");
+            int code;
+            try {
+                code = connection.getResponseCode();
+            } catch (Exception error) {
+                connection.disconnect();
+                throw error;
+            }
+            if (code == HttpURLConnection.HTTP_MOVED_PERM
+                    || code == HttpURLConnection.HTTP_MOVED_TEMP
+                    || code == HttpURLConnection.HTTP_SEE_OTHER
+                    || code == 307 || code == 308) {
+                String location = connection.getHeaderField("Location");
+                connection.disconnect();
+                if (location == null || location.trim().isEmpty() || redirects == 5) {
+                    throw new IOException("تحويل Fabric Meta غير صالح أو تجاوز الحد المسموح.");
+                }
+                current = new URL(current, location.trim());
+                continue;
+            }
+            if (code < 200 || code >= 300) {
+                connection.disconnect();
+                throw new IOException("Fabric Meta HTTP " + code + " أثناء الاتصال بالخدمة.");
+            }
+            return connection;
         }
-        return connection;
+        throw new IOException("عدد تحويلات Fabric Meta أكبر من الحد المسموح.");
     }
 
     private static String read(InputStream input) throws IOException {
