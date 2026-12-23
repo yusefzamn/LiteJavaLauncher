@@ -224,7 +224,9 @@ public final class ModrinthClient {
             throw new IOException("سلسلة اعتماد المودات أعمق من الحد الآمن.");
         }
         String versionId = version.optString("id", "");
-        if (versionId.isEmpty()) throw new IOException("بيانات إصدار Modrinth ناقصة.");
+        if (versionId == null || !versionId.matches("[A-Za-z0-9]{8}")) {
+            throw new IOException("معرّف إصدار Modrinth غير صالح.");
+        }
         if (!visited.add(versionId)) return;
         if (visited.size() > MAX_REQUIRED_DEPENDENCIES + 1) {
             throw new IOException("الإصدار يطلب عدد اعتمادات أكبر من الحد الآمن.");
@@ -295,15 +297,21 @@ public final class ModrinthClient {
 
     private static void ensureVersionCompatible(JSONObject version, String contentType,
                                                 String loader, String gameVersion) throws IOException {
+        if (gameVersion == null || !gameVersion.matches("[A-Za-z0-9._-]{1,64}")) {
+            throw new IOException("إصدار Minecraft المطلوب غير صالح.");
+        }
         JSONArray gameVersions = version.optJSONArray("game_versions");
-        if (gameVersions != null && gameVersions.length() > 0
-                && !contains(gameVersions, gameVersion)) {
-            throw new IOException("إصدار الملف مش متوافق مع Minecraft " + gameVersion + ".");
+        if (gameVersions == null || !contains(gameVersions, gameVersion)) {
+            throw new IOException("بيانات Modrinth لا تثبت توافق الملف مع Minecraft "
+                    + gameVersion + ".");
         }
         if ("mods".equals(contentType)) {
+            if (!"fabric".equals(loader) && !"quilt".equals(loader)) {
+                throw new IOException("اللودر المحدد غير مدعوم لتثبيت المودات.");
+            }
             JSONArray loaders = version.optJSONArray("loaders");
             if (loaders == null || !contains(loaders, loader)) {
-                throw new IOException("إصدار المود مش متوافق مع اللودر " + loader + ".");
+                throw new IOException("بيانات Modrinth لا تثبت توافق المود مع اللودر " + loader + ".");
             }
         }
     }
