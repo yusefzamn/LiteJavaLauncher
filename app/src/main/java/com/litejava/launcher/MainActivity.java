@@ -2071,16 +2071,26 @@ public class MainActivity extends Activity {
             throw new IOException("البروفايل المستهدف غير محدد");
         }
         File directory = instanceManager.getContentDirectory(profileId, type);
+        File requestedDirectory = directory.getAbsoluteFile();
+        File canonicalDirectory = requestedDirectory.getCanonicalFile();
+        if (!requestedDirectory.equals(canonicalDirectory)) {
+            throw new IOException("مجلد المحتوى يشير إلى رابط رمزي غير آمن.");
+        }
+        directory = canonicalDirectory;
         if (!directory.isDirectory() && !directory.mkdirs()) throw new IOException("تعذر إنشاء المجلد");
         if ("saves".equals(type)) {
             importWorldArchive(uri, safe, directory, profileId);
             return;
         }
 
-        File target = uniqueContentTarget(directory, safe);
+        File target = uniqueContentTarget(directory, safe).getAbsoluteFile();
+        if (!directory.equals(target.getParentFile())
+                || !target.equals(target.getCanonicalFile()) || target.exists()) {
+            throw new IOException("مسار الملف النهائي غير آمن أو مستخدم بالفعل.");
+        }
         File temporary = new File(directory, ".import-" + java.util.UUID.randomUUID()
                 + ".part").getAbsoluteFile();
-        if (!temporary.getParentFile().equals(directory.getCanonicalFile())
+        if (!temporary.getParentFile().equals(directory)
                 || !temporary.equals(temporary.getCanonicalFile())) {
             throw new IOException("مسار الاستيراد المؤقت غير آمن");
         }
@@ -2103,11 +2113,11 @@ public class MainActivity extends Activity {
         try (ZipFile zip = new ZipFile(temporary)) {
             validateContentZip(zip);
             if ("mods".equals(type) && !hasCompatibleModDescriptor(zip, loader)) {
-                throw new IOException("ملف المود مش متوافق مع لودر البروفايل المستهدف: "
+                throw new IOException("ملف المود مش متوافق أو بيانات Fabric/Quilt داخله غير صالحة: "
                         + loader + ".");
             }
-            if ("resourcepacks".equals(type) && zip.getEntry("pack.mcmeta") == null) {
-                throw new IOException("ملف الموارد مش صالح: pack.mcmeta مش موجود.");
+            if ("resourcepacks".equals(type) && !hasValidResourcePackMetadata(zip)) {
+                throw new IOException("ملف الموارد مش صالح: بيانات pack.mcmeta غير موجودة أو غير سليمة.");
             }
             if ("shaderpacks".equals(type) && !hasShaderProgram(zip)) {
                 throw new IOException("ملف الشيدر مش صالح: مفيهوش ملفات تظليل داخل مجلد shaders.");
@@ -2116,19 +2126,83 @@ public class MainActivity extends Activity {
             temporary.delete();
             throw error;
         }
-        if (!temporary.renameTo(target)) {
+        try {
+            if (!directory.equals(directory.getCanonicalFile())
+                    || !temporary.equals(temporary.getCanonicalFile())
+                    || !target.equals(target.getCanonicalFile()) || target.exists()) {
+                throw new IOException("تغير مسار الاستيراد أو ظهر ملف بنفس الاسم قبل الحفظ.");
+            }
+            android.system.Os.rename(temporary.getAbsolutePath(), target.getAbsolutePath());
+        } catch (android.system.ErrnoException renameError) {
             temporary.delete();
-            throw new IOException("تعذر حفظ الملف في مجلد " + type);
+            throw new IOException("تعذر اعتماد الملف في مجلد " + type, renameError);
+        } catch (IOException validationError) {
+            temporary.delete();
+            throw validationError;
         }
     }
 
-    private boolean hasCompatibleModDescriptor(ZipFile zip, String loader) {
-        if ("fabric".equals(loader)) return zip.getEntry("fabric.mod.json") != null;
+    private boolean hasCompatibleModDescriptor(ZipFile zip, String loader) throws IOException {
+        if ("fabric".equals(loader)) {
+            return hasValidModDescriptor(readZipJson(zip, zip.getEntry("fabric.mod.json"),
+                    "fabric.mod.json"), false);
+        }
         if ("quilt".equals(loader)) {
-            return zip.getEntry("quilt.mod.json") != null
-                    || zip.getEntry("fabric.mod.json") != null;
+            ZipEntry quiltEntry = zip.getEntry("quilt.mod.json");
+            if (quiltEntry != null) {
+                return hasValidModDescriptor(readZipJson(zip, quiltEntry, "quilt.mod.json"), true);
+            }
+            return hasValidModDescriptor(readZipJson(zip, zip.getEntry("fabric.mod.json"),
+                    "fabric.mod.json"), false);
         }
         return false;
+    }
+
+    private JSONObject readZipJson(ZipFile zip, ZipEntry entry, String label) throws IOException {
+        if (entry == null) throw new IOException("ملف تعريف " + label + " مش موجود.");
+        final long maxDescriptorBytes = 1024L * 1024L;
+        if (entry.getSize() > maxDescriptorBytes) {
+            throw new IOException("ملف تعريف " + label + " أكبر من الحد المسموح.");
+        }
+        java.io.ByteArrayOutputStream output = new java.io.ByteArrayOutputStream();
+        byte[] buffer = new byte[8192];
+        long total = 0L;
+        try (InputStream input = zip.getInputStream(entry)) {
+            int count;
+            while ((count = input.read(buffer)) != -1) {
+                total += count;
+                if (total > maxDescriptorBytes) {
+                    throw new IOException("ملف تعريف " + label + " أكبر من الحد المسموح.");
+                }
+                output.write(buffer, 0, count);
+            }
+        }
+        try {
+            return new JSONObject(output.toString("UTF-8"));
+        } catch (Exception error) {
+            throw new IOException("ملف تعريف " + label + " مش بصيغة JSON سليمة.", error);
+        }
+    }
+
+    private boolean hasValidModDescriptor(JSONObject descriptor, boolean quiltDescriptor) {
+        if (descriptor == null) return false;
+        JSONObject values = descriptor;
+        if (quiltDescriptor) {
+            values = descriptor.optJSONObject("quilt_loader");
+            if (values == null) return false;
+        }
+        String id = values.optString("id", "");
+        String version = values.optString("version", "");
+        return id.matches("[a-z][a-z0-9_.-]{0,63}")
+                && !version.trim().isEmpty() && version.length() <= 128;
+    }
+
+    private boolean hasValidResourcePackMetadata(ZipFile zip) throws IOException {
+        JSONObject root = readZipJson(zip, zip.getEntry("pack.mcmeta"), "pack.mcmeta");
+        JSONObject pack = root.optJSONObject("pack");
+        if (pack == null) return false;
+        Object rawFormat = pack.opt("pack_format");
+        return rawFormat instanceof Number && ((Number) rawFormat).intValue() > 0;
     }
 
     private boolean hasShaderProgram(ZipFile zip) {
@@ -2145,14 +2219,32 @@ public class MainActivity extends Activity {
     }
 
     private void validateContentZip(ZipFile zip) throws IOException {
+        final long maxEntryBytes = 300L * 1024L * 1024L;
+        final long maxExpandedBytes = 512L * 1024L * 1024L;
         Set<String> names = new HashSet<>();
         java.util.Enumeration<? extends ZipEntry> entries = zip.entries();
+        byte[] buffer = new byte[32768];
+        long totalExpanded = 0L;
         int count = 0;
         while (entries.hasMoreElements()) {
             ZipEntry entry = entries.nextElement();
             if (++count > 30000) throw new IOException("ملف ZIP يحتوي على عناصر كثيرة جدًا");
             validateWorldArchivePath(entry.getName());
             if (!names.add(entry.getName())) throw new IOException("ملف ZIP يحتوي على مسارات مكررة");
+            if (entry.getSize() > maxEntryBytes) {
+                throw new IOException("أحد ملفات ZIP أكبر من الحد المسموح بعد فك الضغط.");
+            }
+            try (InputStream input = zip.getInputStream(entry)) {
+                int read;
+                long entryBytes = 0L;
+                while ((read = input.read(buffer)) != -1) {
+                    entryBytes += read;
+                    totalExpanded += read;
+                    if (entryBytes > maxEntryBytes || totalExpanded > maxExpandedBytes) {
+                        throw new IOException("حجم ZIP بعد فك الضغط أكبر من الحد المسموح.");
+                    }
+                }
+            }
         }
     }
 
