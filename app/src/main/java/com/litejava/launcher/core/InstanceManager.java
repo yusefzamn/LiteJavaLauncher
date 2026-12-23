@@ -497,7 +497,13 @@ public final class InstanceManager {
         if (!temporary.equals(temporary.getCanonicalFile())) {
             throw new IOException("Profile metadata temporary file is a symbolic link");
         }
-        byte[] bytes = (metadata.toString(2) + "\n").getBytes(StandardCharsets.UTF_8);
+        final String serializedMetadata;
+        try {
+            serializedMetadata = metadata.toString(2);
+        } catch (org.json.JSONException serializationError) {
+            throw new IOException("Cannot serialize profile metadata", serializationError);
+        }
+        byte[] bytes = (serializedMetadata + "\n").getBytes(StandardCharsets.UTF_8);
         try (FileOutputStream out = new FileOutputStream(temporary, false)) {
             out.write(bytes);
             out.flush();
