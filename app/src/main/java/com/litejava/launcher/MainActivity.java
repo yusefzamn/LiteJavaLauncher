@@ -3373,6 +3373,12 @@ public class MainActivity extends Activity {
         updateGraphicsApiHint(graphicsApiPicker.getSelectedItemPosition());
         refreshJavaOverview();
         refreshDashboardSummary();
+        TextView settingsSubtitle = findViewById(R.id.tvSettingsPageSubtitle);
+        if (settingsSubtitle != null) {
+            settingsSubtitle.setText("إعدادات Java والأداء للبروفايل "
+                    + currentProfileDisplayName()
+                    + ". حسابات Offline محفوظة بشكل مستقل في اللانشر.");
+        }
     }
 
     private String currentProfileDisplayName() {
