@@ -25,12 +25,12 @@ The profile archive engine is implemented as a core utility; the profile manager
 
 ## Remaining V2 phases
 
-1. Finish the redesigned home and replace the current quick-navigation/legacy long page with dedicated V2 screens.
-2. Refresh and audit profile settings across every profile-switch, import, clone, and restore path; profile name/version/loader/RAM and Java/resolution/FPS/VSync/graphics preferences are now profile-scoped.
+1. Complete a second visual and interaction pass across the Home, Profiles, Content Hub, and Settings screens.
+2. Audit profile settings across every profile-switch, import, clone, and restore path.
 3. Extend the Content Hub with source browsing/downloads and Minecraft/Fabric/Quilt/Forge compatibility checks; current import is local-file based.
-4. Add account management beyond the current offline-name mode.
-5. Finish compatibility diagnostics and review profile-scoped log retention/rotation; launcher logs, selected-profile Minecraft logs, and the newest profile crash report are now included in exports.
-6. Audit every installer, manager, and runtime path for profile scoping, then perform a full source review and only then build/test the APK.
+4. Add secure account management beyond the current offline-name mode.
+5. Finish compatibility diagnostics and profile-scoped log retention/rotation review.
+6. Audit installer and runtime flows for profile scoping, then complete a full source review before the single final APK build and device test.
 
 ## Validation policy
 
