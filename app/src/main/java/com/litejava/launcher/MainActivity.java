@@ -3158,49 +3158,59 @@ public class MainActivity extends Activity {
     }
 
     private void shareCrashReport() {
-        File log = new File(android.os.Environment.getExternalStorageDirectory(),
+        final File log = new File(android.os.Environment.getExternalStorageDirectory(),
                 "LiteJavaLauncher/jvm.log");
-        String version = profileString("minecraftVersion", "");
-        if (version.isEmpty()) version = "غير محدد";
-        String javaSelection = profileString("javaRuntime", "auto");
-        String javaVersion = "auto".equals(javaSelection) ? "تلقائي" : javaSelection;
-        StringBuilder report = new StringBuilder();
-        String profileId = prefs.getString(PREF_INSTANCE_ID, "default");
-        report.append("LiteJavaLauncher crash report\n")
-                .append("Profile: ").append(profileId).append("\n")
-                .append("Device: ").append(Build.MANUFACTURER).append(" ").append(Build.MODEL).append("\n")
-                .append("Android: ").append(Build.VERSION.RELEASE).append(" (API ").append(Build.VERSION.SDK_INT).append(")\n")
-                .append("Minecraft: ").append(version).append("\n")
-                .append("Java selection: ").append(javaVersion).append("\n\n")
-                .append("===== Sanitized jvm.log (last 260 lines) =====\n")
-                .append(readSanitizedTail(log, 260, 30000));
-        if (!log.isFile()) report.append("\n[jvm.log not found]");
-        try {
-            File profileLogs = selectedProfileLogsDirectory();
-            report.append("\n===== Selected profile launcher.log =====\n")
-                    .append(readSanitizedTail(new File(profileLogs, "launcher.log"), 180, 18000));
-            File gameLog = new File(instanceManager.getGameDirectory(profileId), "logs/latest.log");
-            report.append("\n===== Selected profile Minecraft latest.log =====\n")
-                    .append(readSanitizedTail(gameLog, 220, 26000));
-            File[] crashes = selectedProfileCrashReportsDirectory().listFiles();
-            if (crashes != null && crashes.length > 0) {
-                java.util.Arrays.sort(crashes, (a, b) -> Long.compare(b.lastModified(), a.lastModified()));
-                report.append("\n===== Latest profile crash report =====\n")
-                        .append(readSanitizedTail(crashes[0], 180, 18000));
+        final String version = profileString("minecraftVersion", "").isEmpty()
+                ? "غير محدد" : profileString("minecraftVersion", "");
+        final String javaSelection = profileString("javaRuntime", "auto");
+        final String javaVersion = "auto".equals(javaSelection) ? "تلقائي" : javaSelection;
+        final String profileId = prefs.getString(PREF_INSTANCE_ID, "default");
+        setBusy(true);
+        executor.execute(() -> {
+            StringBuilder report = new StringBuilder();
+            report.append("LiteJavaLauncher crash report\\n")
+                    .append("Profile: ").append(profileId).append("\\n")
+                    .append("Device: ").append(Build.MANUFACTURER).append(" ").append(Build.MODEL).append("\\n")
+                    .append("Android: ").append(Build.VERSION.RELEASE).append(" (API ")
+                    .append(Build.VERSION.SDK_INT).append(")\\n")
+                    .append("Minecraft: ").append(version).append("\\n")
+                    .append("Java selection: ").append(javaVersion).append("\\n\\n")
+                    .append("===== Sanitized jvm.log (last 260 lines) =====\\n")
+                    .append(readSanitizedTail(log, 260, 30000));
+            if (!log.isFile()) report.append("\\n[jvm.log not found]");
+            try {
+                File profileLogs = selectedProfileLogsDirectory(profileId);
+                report.append("\\n===== Selected profile launcher.log =====\\n")
+                        .append(readSanitizedTail(new File(profileLogs, "launcher.log"), 180, 18000));
+                File gameLog = new File(instanceManager.getGameDirectory(profileId), "logs/latest.log");
+                report.append("\\n===== Selected profile Minecraft latest.log =====\\n")
+                        .append(readSanitizedTail(gameLog, 220, 26000));
+                File[] crashes = selectedProfileCrashReportsDirectory(profileId).listFiles();
+                if (crashes != null && crashes.length > 0) {
+                    java.util.Arrays.sort(crashes, (a, b) -> Long.compare(b.lastModified(), a.lastModified()));
+                    report.append("\\n===== Latest profile crash report =====\\n")
+                            .append(readSanitizedTail(crashes[0], 180, 18000));
+                }
+            } catch (Exception profileError) {
+                report.append("\\n[Profile diagnostics unavailable: ")
+                        .append(profileError.getClass().getSimpleName()).append("]");
             }
-        } catch (Exception profileError) {
-            report.append("\n[Profile diagnostics unavailable: ")
-                    .append(profileError.getClass().getSimpleName()).append("]");
-        }
-        Intent send = new Intent(Intent.ACTION_SEND);
-        send.setType("text/plain");
-        send.putExtra(Intent.EXTRA_SUBJECT, "LiteJavaLauncher crash report - Minecraft " + version);
-        send.putExtra(Intent.EXTRA_TEXT, report.toString());
-        try {
-            startActivity(Intent.createChooser(send, "مشاركة تقرير الأعطال"));
-        } catch (Exception error) {
-            Toast.makeText(this, "تعذرت مشاركة التقرير: " + error.getMessage(), Toast.LENGTH_LONG).show();
-        }
+            final String reportText = report.toString();
+            runOnUiThread(() -> {
+                setBusy(false);
+                Intent send = new Intent(Intent.ACTION_SEND);
+                send.setType("text/plain");
+                send.putExtra(Intent.EXTRA_SUBJECT,
+                        "LiteJavaLauncher crash report - Minecraft " + version);
+                send.putExtra(Intent.EXTRA_TEXT, reportText);
+                try {
+                    startActivity(Intent.createChooser(send, "مشاركة تقرير الأعطال"));
+                } catch (Exception error) {
+                    Toast.makeText(this, "تعذرت مشاركة التقرير: " + error.getMessage(),
+                            Toast.LENGTH_LONG).show();
+                }
+            });
+        });
     }
 
     private String readSanitizedTail(File file, int maxLines, int maxChars) {
