@@ -1911,8 +1911,8 @@ public class MainActivity extends Activity {
             if ("resourcepacks".equals(type) && zip.getEntry("pack.mcmeta") == null) {
                 throw new IOException("ملف الموارد مش صالح: pack.mcmeta مش موجود.");
             }
-            if ("shaderpacks".equals(type) && zip.size() == 0) {
-                throw new IOException("ملف الشيدر فارغ.");
+            if ("shaderpacks".equals(type) && !hasShaderProgram(zip)) {
+                throw new IOException("ملف الشيدر مش صالح: مفيهوش ملفات تظليل داخل مجلد shaders.");
             }
         } catch (IOException error) {
             temporary.delete();
@@ -1929,6 +1929,19 @@ public class MainActivity extends Activity {
         if ("quilt".equals(loader)) {
             return zip.getEntry("quilt.mod.json") != null
                     || zip.getEntry("fabric.mod.json") != null;
+        }
+        return false;
+    }
+
+    private boolean hasShaderProgram(ZipFile zip) {
+        java.util.Enumeration<? extends ZipEntry> entries = zip.entries();
+        while (entries.hasMoreElements()) {
+            String name = entries.nextElement().getName().toLowerCase(Locale.ROOT);
+            if (!name.startsWith("shaders/")) continue;
+            if (name.endsWith(".vsh") || name.endsWith(".fsh")
+                    || name.endsWith(".gsh") || name.endsWith(".csh")
+                    || name.endsWith(".tcs") || name.endsWith(".tes")
+                    || name.endsWith(".glsl")) return true;
         }
         return false;
     }
