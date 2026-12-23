@@ -103,19 +103,22 @@ public final class MinecraftInstaller {
                 if (!jsonFile.isFile()) continue;
                 try {
                     JSONObject local = new JSONObject(readText(jsonFile));
-                    // Fabric profiles inherit their client JAR from a vanilla parent version.
+                    // Fabric and Quilt profiles inherit their client JAR from vanilla.
                     boolean fabricProfile = isFabricProfile(local);
+                    boolean quiltProfile = QuiltInstaller.isQuiltProfile(local);
+                    boolean loaderProfile = fabricProfile || quiltProfile;
                     JSONObject downloads = local.optJSONObject("downloads");
                     boolean hasOwnClient = downloads != null && downloads.has("client");
-                    if (!fabricProfile && (!"release".equals(local.optString("type", ""))
+                    if (!loaderProfile && (!"release".equals(local.optString("type", ""))
                             || !hasOwnClient)) continue;
                     boolean exists = false;
                     for (VersionInfo item : result) {
                         if (item.id.equals(dir.getName())) { exists = true; break; }
                     }
                     if (!exists) {
-                        result.add(new VersionInfo(dir.getName(),
-                                fabricProfile ? "fabric" : "release", ""));
+                        String localType = fabricProfile ? "fabric"
+                                : quiltProfile ? "quilt" : "release";
+                        result.add(new VersionInfo(dir.getName(), localType, ""));
                     }
                 } catch (Exception ignored) {
                     // Ignore incomplete local metadata; it cannot be launched safely.
