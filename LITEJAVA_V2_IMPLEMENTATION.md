@@ -11,6 +11,7 @@ This branch evolves the existing launcher without replacing the known-good runti
 - The profile manager supports metadata editing (display name, Minecraft version, loader, and RAM target), ZIP export/import, cloning, and confirmed deletion; the final remaining profile is protected.
 - A V2 quick-navigation row opens Home, Profiles, Content Hub, and Settings destinations.
 - Launcher activity logs are mirrored into the active profile's `.minecraft/logs/launcher.log`; log export and crash reports now include that profile's Minecraft `latest.log` and newest crash report where available.
+- A dedicated Cosmetic Library tab stores manually imported PNG skins and capes outside individual profiles, with dimension/size validation, previews, and removal; it remains available alongside Offline player names. The library is a local collection and does not claim to apply cosmetics to vanilla offline game sessions.
 - The Content Hub lists, imports, and removes profile-scoped mods, resource packs, shader packs, and Minecraft worlds. Local mod imports are checked against the active profile loader. It also searches Modrinth for version/loader-compatible mods, resource packs, and shaders, resolves required mod dependencies, verifies SHA-512/SHA-1 hashes, validates archive paths and loader descriptors, and installs transactionally into the profile captured during the compatibility search.
 - ZIP imports validate archive paths and duplicates, limit expanded size, stage world extraction, and avoid following symbolic links during recursive cleanup.
 - `ProfileArchiveManager` streams a profile to/from ZIP without loading the archive into memory.
@@ -25,7 +26,7 @@ The profile archive engine is implemented as a core utility; the profile manager
 
 ## Remaining V2 phases
 
-1. Complete a second visual and interaction pass across the Home, Profiles, Content Hub, and Settings screens.
+1. Complete a second visual and interaction pass across the Home, Profiles, Content Hub, Cosmetic Library, and Settings screens.
 2. Audit profile settings across every profile-switch, import, clone, and restore path.
 3. Add more trusted content sources, broaden compatibility checks, and finish end-to-end download/recovery testing; Modrinth browsing and verified installs are now implemented in source.
 4. Add secure account management beyond the current offline-name mode.
