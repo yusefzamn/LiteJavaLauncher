@@ -2590,7 +2590,8 @@ public class MainActivity extends Activity {
         }
         javaVersionPicker.setSelection(javaPosition);
         String version = profileString("minecraftVersion", "");
-        if (!version.isEmpty()) versionPicker.setText(version, false);
+        // Always clear the old profile selection when the new profile has no version yet.
+        versionPicker.setText(version, false);
         updateFpsSummary();
         updateScaleFactorValue(scale);
         updateGraphicsApiHint(graphicsApiPicker.getSelectedItemPosition());
