@@ -140,6 +140,37 @@ public final class MinecraftInstaller {
         return requested;
     }
 
+    private File safeGameFile(File candidate) throws IOException {
+        if (candidate == null) throw new IOException("مسار ملف Minecraft غير محدد.");
+        File requestedRoot = gameDir.getAbsoluteFile();
+        File canonicalRoot = requestedRoot.getCanonicalFile();
+        if (!requestedRoot.equals(canonicalRoot) || !canonicalRoot.isDirectory()) {
+            throw new IOException("مجلد Minecraft المشترك غير موجود أو غير آمن.");
+        }
+        File requested = candidate.getAbsoluteFile();
+        File canonical = requested.getCanonicalFile();
+        String prefix = canonicalRoot.getPath() + File.separator;
+        if (!requested.equals(canonical)
+                || (!canonical.equals(canonicalRoot)
+                && !canonical.getPath().startsWith(prefix))) {
+            throw new IOException("ملف Minecraft يشير إلى رابط رمزي أو مسار خارج مجلد اللعبة.");
+        }
+        return requested;
+    }
+
+    private File safePathUnder(File root, String relativePath) throws IOException {
+        if (root == null) throw new IOException("مجلد ملفات Minecraft غير محدد.");
+        String safeRelative = LibraryResolver.safePath(relativePath);
+        File safeRoot = safeGameFile(root);
+        File requested = new File(safeRoot, safeRelative).getAbsoluteFile();
+        File canonical = requested.getCanonicalFile();
+        String prefix = safeRoot.getCanonicalPath() + File.separator;
+        if (!requested.equals(canonical) || !canonical.getPath().startsWith(prefix)) {
+            throw new IOException("مسار ملفات Minecraft يحتوي على رابط رمزي أو خروج من المجلد.");
+        }
+        return requested;
+    }
+
     /** Returns Mojang versions plus valid versions already present on local storage. */
     public List<VersionInfo> listAllVersions() throws Exception {
         List<VersionInfo> result = new ArrayList<>();
@@ -353,8 +384,8 @@ public final class MinecraftInstaller {
             if (artifact == null) continue;
 
             String path = artifact.path;
-            File globalTarget = new File(libsRoot, path);
-            File versionTarget = new File(versionDir, "libs/" + path);
+            File globalTarget = safePathUnder(libsRoot, path);
+            File versionTarget = safePathUnder(new File(versionDir, "libs"), path);
             File target = globalTarget;
 
             String sha = artifact.sha1;
@@ -403,14 +434,14 @@ public final class MinecraftInstaller {
             throw new IOException("معرّف فهرس الأصول غير صالح.");
         }
         File assetsDir = new File(gameDir, "assets");
-        File indexFile = safeChildFile(new File(assetsDir, "indexes"), id + ".json");
+        File indexFile = safePathUnder(assetsDir, "indexes/" + id + ".json");
         progress("تنزيل فهرس الأصول " + id + "...");
         download(url, indexFile, assetIndex.optString("sha1", null));
         JSONObject index = new JSONObject(readText(indexFile));
         JSONObject objects = index.optJSONObject("objects");
         if (objects == null) return;
         File objectsDir = new File(assetsDir, "objects");
-        File verificationFile = safeChildFile(assetsDir, ".litejava-asset-verification.properties");
+        File verificationFile = safePathUnder(assetsDir, ".litejava-asset-verification.properties");
         Properties verified = new Properties();
         if (verificationFile.isFile()) {
             try (InputStream in = new FileInputStream(verificationFile)) {
@@ -427,7 +458,7 @@ public final class MinecraftInstaller {
             if (!hash.matches("(?i)[0-9a-f]{40}")) {
                 throw new IOException("بصمة أحد أصول Minecraft غير صالحة.");
             }
-            File target = new File(new File(objectsDir, hash.substring(0, 2)), hash);
+            File target = safePathUnder(objectsDir, hash.substring(0, 2) + "/" + hash);
             boolean valid = false;
             if (target.isFile()) {
                 String stamp = target.length() + ":" + target.lastModified();
@@ -624,8 +655,10 @@ public final class MinecraftInstaller {
         }
     }
     private String sha1(File f) throws Exception {
+        File safeFile = safeGameFile(f);
+        if (!safeFile.isFile()) throw new IOException("ملف Minecraft غير موجود للتحقق: " + safeFile.getName());
         MessageDigest md = MessageDigest.getInstance("SHA-1");
-        try (InputStream in = new FileInputStream(f)) { byte[] b = new byte[32768]; int n; while ((n = in.read(b)) != -1) md.update(b, 0, n); }
+        try (InputStream in = new FileInputStream(safeFile)) { byte[] b = new byte[32768]; int n; while ((n = in.read(b)) != -1) md.update(b, 0, n); }
         StringBuilder s = new StringBuilder();
         for (byte b : md.digest()) s.append(String.format(Locale.US, "%02x", b & 255));
         return s.toString();
@@ -635,7 +668,24 @@ public final class MinecraftInstaller {
         while ((n = in.read(x)) != -1) b.write(x, 0, n);
         return b.toString("UTF-8");
     }
-    private String readText(File f) throws IOException { try (InputStream in = new FileInputStream(f)) { return read(in); } }
-    private void writeJson(File f, String s) throws IOException { try (Writer w = new OutputStreamWriter(new FileOutputStream(f), "UTF-8")) { w.write(s); } }
+    private String readText(File f) throws IOException {
+        File safe = safeGameFile(f);
+        if (!safe.isFile()) throw new IOException("ملف Minecraft غير موجود: " + safe.getName());
+        try (InputStream in = new FileInputStream(safe)) {
+            return read(in);
+        }
+    }
+
+    private void writeJson(File f, String s) throws IOException {
+        File safe = safeGameFile(f);
+        File parent = safe.getParentFile();
+        if (parent == null || !parent.isDirectory()) {
+            throw new IOException("مجلد ملف Minecraft غير موجود.");
+        }
+        try (Writer writer = new OutputStreamWriter(new FileOutputStream(safe, false), "UTF-8")) {
+            writer.write(s);
+            writer.flush();
+        }
+    }
     private void progress(String s) { if (listener != null) listener.onProgress(s); }
 }
