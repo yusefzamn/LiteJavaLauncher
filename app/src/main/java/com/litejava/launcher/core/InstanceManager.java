@@ -89,10 +89,12 @@ public final class InstanceManager {
 
         File root = instanceRoot(id);
         if (root.exists()) throw new IOException("Profile already exists: " + id);
-        if (!root.mkdirs()) throw new IOException("Cannot create profile: " + root);
+        File staging = stagingProfileRoot(id, "creating");
+        if (staging.exists()) deleteRecursively(staging);
+        if (!staging.mkdirs()) throw new IOException("Cannot create profile staging directory");
 
         try {
-            File game = new File(root, ".minecraft");
+            File game = new File(staging, ".minecraft");
             if (!game.mkdirs()) throw new IOException("Cannot create game directory");
             for (String folder : GAME_FOLDERS) {
                 File dir = new File(game, folder);
@@ -116,10 +118,11 @@ public final class InstanceManager {
             settings.put("graphicsApi", "auto");
             metadata.put("settings", settings);
             metadata.put("createdAt", System.currentTimeMillis());
-            writeMetadata(root, metadata);
+            writeMetadata(staging, metadata);
+            publishProfileDirectory(staging, root);
             return root;
         } catch (Exception e) {
-            deleteRecursively(root);
+            deleteRecursively(staging);
             if (e instanceof IOException) throw (IOException) e;
             throw new IOException("Cannot write profile metadata", e);
         }
@@ -135,10 +138,12 @@ public final class InstanceManager {
         getMetadata(sourceId);
         File destination = instanceRoot(newId);
         if (destination.exists()) throw new IOException("Target profile already exists");
+        File staging = stagingProfileRoot(newId, "cloning");
+        if (staging.exists()) deleteRecursively(staging);
 
         try {
-            copyRecursively(source, source, destination);
-            JSONObject metadata = readMetadata(destination);
+            copyRecursively(source, source, staging);
+            JSONObject metadata = readMetadata(staging);
             metadata.put("id", newId);
             if (newName != null && !newName.trim().isEmpty()) {
                 metadata.put("name", newName.trim());
@@ -147,13 +152,90 @@ public final class InstanceManager {
             }
             metadata.put("createdAt", System.currentTimeMillis());
             metadata.put("clonedFrom", sourceId);
-            writeMetadata(destination, metadata);
+            writeMetadata(staging, metadata);
+            publishProfileDirectory(staging, destination);
             return destination;
         } catch (Exception e) {
-            deleteRecursively(destination);
+            deleteRecursively(staging);
             if (e instanceof IOException) throw (IOException) e;
             throw new IOException("Cannot update cloned profile metadata", e);
         }
+    }
+
+    private File stagingProfileRoot(String id, String operation) throws IOException {
+        validateId(id);
+        if (!("creating".equals(operation) || "cloning".equals(operation))) {
+            throw new IllegalArgumentException("Unsupported profile staging operation");
+        }
+        File root = getInstancesRoot();
+        File staging = new File(root, "." + id + "." + operation).getAbsoluteFile();
+        if (!staging.getParentFile().equals(root)
+                || !staging.equals(staging.getCanonicalFile())) {
+            throw new IOException("Profile staging path is not safe");
+        }
+        return staging;
+    }
+
+    private void publishProfileDirectory(File staging, File destination) throws IOException {
+        File root = getInstancesRoot();
+        if (staging == null || destination == null
+                || !root.equals(staging.getAbsoluteFile().getParentFile())
+                || !root.equals(destination.getAbsoluteFile().getParentFile())
+                || !staging.equals(staging.getCanonicalFile())
+                || !destination.equals(destination.getCanonicalFile())
+                || destination.exists()) {
+            throw new IOException("Profile cannot be published from an unsafe or occupied path");
+        }
+        try {
+            android.system.Os.rename(staging.getAbsolutePath(), destination.getAbsolutePath());
+        } catch (android.system.ErrnoException error) {
+            throw new IOException("Cannot publish completed profile directory", error);
+        }
+        if (!destination.isDirectory() || !destination.equals(destination.getCanonicalFile())) {
+            throw new IOException("Published profile directory failed validation");
+        }
+    }
+
+    /**
+     * Removes only known temporary paths left by a force-stopped create/clone/import.
+     * Valid profile data and visible content files are never selected for cleanup.
+     */
+    public synchronized int cleanupInterruptedOperations() throws IOException {
+        File root = getInstancesRoot();
+        int cleaned = 0;
+        File[] rootEntries = root.listFiles();
+        if (rootEntries != null) {
+            for (File entry : rootEntries) {
+                if (entry.getName().matches("\\.[A-Za-z0-9][A-Za-z0-9._-]{0,63}\\.(creating|cloning|importing)")) {
+                    deleteRecursively(entry);
+                    if (!entry.exists()) cleaned++;
+                }
+            }
+        }
+
+        for (String id : listInstanceIds()) {
+            File profile = getInstanceRoot(id);
+            File metadataTemp = new File(profile, "instance.json.tmp");
+            if (metadataTemp.exists()) {
+                deleteRecursively(metadataTemp);
+                if (!metadataTemp.exists()) cleaned++;
+            }
+            File game = getGameDirectory(id);
+            String[] contentTypes = {"mods", "resourcepacks", "shaderpacks", "saves"};
+            for (String type : contentTypes) {
+                File content = getContentDirectory(id, type);
+                File[] entries = content.listFiles();
+                if (entries == null) continue;
+                for (File entry : entries) {
+                    String name = entry.getName();
+                    if (name.matches("\\.(import|modrinth)-[A-Fa-f0-9-]{36}(\\.part)?")) {
+                        deleteRecursively(entry);
+                        if (!entry.exists()) cleaned++;
+                    }
+                }
+            }
+        }
+        return cleaned;
     }
 
     public File getInstanceRoot(String id) throws IOException {
