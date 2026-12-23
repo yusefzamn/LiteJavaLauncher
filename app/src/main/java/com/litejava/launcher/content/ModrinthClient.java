@@ -483,8 +483,6 @@ public final class ModrinthClient {
             ZipEntry fabricDescriptor = null;
             ZipEntry quiltDescriptor = null;
             ZipEntry resourcePackMetadata = null;
-            boolean forge = false;
-            boolean neoforge = false;
             boolean shaderProgram = false;
             byte[] buffer = new byte[32768];
             while (entries.hasMoreElements()) {
@@ -495,8 +493,6 @@ public final class ModrinthClient {
                 if (!names.add(name)) throw new IOException("الأرشيف فيه مسارات مكررة.");
                 if ("fabric.mod.json".equals(name)) fabricDescriptor = entry;
                 if ("quilt.mod.json".equals(name)) quiltDescriptor = entry;
-                if ("META-INF/mods.toml".equalsIgnoreCase(name)) forge = true;
-                if ("META-INF/neoforge.mods.toml".equalsIgnoreCase(name)) neoforge = true;
                 if ("pack.mcmeta".equals(name)) resourcePackMetadata = entry;
                 String lowerName = name.toLowerCase(Locale.ROOT);
                 if (lowerName.startsWith("shaders/")
@@ -535,10 +531,6 @@ public final class ModrinthClient {
                         valid = hasValidModDescriptor(readZipJson(archive, fabricDescriptor,
                                 "fabric.mod.json"), false);
                     }
-                } else if ("forge".equals(loader)) {
-                    valid = forge;
-                } else if ("neoforge".equals(loader)) {
-                    valid = neoforge;
                 }
                 if (!valid) {
                     throw new IOException("ملف JAR مفيهوش بيانات مود صالحة للودر " + loader + ".");
@@ -692,8 +684,7 @@ public final class ModrinthClient {
     }
 
     private static boolean isSupportedLoader(String loader) {
-        return "fabric".equals(loader) || "quilt".equals(loader)
-                || "forge".equals(loader) || "neoforge".equals(loader);
+        return "fabric".equals(loader) || "quilt".equals(loader);
     }
 
     private static String safeFacetValue(String value) throws IOException {
