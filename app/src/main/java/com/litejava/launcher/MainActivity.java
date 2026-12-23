@@ -1031,7 +1031,9 @@ public class MainActivity extends Activity {
                 Toast.makeText(this, "لسه مفيش بروفايلات محفوظة.", Toast.LENGTH_SHORT).show();
                 return;
             }
-            String[] labels = new String[ids.size()];
+            // Keep profile switching in this list, and expose all locally installed
+            // game versions as a separate action from the same profile arrow.
+            String[] labels = new String[ids.size() + 1];
             String selected = prefs.getString(PREF_INSTANCE_ID, "default");
             for (int i = 0; i < ids.size(); i++) {
                 String id = ids.get(i);
@@ -1042,9 +1044,15 @@ public class MainActivity extends Activity {
                 labels[i] = (id.equals(selected) ? "✓  " : "") + name
                         + "  •  " + version + "  •  " + loader;
             }
+            labels[ids.size()] = "＋ بروفايل جديد";
             new AlertDialog.Builder(this)
                     .setTitle("اختار بروفايل")
                     .setItems(labels, (dialog, which) -> {
+                        if (which == ids.size()) {
+                            showCreateProfileDialog();
+                            return;
+                        }
+                        if (which < 0 || which >= ids.size()) return;
                         String id = ids.get(which);
                         prefs.edit().putString(PREF_INSTANCE_ID, id).apply();
                         applySelectedProfileSettingsToUi();
@@ -1055,13 +1063,66 @@ public class MainActivity extends Activity {
                         appendLog("INFO", "تم اختيار البروفايل: " + id);
                     })
                     .setPositiveButton("استيراد ZIP", (dialog, which) -> chooseProfileImport())
-                    .setNeutralButton("＋ بروفايل جديد", (dialog, which) -> showCreateProfileDialog())
+                    .setNeutralButton("نسخ Minecraft المثبتة", (dialog, which) ->
+                            showInstalledVersionsQuickPicker())
                     .setNegativeButton("إغلاق", null)
                     .show();
         } catch (Exception error) {
             Toast.makeText(this, "تعذر عرض البروفايلات: " + error.getMessage(),
                     Toast.LENGTH_LONG).show();
         }
+    }
+
+    private void showInstalledVersionsQuickPicker() {
+        List<MinecraftInstaller.VersionInfo> installed = new ArrayList<>();
+        for (MinecraftInstaller.VersionInfo version : versions) {
+            try {
+                File metadataFile = safeSharedVersionFile(version.id, ".json");
+                if (!metadataFile.isFile() || metadataFile.length() <= 0L) continue;
+                JSONObject metadata = readSharedVersionMetadata(version.id);
+                String loader = detectInstalledLoader(metadata);
+                boolean loaderProfile = "fabric".equals(loader) || "quilt".equals(loader)
+                        || "forge".equals(loader) || "neoforge".equals(loader);
+                boolean clientJar = safeSharedVersionFile(version.id, ".jar").isFile();
+                if (loaderProfile || clientJar) installed.add(version);
+            } catch (Exception ignored) { }
+        }
+        if (installed.isEmpty()) {
+            Toast.makeText(this, "مفيش نسخ مكتملة محليًا لسه. حدّث قائمة الإصدارات الأول.",
+                    Toast.LENGTH_LONG).show();
+            if (versions.isEmpty()) loadVersions();
+            return;
+        }
+        String[] labels = new String[installed.size()];
+        for (int i = 0; i < installed.size(); i++) {
+            MinecraftInstaller.VersionInfo version = installed.get(i);
+            labels[i] = version.toString();
+        }
+        new AlertDialog.Builder(this)
+                .setTitle("نسخ Minecraft الموجودة على الجهاز")
+                .setItems(labels, (dialog, which) -> {
+                    if (which < 0 || which >= installed.size()) return;
+                    MinecraftInstaller.VersionInfo version = installed.get(which);
+                    String expectedLoader = "fabric".equals(version.type) ? "fabric"
+                            : "quilt".equals(version.type) ? "quilt"
+                            : "forge".equals(version.type) ? "forge"
+                            : "neoforge".equals(version.type) ? "neoforge" : "vanilla";
+                    String activeLoader = currentProfileLoader();
+                    if (!expectedLoader.equals(activeLoader)) {
+                        Toast.makeText(this, "النسخة موجودة، لكن لودرها " + expectedLoader
+                                + " والبروفايل الحالي " + activeLoader
+                                + ". اختار بروفايل بنفس اللودر الأول.",
+                                Toast.LENGTH_LONG).show();
+                        return;
+                    }
+                    versionPicker.setText(version.toString(), false);
+                    saveProfileSetting("minecraftVersion", version.id);
+                    refreshDashboardSummary();
+                    Toast.makeText(this, "تم اختيار " + version.id,
+                            Toast.LENGTH_SHORT).show();
+                })
+                .setNegativeButton("إغلاق", null)
+                .show();
     }
 
     private void showCreateProfileDialog() {
