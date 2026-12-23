@@ -39,13 +39,31 @@ public final class MinecraftInstaller {
         this.gameDir = new File(android.os.Environment.getExternalStorageDirectory(), "LiteJavaLauncher/game");
         this.listener = listener;
         this.verificationFile = new File(gameDir, ".litejava-download-verification.properties");
-        if (verificationFile.isFile()) {
-            try (InputStream in = new FileInputStream(verificationFile)) {
-                verifiedDownloads.load(in);
-            } catch (IOException ignored) {
-                verifiedDownloads.clear();
+        try {
+            File safeCache = safeVerificationFile();
+            if (safeCache.isFile()) {
+                try (InputStream in = new FileInputStream(safeCache)) {
+                    verifiedDownloads.load(in);
+                }
             }
+        } catch (Exception ignored) {
+            verifiedDownloads.clear();
         }
+    }
+
+    private File safeVerificationFile() throws IOException {
+        File requestedRoot = gameDir.getAbsoluteFile();
+        File canonicalRoot = requestedRoot.getCanonicalFile();
+        if (!requestedRoot.equals(canonicalRoot) || !canonicalRoot.isDirectory()) {
+            throw new IOException("مجلد Minecraft المشترك غير موجود أو غير آمن.");
+        }
+        File requested = new File(canonicalRoot, verificationFile.getName()).getAbsoluteFile();
+        File canonical = requested.getCanonicalFile();
+        if (!requested.equals(canonical) || canonical.getParentFile() == null
+                || !canonical.getParentFile().equals(canonicalRoot)) {
+            throw new IOException("ملف ذاكرة تحقق التنزيلات غير آمن.");
+        }
+        return requested;
     }
 
     private static boolean isSafeVersionId(String id) {
@@ -571,7 +589,8 @@ public final class MinecraftInstaller {
         if (parent != null && !parent.isDirectory() && !parent.mkdirs()) {
             throw new IOException("تعذر إنشاء مجلد سجل التحقق من الملفات");
         }
-        try (OutputStream out = new FileOutputStream(verificationFile)) {
+        File safeCache = safeVerificationFile();
+        try (OutputStream out = new FileOutputStream(safeCache, false)) {
             verifiedDownloads.store(out, "LiteJavaLauncher verified download stamps");
         }
     }
