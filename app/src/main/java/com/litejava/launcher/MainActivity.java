@@ -2383,7 +2383,8 @@ public class MainActivity extends Activity {
     private boolean isOwnedContentReservation(File file) throws IOException {
         if (file == null || !file.isFile() || !file.equals(file.getCanonicalFile())) return false;
         byte[] expected = CONTENT_RESERVATION_MARKER.getBytes("UTF-8");
-        if (file.length() > expected.length) return false;
+        // A zero-byte JAR/ZIP may be a user file; never treat it as our reservation.
+        if (file.length() == 0L || file.length() > expected.length) return false;
         byte[] actual = new byte[(int) file.length()];
         try (InputStream input = new FileInputStream(file)) {
             int offset = 0;
@@ -2438,7 +2439,7 @@ public class MainActivity extends Activity {
                     }
                     String expectedMarker = WORLD_RESERVATION_MAGIC + targetName;
                     String actualMarker = new String(data, "UTF-8");
-                    if (!expectedMarker.startsWith(actualMarker)) continue;
+                    if (data.length == 0 || !expectedMarker.startsWith(actualMarker)) continue;
                     File target = new File(directory, targetName).getAbsoluteFile();
                     if (!target.equals(target.getCanonicalFile())
                             || !directory.equals(target.getParentFile())) continue;
@@ -2648,7 +2649,7 @@ public class MainActivity extends Activity {
             }
             String expected = WORLD_RESERVATION_MAGIC + targetName;
             String actual = new String(data, "UTF-8");
-            if (expected.startsWith(actual)) canonical.delete();
+            if (data.length > 0 && expected.startsWith(actual)) canonical.delete();
         } catch (IOException ignored) { }
     }
 
