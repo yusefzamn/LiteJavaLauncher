@@ -6,7 +6,7 @@ This branch evolves the existing launcher without replacing the known-good runti
 
 - `InstanceManager` creates independent profile roots under `LiteJavaLauncher/instances/<id>/`.
 - Each profile owns its mutable Minecraft data: mods, resource packs, shaders, configs, saves, logs, screenshots, and crash reports.
-- Profile metadata is stored in `instance.json`; IDs and canonical paths are validated.
+- Profile metadata is stored in `instance.json`; IDs and canonical paths are validated. An explicitly empty Minecraft version remains empty instead of falling back to a different profile's legacy preference; new profiles inherit the currently selected profile's RAM and version only at creation.
 - Profiles can be deep-cloned, including worlds, mods, and configuration.
 - The profile manager supports metadata editing (display name, Minecraft version, loader, and RAM target), ZIP export/import, cloning, and confirmed deletion; the final remaining profile is protected.
 - A V2 quick-navigation row opens Home, Profiles, Content Hub, Cosmetic Library, and Settings destinations.
@@ -28,7 +28,7 @@ The profile archive engine is implemented as a core utility; the profile manager
 ## Remaining V2 phases
 
 1. Complete a second visual and interaction pass across the Home, Profiles, Content Hub, Cosmetic Library, and Settings screens.
-2. Continue auditing profile settings across every profile-switch, import, clone, and restore path; launch now snapshots the selected profile's Java, RAM, resolution, version, and Offline identity before asynchronous setup.
+2. Continue auditing profile settings across every profile-switch, import, clone, and restore path; empty profile versions no longer inherit stale shared preferences, and launch snapshots the selected profile's Java, RAM, resolution, version, and Offline identity before asynchronous setup.
 3. Add more trusted content sources, broaden compatibility checks, and finish end-to-end download/recovery testing; Modrinth browsing and verified installs are now implemented in source.
 4. Implement secure Microsoft OAuth only as a separate optional feature; current Offline account management is implemented and remains the default.
 5. Continue the profile-scoped diagnostics review; launcher/JVM logs are now mirrored to the active launch profile with bounded rotation, while device-level crash capture and final export behavior still need end-to-end validation.
