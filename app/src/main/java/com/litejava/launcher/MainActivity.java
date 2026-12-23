@@ -547,7 +547,10 @@ public class MainActivity extends Activity {
         btnRefresh.setOnClickListener(v -> loadVersions());
         btnPlay.setOnClickListener(v -> playSelected());
         btnInstallFabric.setOnClickListener(v -> installFabricForSelectedVersion());
-        btnManageMods.setOnClickListener(v -> showModsManager());
+        btnManageMods.setOnClickListener(v -> {
+            showLauncherPage(PAGE_CONTENT);
+            showContentCategory("mods");
+        });
         navHome.setOnClickListener(v -> showLauncherPage(PAGE_HOME));
         navProfiles.setOnClickListener(v -> {
             showLauncherPage(PAGE_PROFILES);
