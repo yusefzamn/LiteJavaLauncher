@@ -6,7 +6,6 @@ on:
       - main
       - fix/1122-full-surface-resolution
       - feature/official-releases-only
-      - feature/litejava-v2-foundation
       - master
       - development/amethyst-integration
       - fix/mc-1.20.1-crash-diagnostics
