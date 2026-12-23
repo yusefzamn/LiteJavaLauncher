@@ -902,7 +902,7 @@ public class MainActivity extends Activity {
                     tvPlayStatus.setText("تعذر جلب Fabric: " + error.getMessage());
                     Toast.makeText(this, "فشل جلب إصدارات Fabric: " + error.getMessage(),
                             Toast.LENGTH_LONG).show();
-                    appendLog("ERROR", "Fabric versions: " + error);
+                    appendLogToProfile("ERROR", "Fabric versions: " + error, targetInstanceId);
                 });
             }
         });
@@ -1006,7 +1006,7 @@ public class MainActivity extends Activity {
                     tvPlayStatus.setText("تعذر جلب Quilt: " + error.getMessage());
                     Toast.makeText(this, "فشل جلب إصدارات Quilt: " + error.getMessage(),
                             Toast.LENGTH_LONG).show();
-                    appendLog("ERROR", "Quilt versions: " + error);
+                    appendLogToProfile("ERROR", "Quilt versions: " + error, targetInstanceId);
                 });
             }
         });
@@ -3142,7 +3142,9 @@ public class MainActivity extends Activity {
     private void appendLogToProfile(String level, String message, String profileId) {
         String stamp = new SimpleDateFormat("HH:mm:ss", Locale.US).format(new Date());
         String line = stamp + " [" + level + "] " + message;
-        if (tvLogs != null) tvLogs.append("\n" + line);
+        if (tvLogs != null && profileId.equals(prefs.getString(PREF_INSTANCE_ID, "default"))) {
+            tvLogs.append("\n" + line);
+        }
         File sharedLog = pathManager.getLogFile();
         rotateLogFile(sharedLog, 1024L * 1024L, 2);
         try (FileWriter writer = new FileWriter(sharedLog, true)) {
