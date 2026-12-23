@@ -116,6 +116,11 @@ public final class ProfileArchiveManager {
      */
     public static File importProfile(InputStream source, File instancesRoot, String newId)
             throws IOException {
+        return importProfile(source, instancesRoot, newId, null);
+    }
+
+    public static File importProfile(InputStream source, File instancesRoot, String newId,
+                                     String newDisplayName) throws IOException {
         if (source == null || instancesRoot == null) {
             throw new IllegalArgumentException("source and instancesRoot are required");
         }
@@ -150,6 +155,14 @@ public final class ProfileArchiveManager {
             JSONObject metadata = readMetadata(metadataFile);
             try {
                 validateImportedMetadata(metadata, newId);
+                if (newDisplayName != null) {
+                    String displayName = newDisplayName.trim();
+                    if (displayName.isEmpty() || displayName.length() > 80
+                            || containsControlCharacters(displayName)) {
+                        throw new IOException("The requested imported profile name is invalid");
+                    }
+                    metadata.put("name", displayName);
+                }
                 metadata.put("importedAt", System.currentTimeMillis());
             } catch (IOException error) {
                 throw error;
