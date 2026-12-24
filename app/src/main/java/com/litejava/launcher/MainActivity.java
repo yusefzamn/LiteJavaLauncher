@@ -181,6 +181,10 @@ public class MainActivity extends Activity {
     private TextView tvLobbyPlayerName, tvLobbyGreeting, tvLobbyVersion, tvLobbyBuild;
     private Button btnLobbyPlay, btnLobbyDownload, btnLobbyProfile, btnLobbyVersionPicker;
     private Cosmetic3DPreviewView lobbyPlayerPreview;
+    private Bitmap lobbyPreviewSkin;
+    private LinearLayout lobbyBannerProgress;
+    private TextView tvLobbyBannerProgressName, tvLobbyBannerProgressDetail;
+    private ProgressBar lobbyBannerProgressBar;
     private boolean activityForeground;
     private boolean lobbyPlayerPreviewResumed;
     private TextView tvDockProfile, tvDockAccount;
@@ -448,6 +452,10 @@ public class MainActivity extends Activity {
         pageLibrary = findViewById(R.id.pageLibrary);
         lobbyPlayerContainer = findViewById(R.id.lobbyPlayerContainer);
         lobbyMissingFilesBanner = findViewById(R.id.lobbyMissingFilesBanner);
+        lobbyBannerProgress = findViewById(R.id.lobbyBannerProgress);
+        tvLobbyBannerProgressName = findViewById(R.id.tvLobbyBannerProgressName);
+        tvLobbyBannerProgressDetail = findViewById(R.id.tvLobbyBannerProgressDetail);
+        lobbyBannerProgressBar = findViewById(R.id.lobbyBannerProgressBar);
         ivLobbyLoader = findViewById(R.id.ivLobbyLoader);
         tvLobbyPlayerName = findViewById(R.id.tvLobbyPlayerName);
         tvLobbyGreeting = findViewById(R.id.tvLobbyGreeting);
@@ -478,7 +486,7 @@ public class MainActivity extends Activity {
                 FrameLayout.LayoutParams.MATCH_PARENT,
                 FrameLayout.LayoutParams.MATCH_PARENT,
                 Gravity.CENTER));
-        if (tvLobbyBuild != null) tvLobbyBuild.setText("LiteJava Launcher • V" + BuildConfig.VERSION_NAME);
+        if (tvLobbyBuild != null) tvLobbyBuild.setText("LiteJava Launcher • V" + launcherVersionName());
         String player = prefs == null ? "Player" : prefs.getString(PREF_SELECTED_OFFLINE_ACCOUNT, "Player");
         if (tvLobbyPlayerName != null) tvLobbyPlayerName.setText(player);
         if (tvLobbyGreeting != null) tvLobbyGreeting.setText("أهلاً يا " + player);
@@ -486,7 +494,19 @@ public class MainActivity extends Activity {
     }
 
 
+    private String launcherVersionName() {
+        try {
+            String version = getPackageManager().getPackageInfo(getPackageName(), 0).versionName;
+            return version == null || version.trim().isEmpty() ? "1.5.1" : version.trim();
+        } catch (PackageManager.NameNotFoundException ignored) {
+            return "1.5.1";
+        }
+    }
+
     private Bitmap loadLobbyPreviewSkin() {
+        if (lobbyPreviewSkin != null && !lobbyPreviewSkin.isRecycled()) {
+            return lobbyPreviewSkin;
+        }
         try {
             if (cosmeticLibraryManager != null) {
                 List<File> skins = cosmeticLibraryManager.list(CosmeticLibraryManager.SKINS);
@@ -496,11 +516,15 @@ public class MainActivity extends Activity {
                     options.inScaled = false;
                     options.inPreferredConfig = Bitmap.Config.ARGB_8888;
                     Bitmap texture = BitmapFactory.decodeFile(skin.getAbsolutePath(), options);
-                    if (texture != null) return texture;
+                    if (texture != null) {
+                        lobbyPreviewSkin = texture;
+                        return lobbyPreviewSkin;
+                    }
                 }
             }
         } catch (Exception ignored) { }
-        return createLobbyPreviewSkin();
+        lobbyPreviewSkin = createLobbyPreviewSkin();
+        return lobbyPreviewSkin;
     }
 
     private Bitmap createLobbyPreviewSkin() {
@@ -578,6 +602,26 @@ public class MainActivity extends Activity {
         }
     }
 
+    private void updateLobbyBannerProgress(String itemName, String detail,
+                                            int percent, boolean indeterminate) {
+        if (lobbyBannerProgress == null || lobbyMissingFilesBanner == null
+                || lobbyMissingFilesBanner.getVisibility() != View.VISIBLE) return;
+        lobbyBannerProgress.setVisibility(View.VISIBLE);
+        if (tvLobbyBannerProgressName != null) {
+            tvLobbyBannerProgressName.setText(itemName == null || itemName.trim().isEmpty()
+                    ? "جاري تنزيل ملفات اللعبة..." : itemName);
+        }
+        if (tvLobbyBannerProgressDetail != null) {
+            tvLobbyBannerProgressDetail.setText(detail == null ? "جاري التنزيل..." : detail);
+        }
+        if (lobbyBannerProgressBar != null) {
+            lobbyBannerProgressBar.setIndeterminate(indeterminate);
+            if (!indeterminate) {
+                lobbyBannerProgressBar.setProgress(Math.max(0, Math.min(100, percent)));
+            }
+        }
+    }
+
     private boolean hasSelectedGameFiles(MinecraftInstaller.VersionInfo choice) {
         if (choice == null || choice.id == null || choice.id.trim().isEmpty()) return false;
         try {
@@ -597,9 +641,12 @@ public class MainActivity extends Activity {
     private void refreshLobbyMissingFilesBanner() {
         if (lobbyMissingFilesBanner == null) return;
         MinecraftInstaller.VersionInfo choice = selectedVersion();
-        boolean show = !busy && choice != null && !hasSelectedGameFiles(choice);
+        boolean show = choice != null && !hasSelectedGameFiles(choice);
         lobbyMissingFilesBanner.setVisibility(show ? View.VISIBLE : View.GONE);
-        if (btnLobbyDownload != null) btnLobbyDownload.setEnabled(show);
+        if (!show && lobbyBannerProgress != null) {
+            lobbyBannerProgress.setVisibility(View.GONE);
+        }
+        if (btnLobbyDownload != null) btnLobbyDownload.setEnabled(show && !busy);
     }
 
     // ---------- Performance ----------
@@ -4989,6 +5036,7 @@ public class MainActivity extends Activity {
             downloadBarProgress.setIndeterminate(true);
             downloadBarProgress.setProgress(0);
         }
+        updateLobbyBannerProgress(itemName, "جاري تجهيز الملف...", 0, true);
         if (btnDownloadRetry != null) btnDownloadRetry.setVisibility(View.GONE);
     }
 
@@ -5002,21 +5050,21 @@ public class MainActivity extends Activity {
             if (total > 0L) {
                 int percent = (int) Math.min(100L, downloaded * 100L / total);
                 int remaining = Math.max(0, 100 - percent);
+                String detail = readableFileSize(downloaded) + " / "
+                        + readableFileSize(total) + "  •  " + percent
+                        + "% تم  •  " + remaining + "% باقي";
                 if (downloadBarProgress != null) {
                     downloadBarProgress.setIndeterminate(false);
                     downloadBarProgress.setProgress(percent);
                 }
-                if (tvDownloadDetail != null) {
-                    tvDownloadDetail.setText(readableFileSize(downloaded) + " / "
-                            + readableFileSize(total) + "  •  " + percent
-                            + "% تم  •  " + remaining + "% باقي");
-                }
+                if (tvDownloadDetail != null) tvDownloadDetail.setText(detail);
+                updateLobbyBannerProgress(fileName, detail, percent, false);
             } else {
+                String detail = readableFileSize(downloaded)
+                        + " تم تنزيلها  •  الحجم الكلي غير معروف";
                 if (downloadBarProgress != null) downloadBarProgress.setIndeterminate(true);
-                if (tvDownloadDetail != null) {
-                    tvDownloadDetail.setText(readableFileSize(downloaded)
-                            + " تم تنزيلها  •  الحجم الكلي غير معروف");
-                }
+                if (tvDownloadDetail != null) tvDownloadDetail.setText(detail);
+                updateLobbyBannerProgress(fileName, detail, 0, true);
             }
         });
     }
@@ -5034,6 +5082,7 @@ public class MainActivity extends Activity {
                 downloadBarProgress.setProgress(100);
             }
             if (btnDownloadRetry != null) btnDownloadRetry.setVisibility(View.GONE);
+            updateLobbyBannerProgress("اكتمل التنزيل", message, 100, false);
             if (downloadBar != null) {
                 downloadBar.setVisibility(View.VISIBLE);
                 downloadBar.postDelayed(() -> {
@@ -5055,6 +5104,7 @@ public class MainActivity extends Activity {
             if (tvDownloadDetail != null) tvDownloadDetail.setText(
                     message == null ? "حصل خطأ أثناء التنزيل." : message);
             if (downloadBarProgress != null) downloadBarProgress.setIndeterminate(false);
+            updateLobbyBannerProgress("فشل التنزيل", message, 0, false);
             if (btnDownloadRetry != null) btnDownloadRetry.setVisibility(
                     downloadRetryAction == null ? View.GONE : View.VISIBLE);
         });
@@ -6895,6 +6945,10 @@ public class MainActivity extends Activity {
             if (lobbyPlayerContainer != null) lobbyPlayerContainer.removeView(lobbyPlayerPreview);
             lobbyPlayerPreview = null;
             lobbyPlayerPreviewResumed = false;
+        }
+        if (lobbyPreviewSkin != null && !lobbyPreviewSkin.isRecycled()) {
+            lobbyPreviewSkin.recycle();
+            lobbyPreviewSkin = null;
         }
         super.onDestroy();
     }

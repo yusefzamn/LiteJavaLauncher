@@ -133,10 +133,10 @@
                     android:background="#30040C07" />
                 <LinearLayout
                     android:id="@+id/lobbyPlayerStage"
-                    android:layout_width="330dp"
-                    android:layout_height="480dp"
+                    android:layout_width="300dp"
+                    android:layout_height="match_parent"
                     android:layout_gravity="left|center_vertical"
-                    android:layout_marginLeft="24dp"
+                    android:layout_marginLeft="16dp"
                     android:orientation="vertical"
                     android:gravity="center_horizontal"
                     android:paddingTop="10dp">
@@ -157,7 +157,8 @@
                     <FrameLayout
                         android:id="@+id/lobbyPlayerContainer"
                         android:layout_width="match_parent"
-                        android:layout_height="420dp"
+                        android:layout_height="0dp"
+                        android:layout_weight="1"
                         android:layout_gravity="center_horizontal" />
                 </LinearLayout>
                 <LinearLayout
@@ -332,6 +333,43 @@
                             android:text="نزّل الملفات المطلوبة للنسخة المحددة."
                             android:textColor="#B9C6B9"
                             android:textSize="9sp" />
+                        <LinearLayout
+                            android:id="@+id/lobbyBannerProgress"
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:layout_marginTop="5dp"
+                            android:orientation="vertical"
+                            android:visibility="gone">
+                            <TextView
+                                android:id="@+id/tvLobbyBannerProgressName"
+                                android:layout_width="match_parent"
+                                android:layout_height="wrap_content"
+                                android:maxLines="1"
+                                android:ellipsize="end"
+                                android:textColor="#E4F4E8"
+                                android:textSize="8sp"
+                                android:textStyle="bold" />
+                            <TextView
+                                android:id="@+id/tvLobbyBannerProgressDetail"
+                                android:layout_width="match_parent"
+                                android:layout_height="wrap_content"
+                                android:layout_marginTop="2dp"
+                                android:maxLines="1"
+                                android:ellipsize="end"
+                                android:textColor="#9EB6A4"
+                                android:textSize="8sp" />
+                            <ProgressBar
+                                android:id="@+id/lobbyBannerProgressBar"
+                                style="?android:attr/progressBarStyleHorizontal"
+                                android:layout_width="match_parent"
+                                android:layout_height="4dp"
+                                android:layout_marginTop="4dp"
+                                android:max="100"
+                                android:progress="0"
+                                android:indeterminate="true"
+                                android:indeterminateTint="#8AE9AD"
+                                android:progressTint="#8AE9AD" />
+                        </LinearLayout>
                     </LinearLayout>
                     <Button
                         android:id="@+id/btnLobbyDownload"

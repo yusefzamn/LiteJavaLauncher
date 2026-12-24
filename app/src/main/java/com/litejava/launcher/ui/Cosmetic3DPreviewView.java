@@ -27,7 +27,6 @@ public final class Cosmetic3DPreviewView extends GLSurfaceView {
         setEGLContextClientVersion(2);
         setEGLConfigChooser(8, 8, 8, 8, 16, 0);
         getHolder().setFormat(android.graphics.PixelFormat.TRANSLUCENT);
-        setZOrderOnTop(true);
         setPreserveEGLContextOnPause(true);
         renderer = new PreviewRenderer(bitmap, cape);
         setRenderer(renderer);
