@@ -285,6 +285,14 @@ public final class Cosmetic3DPreviewView extends GLSurfaceView {
 
         private void buildWorld() {
             List<Float> data = new ArrayList<>();
+            // Night-forest skybox: opaque layered planes, moon and distant block ridges.
+            cube(data,0f,0.25f,-4.85f,14f,9f,0.08f,0.018f,0.060f,0.043f);
+            cube(data,0f,-0.72f,-4.72f,14f,2.6f,0.06f,0.025f,0.105f,0.067f);
+            cube(data,0f,-1.45f,-4.64f,14f,1.0f,0.06f,0.035f,0.15f,0.082f);
+            cube(data,2.45f,1.72f,-4.55f,0.62f,0.62f,0.05f,0.78f,0.82f,0.54f);
+            cube(data,2.45f,1.72f,-4.50f,0.43f,0.43f,0.04f,0.92f,0.89f,0.68f);
+            cube(data,-2.55f,-0.28f,-4.42f,1.0f,1.7f,0.08f,0.025f,0.13f,0.075f);
+            cube(data,2.75f,-0.18f,-4.38f,1.25f,2.0f,0.08f,0.028f,0.17f,0.09f);
             // Open plaza: broad tiled floor and a raised, beveled voxel dais.
             cube(data,0f,-1.22f,0f,5.8f,0.18f,4.8f,0.035f,0.12f,0.075f);
             cube(data,0f,-1.10f,0f,2.25f,0.18f,2.25f,0.16f,0.34f,0.20f);
