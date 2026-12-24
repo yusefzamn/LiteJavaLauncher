@@ -15,6 +15,7 @@ on:
       - fix/touch-world-load-watchdog
       - feat/pojav-resolution-scaling
       - perf/input-queue-latency
+      - fix/fabric-arm64-lwjgl-classloader
   workflow_dispatch:
 
 jobs:
