@@ -1106,27 +1106,6 @@ public class MainActivity extends Activity {
         return result;
     }
 
-    private List<MinecraftInstaller.VersionInfo> versionsOfType(String type, boolean installedOnly) {
-        List<MinecraftInstaller.VersionInfo> result = new ArrayList<>();
-        List<MinecraftInstaller.VersionInfo> installed = installedOnly
-                ? findInstalledVersions() : new ArrayList<MinecraftInstaller.VersionInfo>();
-        for (MinecraftInstaller.VersionInfo version : versions) {
-            if (!type.equals(version.type)) continue;
-            if (installedOnly) {
-                for (MinecraftInstaller.VersionInfo local : installed) {
-                    if (local.id.equals(version.id)) { result.add(version); break; }
-                }
-            } else {
-                boolean exists = false;
-                for (MinecraftInstaller.VersionInfo local : findInstalledVersions()) {
-                    if (local.id.equals(version.id)) { exists = true; break; }
-                }
-                if (!exists) result.add(version);
-            }
-        }
-        return result;
-    }
-
     private ArrayAdapter<String> versionLabelsAdapter(List<MinecraftInstaller.VersionInfo> values) {
         List<String> labels = new ArrayList<>();
         for (MinecraftInstaller.VersionInfo value : values) labels.add(value.toString());
