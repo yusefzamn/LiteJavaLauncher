@@ -1101,14 +1101,16 @@ static void *jvm_thread(void *unused) {
     opts[14].extraInfo = NULL;
     opts[15].optionString = "-XX:+ParallelRefProcEnabled";
     opts[15].extraInfo = NULL;
-    /* Diagnostic output is useful in debug builds, but adds substantial
-     * logging/overhead during ordinary release gameplay. Keep all options
-     * compact so no NULL entries reach JNI_CreateJavaVM. */
+    /* Diagnostics are opt-in at runtime, not inferred from the APK build type.
+     * A Debug APK used for ordinary gameplay must stay free of watchdog/logging overhead. */
+    const char *diagnostics_env = getenv("LITEJAVA_DEBUG_DIAGNOSTICS");
+    int debug_diagnostics = diagnostics_env != NULL
+            && strcmp(diagnostics_env, "1") == 0;
     int option_count = 16;
-#ifndef NDEBUG
-    opts[option_count].optionString = "-verbose:gc";
-    opts[option_count++].extraInfo = NULL;
-#endif
+    if (debug_diagnostics) {
+        opts[option_count].optionString = "-verbose:gc";
+        opts[option_count++].extraInfo = NULL;
+    }
 
     char glfw_width_opt[64], glfw_height_opt[64];
     snprintf(glfw_width_opt, sizeof glfw_width_opt, "-Dglfwstub.windowWidth=%d", g_touch_width);
@@ -1132,15 +1134,14 @@ static void *jvm_thread(void *unused) {
     opts[option_count].optionString = fabric_emu_opt;
     opts[option_count++].extraInfo = NULL;
 
-#ifndef NDEBUG
-    /* Keep LWJGL loader diagnostics available in debug builds only. */
-    opts[option_count].optionString = "-Dorg.lwjgl.util.Debug=true";
-    opts[option_count++].extraInfo = NULL;
-    opts[option_count].optionString = "-Dorg.lwjgl.util.DebugLoader=true";
-    opts[option_count++].extraInfo = NULL;
-    opts[option_count].optionString = "-Dorg.lwjgl.util.DebugFunctions=true";
-    opts[option_count++].extraInfo = NULL;
-#endif
+    if (debug_diagnostics) {
+        opts[option_count].optionString = "-Dorg.lwjgl.util.Debug=true";
+        opts[option_count++].extraInfo = NULL;
+        opts[option_count].optionString = "-Dorg.lwjgl.util.DebugLoader=true";
+        opts[option_count++].extraInfo = NULL;
+        opts[option_count].optionString = "-Dorg.lwjgl.util.DebugFunctions=true";
+        opts[option_count++].extraInfo = NULL;
+    }
 
     const char *fabric_libraries = getenv("LITEJAVA_FABRIC_SYSTEM_LIBRARIES");
     if (!sdl3_mode && fabric_libraries != NULL && fabric_libraries[0] != '\0') {
@@ -1252,18 +1253,18 @@ static void *jvm_thread(void *unused) {
     report(g_result);
     sem_post(&g_done);
 
-#ifndef NDEBUG
-    pthread_t watchdog;
-    __atomic_store_n(&g_watchdog_stop, 0, __ATOMIC_RELAXED);
-    if (pthread_create(&watchdog, NULL, jvm_watchdog_thread, NULL) == 0) {
-        pthread_detach(watchdog);
-        report("VM_DIAG watchdog started: first thread/heap snapshot in 12 seconds, then every 20 seconds");
+    if (debug_diagnostics) {
+        pthread_t watchdog;
+        __atomic_store_n(&g_watchdog_stop, 0, __ATOMIC_RELAXED);
+        if (pthread_create(&watchdog, NULL, jvm_watchdog_thread, NULL) == 0) {
+            pthread_detach(watchdog);
+            report("VM_DIAG watchdog started by explicit diagnostics opt-in");
+        } else {
+            report("VM_DIAG watchdog thread creation failed");
+        }
     } else {
-        report("VM_DIAG watchdog thread creation failed");
+        report("VM_DIAG watchdog disabled for normal launch");
     }
-#else
-    report("VM_DIAG watchdog disabled for non-debug build");
-#endif
 
     launch_main(env);
     __atomic_store_n(&g_watchdog_stop, 1, __ATOMIC_RELAXED);
