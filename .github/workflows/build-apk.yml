@@ -331,11 +331,11 @@ jobs:
               '"-Dorg.lwjgl.util.Debug=true"',
               '"-Dorg.lwjgl.util.DebugLoader=true"',
               '"-Dorg.lwjgl.util.DebugFunctions=true"',
-              "PojavExec class-loader check:",
               '"-verbose:gc"',
+              'getenv("LITEJAVA_DEBUG_DIAGNOSTICS")',
+              'report("VM_DIAG watchdog disabled for normal launch");',
               "pthread_t watchdog;",
-              'report("VM_DIAG watchdog disabled for non-debug build");',
-              "#ifndef NDEBUG",
+              "PojavExec class-loader check:",
           ]
           missing_native = [needle for needle in native_checks if needle not in native_bridge]
           if missing_assets or missing_checks or missing_native:
@@ -365,7 +365,22 @@ jobs:
                   raise SystemExit(f"{jar_name} missing required LWJGL classes: {missing}")
               print(f"Verified {jar_name}: " + ", ".join(required_classes))
 
-          print("Verified: Android ARM64 LWJGL modules replace Mojang desktop natives; Fabric Knot receives the same bundled jars as system libraries; GLFW and LWJGL loader classpaths are checked.")
+          perf_start = glfw.index("/* Lightweight frame pacing metrics")
+          perf_end = glfw.index("GLFW_EXPORT void glfwSwapInterval", perf_start)
+          perf_section = glfw[perf_start:perf_end]
+          for needle in [
+              "elapsed_ns >= 10000000000ULL",
+              "avgFPS=%.1f avgFrameMs=%.2f worstFrameMs=%.2f",
+              "perf_worst_frame_ns",
+              "record_frame_metrics(frame_start_ns)",
+          ]:
+              if needle not in perf_section:
+                  raise SystemExit("Missing lightweight 10-second frame metrics: " + needle)
+          for forbidden in ["glGetIntegerv(", "glIsEnabled(", "eglQuerySurface(",
+                            "perf_touch_motion_events", "perf_previous_viewport"]:
+              if forbidden in perf_section:
+                  raise SystemExit("Heavy render-state probe remains in frame metrics: " + forbidden)
+          print("Verified: Android ARM64 LWJGL modules replace Mojang desktop natives; Fabric Knot shares bundled jars; diagnostics are runtime opt-in; lightweight 10-second FPS/worst-frame metrics are present.")
           PY
 
       - name: Verify Android JNA classpath and Java runtime layouts
