@@ -366,6 +366,7 @@ jobs:
                   raise SystemExit(f"{jar_name} missing required LWJGL classes: {missing}")
               print(f"Verified {jar_name}: " + ", ".join(required_classes))
 
+          glfw = Path("app/src/main/cpp/glfw_android.c").read_text()
           perf_start = glfw.index("/* Lightweight frame pacing metrics")
           perf_end = glfw.index("GLFW_EXPORT void glfwSwapInterval", perf_start)
           perf_section = glfw[perf_start:perf_end]
