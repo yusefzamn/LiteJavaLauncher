@@ -481,14 +481,14 @@ public final class Cosmetic3DPreviewView extends GLSurfaceView {
             List<Float> data = new ArrayList<>();
 
             // Three separate depths of stepped voxel mountains with snow-covered crowns.
-            voxelMountain(data,-4.15f,-0.18f,-10.5f,4.0f,6,0.28f,0.20f,0.46f,0.91f,0.91f,0.99f);
-            voxelMountain(data, 0.10f,-0.16f,-10.8f,3.5f,6,0.29f,0.19f,0.45f,0.95f,0.92f,1.00f);
-            voxelMountain(data, 4.10f,-0.18f,-10.4f,3.8f,6,0.25f,0.18f,0.43f,0.91f,0.92f,0.99f);
-            voxelMountain(data,-3.75f,-0.14f,-8.25f,3.5f,5,0.39f,0.22f,0.50f,0.97f,0.93f,1.00f);
-            voxelMountain(data, 0.25f,-0.15f,-8.05f,3.9f,5,0.42f,0.20f,0.50f,0.98f,0.94f,1.00f);
-            voxelMountain(data, 3.90f,-0.15f,-8.30f,3.4f,5,0.34f,0.20f,0.48f,0.96f,0.94f,1.00f);
-            voxelMountain(data,-3.75f,-0.10f,-6.45f,2.8f,4,0.30f,0.20f,0.43f,0.96f,0.94f,1.00f);
-            voxelMountain(data, 3.85f,-0.12f,-6.55f,2.8f,4,0.35f,0.20f,0.44f,0.97f,0.95f,1.00f);
+            voxelMountain(data,-4.15f,-1.05f,-10.5f,4.0f,8,0.28f,0.20f,0.46f,0.91f,0.91f,0.99f);
+            voxelMountain(data, 0.10f,-1.05f,-10.8f,3.5f,8,0.29f,0.19f,0.45f,0.95f,0.92f,1.00f);
+            voxelMountain(data, 4.10f,-1.05f,-10.4f,3.8f,8,0.25f,0.18f,0.43f,0.91f,0.92f,0.99f);
+            voxelMountain(data,-3.75f,-1.05f,-8.25f,3.5f,7,0.39f,0.22f,0.50f,0.97f,0.93f,1.00f);
+            voxelMountain(data, 0.25f,-1.05f,-8.05f,3.9f,7,0.42f,0.20f,0.50f,0.98f,0.94f,1.00f);
+            voxelMountain(data, 3.90f,-1.05f,-8.30f,3.4f,7,0.34f,0.20f,0.48f,0.96f,0.94f,1.00f);
+            voxelMountain(data,-3.75f,-1.05f,-6.45f,2.8f,6,0.30f,0.20f,0.43f,0.96f,0.94f,1.00f);
+            voxelMountain(data, 3.85f,-1.05f,-6.55f,2.8f,6,0.35f,0.20f,0.44f,0.97f,0.95f,1.00f);
 
             // Square orange sun, kept clear of the central mountain peaks.
             cube(data,0.65f,2.10f,-11.35f,1.02f,1.02f,0.09f,1.00f,0.60f,0.42f);
