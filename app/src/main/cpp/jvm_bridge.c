@@ -1101,74 +1101,58 @@ static void *jvm_thread(void *unused) {
     opts[14].extraInfo = NULL;
     opts[15].optionString = "-XX:+ParallelRefProcEnabled";
     opts[15].extraInfo = NULL;
-    opts[16].optionString = "-verbose:gc";
-    opts[16].extraInfo = NULL;
+    /* Diagnostic output is useful in debug builds, but adds substantial
+     * logging/overhead during ordinary release gameplay. Keep all options
+     * compact so no NULL entries reach JNI_CreateJavaVM. */
+    int option_count = 16;
+#ifndef NDEBUG
+    opts[option_count].optionString = "-verbose:gc";
+    opts[option_count++].extraInfo = NULL;
+#endif
 
     char glfw_width_opt[64], glfw_height_opt[64];
     snprintf(glfw_width_opt, sizeof glfw_width_opt, "-Dglfwstub.windowWidth=%d", g_touch_width);
     snprintf(glfw_height_opt, sizeof glfw_height_opt, "-Dglfwstub.windowHeight=%d", g_touch_height);
-    opts[17].optionString = glfw_width_opt;
-    opts[17].extraInfo = NULL;
-    opts[18].optionString = glfw_height_opt;
-    opts[18].extraInfo = NULL;
+    opts[option_count].optionString = glfw_width_opt;
+    opts[option_count++].extraInfo = NULL;
+    opts[option_count].optionString = glfw_height_opt;
+    opts[option_count++].extraInfo = NULL;
 
     char sdl_library_opt[96];
     char vulkan_library_opt[96];
     snprintf(sdl_library_opt, sizeof sdl_library_opt, "-Dorg.lwjgl.sdl.libname=SDL3");
     snprintf(vulkan_library_opt, sizeof vulkan_library_opt, "-Dorg.lwjgl.vulkan.libname=vulkan");
-    opts[19].optionString = sdl_library_opt;
-    opts[19].extraInfo = NULL;
-    opts[20].optionString = vulkan_library_opt;
-    opts[20].extraInfo = NULL;
-
-    /* Keep SDL3 diagnostics actionable: reveal exact LWJGL native paths and
-     * hash/version checks when Mojang-patched Java jars load Android natives. */
-    opts[21].optionString = "-Dorg.lwjgl.util.Debug=true";
-    opts[21].extraInfo = NULL;
-    opts[22].optionString = "-Dorg.lwjgl.util.DebugLoader=true";
-    opts[22].extraInfo = NULL;
-    /* Log every GL function LWJGL fails to resolve (e.g. glVertexAttribDivisor). */
-    opts[23].optionString = "-Dorg.lwjgl.util.DebugFunctions=true";
-    opts[23].extraInfo = NULL;
+    opts[option_count].optionString = sdl_library_opt;
+    opts[option_count++].extraInfo = NULL;
+    opts[option_count].optionString = vulkan_library_opt;
+    opts[option_count++].extraInfo = NULL;
 
     /* Fabric Loader's standard client profile supplies this JVM property. */
     char fabric_emu_opt[] = "-DFabricMcEmu= net.minecraft.client.main.Main ";
-    int option_count;
-    if (sdl3_mode) {
-        /* Preserve the established SDL3 option order and count exactly. */
-        opts[24].optionString = fabric_emu_opt;
-        opts[24].extraInfo = NULL;
-        option_count = 25;
-    } else {
-        opts[19].optionString = fabric_emu_opt;
-        opts[19].extraInfo = NULL;
+    opts[option_count].optionString = fabric_emu_opt;
+    opts[option_count++].extraInfo = NULL;
 
-        /* The old non-SDL3 count was 20, which silently excluded all three
-         * LWJGL debug properties at indices 21-23. Compact them after the
-         * common options so diagnostics are active on the GLFW path too. */
-        opts[20].optionString = "-Dorg.lwjgl.util.Debug=true";
-        opts[20].extraInfo = NULL;
-        opts[21].optionString = "-Dorg.lwjgl.util.DebugLoader=true";
-        opts[21].extraInfo = NULL;
-        opts[22].optionString = "-Dorg.lwjgl.util.DebugFunctions=true";
-        opts[22].extraInfo = NULL;
+#ifndef NDEBUG
+    /* Keep LWJGL loader diagnostics available in debug builds only. */
+    opts[option_count].optionString = "-Dorg.lwjgl.util.Debug=true";
+    opts[option_count++].extraInfo = NULL;
+    opts[option_count].optionString = "-Dorg.lwjgl.util.DebugLoader=true";
+    opts[option_count++].extraInfo = NULL;
+    opts[option_count].optionString = "-Dorg.lwjgl.util.DebugFunctions=true";
+    opts[option_count++].extraInfo = NULL;
+#endif
 
-        const char *fabric_libraries = getenv("LITEJAVA_FABRIC_SYSTEM_LIBRARIES");
-        if (fabric_libraries != NULL && fabric_libraries[0] != '\0') {
-            int written = snprintf(fabric_system_libraries_opt,
-                                   sizeof fabric_system_libraries_opt,
-                                   "-Dfabric.systemLibraries=%s", fabric_libraries);
-            if (written < 0 || (size_t)written >= sizeof fabric_system_libraries_opt) {
-                report("Fabric system library property exceeded the JVM option buffer; skipping it.");
-                option_count = 23;
-            } else {
-                opts[23].optionString = fabric_system_libraries_opt;
-                opts[23].extraInfo = NULL;
-                option_count = 24;
-                report("Fabric system library property enabled for bundled Android LWJGL jars.");
-            }
+    const char *fabric_libraries = getenv("LITEJAVA_FABRIC_SYSTEM_LIBRARIES");
+    if (!sdl3_mode && fabric_libraries != NULL && fabric_libraries[0] != '\0') {
+        int written = snprintf(fabric_system_libraries_opt,
+                               sizeof fabric_system_libraries_opt,
+                               "-Dfabric.systemLibraries=%s", fabric_libraries);
+        if (written < 0 || (size_t)written >= sizeof fabric_system_libraries_opt) {
+            report("Fabric system library property exceeded the JVM option buffer; skipping it.");
         } else {
-            option_count = 23;
+            opts[option_count].optionString = fabric_system_libraries_opt;
+            opts[option_count++].extraInfo = NULL;
+            report("Fabric system library property enabled for bundled Android LWJGL jars.");
         }
     }
 
@@ -1268,6 +1252,7 @@ static void *jvm_thread(void *unused) {
     report(g_result);
     sem_post(&g_done);
 
+#ifndef NDEBUG
     pthread_t watchdog;
     __atomic_store_n(&g_watchdog_stop, 0, __ATOMIC_RELAXED);
     if (pthread_create(&watchdog, NULL, jvm_watchdog_thread, NULL) == 0) {
@@ -1276,6 +1261,9 @@ static void *jvm_thread(void *unused) {
     } else {
         report("VM_DIAG watchdog thread creation failed");
     }
+#else
+    report("VM_DIAG watchdog disabled for non-debug build");
+#endif
 
     launch_main(env);
     __atomic_store_n(&g_watchdog_stop, 1, __ATOMIC_RELAXED);
