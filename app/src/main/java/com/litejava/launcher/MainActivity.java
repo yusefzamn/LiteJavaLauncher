@@ -182,6 +182,11 @@ public class MainActivity extends Activity {
     private Button btnLobbyPlay, btnLobbyDownload, btnLobbyProfile, btnLobbyVersionPicker;
     private Cosmetic3DPreviewView lobbyPlayerPreview;
     private Bitmap lobbyPreviewSkin;
+    private final List<Bitmap> lobbyStationBitmaps = new ArrayList<>();
+    private String lobbyStationProfileId = "";
+    private String lobbyStationSignature = "";
+    private static final String PREF_LOBBY_EFFECTS = "lobby_effects_enabled";
+    private static final String PREF_LOBBY_SHADOWS = "lobby_shadows_enabled";
     private LinearLayout lobbyBannerProgress;
     private TextView tvLobbyBannerProgressName, tvLobbyBannerProgressDetail;
     private ProgressBar lobbyBannerProgressBar;
@@ -276,6 +281,7 @@ public class MainActivity extends Activity {
         setupAccount();
         setupActions();
         setupLobbyPlayerPreview();
+        setupLobbyVisualSettings();
         setupJavaManager();
         applySelectedProfileSettingsToUi();
 
@@ -489,10 +495,157 @@ public class MainActivity extends Activity {
                 FrameLayout.LayoutParams.MATCH_PARENT,
                 Gravity.CENTER));
         if (tvLobbyBuild != null) tvLobbyBuild.setText("LiteJava Launcher • V" + launcherVersionName());
-        String player = prefs == null ? "Player" : prefs.getString(PREF_SELECTED_OFFLINE_ACCOUNT, "Player");
-        if (tvLobbyPlayerName != null) tvLobbyPlayerName.setText(player);
-        if (tvLobbyGreeting != null) tvLobbyGreeting.setText("أهلاً يا " + player);
+        String player = prefs == null ? "" : prefs.getString(PREF_SELECTED_OFFLINE_ACCOUNT, "").trim();
+        boolean hasRealPlayerName = !player.isEmpty() && !"Player".equalsIgnoreCase(player);
+        if (tvLobbyPlayerName != null) {
+            tvLobbyPlayerName.setText(hasRealPlayerName ? player : "");
+            tvLobbyPlayerName.setVisibility(hasRealPlayerName ? View.VISIBLE : View.GONE);
+        }
+        if (tvLobbyGreeting != null) tvLobbyGreeting.setText("مرحبًا بك في عالمك");
+        if (lobbyPlayerPreview != null) {
+            lobbyPlayerPreview.setOnStationClickListener(index -> {
+                String[] types = {"mods", "shaderpacks", "resourcepacks", "saves"};
+                if (index < 0 || index >= types.length) return;
+                showContentCategory(types[index]);
+            });
+            lobbyPlayerPreview.setEffectsEnabled(prefs == null
+                    || prefs.getBoolean(PREF_LOBBY_EFFECTS, true));
+            lobbyPlayerPreview.setShadowsEnabled(prefs != null
+                    && prefs.getBoolean(PREF_LOBBY_SHADOWS, false));
+        }
+        refreshLobbyStationData();
         updateLobbyPreviewLifecycle();
+    }
+
+    private void setupLobbyVisualSettings() {
+        if (pageSettings == null || prefs == null) return;
+        LinearLayout card = new LinearLayout(this);
+        card.setOrientation(LinearLayout.VERTICAL);
+        card.setPadding(uiDp(15), uiDp(12), uiDp(15), uiDp(12));
+        card.setBackgroundResource(R.drawable.bg_card_minecraft);
+        LinearLayout.LayoutParams cardParams = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        cardParams.bottomMargin = uiDp(12);
+        pageSettings.addView(card, 0, cardParams);
+
+        TextView title = new TextView(this);
+        title.setText("مشهد الردهة ثلاثي الأبعاد");
+        title.setTextColor(0xFF8AE9AD);
+        title.setTextSize(14);
+        title.setTypeface(android.graphics.Typeface.DEFAULT, android.graphics.Typeface.BOLD);
+        card.addView(title);
+
+        CheckBox effects = new CheckBox(this);
+        effects.setText("تأثيرات خفيفة (اليراعات)");
+        effects.setTextColor(0xFFE5F2E9);
+        effects.setButtonTintList(android.content.res.ColorStateList.valueOf(0xFF8AE9AD));
+        effects.setChecked(prefs.getBoolean(PREF_LOBBY_EFFECTS, true));
+        card.addView(effects);
+        effects.setOnCheckedChangeListener((button, checked) -> {
+            prefs.edit().putBoolean(PREF_LOBBY_EFFECTS, checked).apply();
+            if (lobbyPlayerPreview != null) lobbyPlayerPreview.setEffectsEnabled(checked);
+        });
+
+        CheckBox shadows = new CheckBox(this);
+        shadows.setText("ظل المنصة (قد يقلل الأداء)");
+        shadows.setTextColor(0xFFE5F2E9);
+        shadows.setButtonTintList(android.content.res.ColorStateList.valueOf(0xFF8AE9AD));
+        shadows.setChecked(prefs.getBoolean(PREF_LOBBY_SHADOWS, false));
+        card.addView(shadows);
+        shadows.setOnCheckedChangeListener((button, checked) -> {
+            prefs.edit().putBoolean(PREF_LOBBY_SHADOWS, checked).apply();
+            if (lobbyPlayerPreview != null) lobbyPlayerPreview.setShadowsEnabled(checked);
+        });
+
+        TextView note = new TextView(this);
+        note.setText("المشهد محدود إلى 30 إطارًا في الثانية، ويخفّف اليراعات تلقائيًا عند بطء الإطارات.");
+        note.setTextColor(0xFF91AA99);
+        note.setTextSize(10);
+        card.addView(note);
+    }
+
+    private void refreshLobbyStationData() {
+        if (lobbyPlayerPreview == null || instanceManager == null || prefs == null) return;
+        String profileId = prefs.getString(PREF_INSTANCE_ID, "default");
+        String[] types = {"mods", "shaderpacks", "resourcepacks", "saves"};
+        String[] english = {"MODS", "SHADERS", "RESOURCE PACKS", "WORLDS"};
+        String[] arabic = {"المودات", "الشيدرز", "حزم الموارد", "العوالم"};
+        File[][] entries = new File[4][];
+        StringBuilder signature = new StringBuilder(profileId);
+        for (int i = 0; i < types.length; i++) {
+            try {
+                File directory = profileContentDirectory(profileId, types[i]);
+                entries[i] = listProfileContent(types[i], directory);
+            } catch (Exception error) {
+                entries[i] = new File[0];
+                signature.append("|error:").append(types[i]);
+            }
+            signature.append('|').append(types[i]).append(':').append(entries[i].length);
+            for (File entry : entries[i]) {
+                signature.append('|').append(entry.getName()).append('@').append(entry.lastModified());
+            }
+        }
+        String nextSignature = signature.toString();
+        if (profileId.equals(lobbyStationProfileId)
+                && nextSignature.equals(lobbyStationSignature)) return;
+
+        Bitmap[] textures = new Bitmap[4];
+        for (int i = 0; i < textures.length; i++) {
+            textures[i] = createLobbyStationBitmap(english[i], arabic[i], entries[i], i);
+            lobbyStationBitmaps.add(textures[i]);
+        }
+        lobbyPlayerPreview.setStationBitmaps(textures);
+        lobbyStationProfileId = profileId;
+        lobbyStationSignature = nextSignature;
+    }
+
+    private Bitmap createLobbyStationBitmap(String english, String arabic, File[] entries, int index) {
+        final int width = 256, height = 176;
+        Bitmap bitmap = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888);
+        android.graphics.Canvas canvas = new android.graphics.Canvas(bitmap);
+        android.graphics.Paint paint = new android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG);
+        int[] accents = {0xFF83E2A3, 0xFFB88BEF, 0xFF85CDE8, 0xFFF3BA73};
+        int accent = accents[Math.max(0, Math.min(3, index))];
+        paint.setShader(new android.graphics.LinearGradient(0, 0, width, height,
+                new int[] {0xF21A2434, 0xF20E1825, 0xF2261B32},
+                null, android.graphics.Shader.TileMode.CLAMP));
+        canvas.drawRoundRect(new android.graphics.RectF(3, 3, width - 3, height - 3),
+                15, 15, paint);
+        paint.setShader(null);
+        paint.setStyle(android.graphics.Paint.Style.STROKE);
+        paint.setStrokeWidth(3f);
+        paint.setColor(accent);
+        canvas.drawRoundRect(new android.graphics.RectF(4, 4, width - 4, height - 4),
+                14, 14, paint);
+        paint.setStyle(android.graphics.Paint.Style.FILL);
+        paint.setTypeface(android.graphics.Typeface.create("sans-serif", android.graphics.Typeface.BOLD));
+        paint.setTextAlign(android.graphics.Paint.Align.CENTER);
+        paint.setTextSize(25f);
+        paint.setColor(0xFFF5FAFF);
+        canvas.drawText(english, width / 2f, 48f, paint);
+        paint.setTextSize(20f);
+        paint.setColor(accent);
+        canvas.drawText(arabic, width / 2f, 77f, paint);
+        paint.setTextSize(18f);
+        paint.setColor(0xFFCDDAE7);
+        canvas.drawText(entries.length + " ITEMS", width / 2f, 109f, paint);
+        paint.setTextAlign(android.graphics.Paint.Align.LEFT);
+        paint.setTextSize(13f);
+        paint.setTypeface(android.graphics.Typeface.create("sans-serif", android.graphics.Typeface.NORMAL));
+        paint.setColor(0xFFB9C8D8);
+        if (entries.length == 0) {
+            canvas.drawText("فارغ حاليًا", 15f, 143f, paint);
+        } else {
+            String first = entries[0].getName();
+            if (first.length() > 28) first = first.substring(0, 25) + "...";
+            canvas.drawText(first, 15f, 140f, paint);
+            if (entries.length > 1) {
+                String second = entries[1].getName();
+                if (second.length() > 28) second = second.substring(0, 25) + "...";
+                canvas.drawText(second, 15f, 159f, paint);
+            }
+        }
+        return bitmap;
     }
 
 
@@ -512,10 +665,35 @@ public class MainActivity extends Activity {
         try {
             if (cosmeticLibraryManager != null) {
                 List<File> skins = cosmeticLibraryManager.list(CosmeticLibraryManager.SKINS);
+                String selectedPlayer = prefs == null ? "" :
+                        prefs.getString(PREF_SELECTED_OFFLINE_ACCOUNT, "").trim();
+                File preferred = null;
                 for (File skin : skins) {
                     if (skin == null || !skin.isFile()) continue;
+                    String fileName = skin.getName();
+                    int dot = fileName.lastIndexOf('.');
+                    String stem = dot > 0 ? fileName.substring(0, dot) : fileName;
+                    if (!selectedPlayer.isEmpty() && stem.equalsIgnoreCase(selectedPlayer)) {
+                        preferred = skin;
+                        break;
+                    }
+                }
+                if (preferred != null) {
+                    skins.remove(preferred);
+                    skins.add(0, preferred);
+                }
+                for (File skin : skins) {
+                    if (skin == null || !skin.isFile()) continue;
+                    BitmapFactory.Options bounds = new BitmapFactory.Options();
+                    bounds.inJustDecodeBounds = true;
+                    BitmapFactory.decodeFile(skin.getAbsolutePath(), bounds);
+                    if (bounds.outWidth < 1 || bounds.outHeight < 1) continue;
+                    int largest = Math.max(bounds.outWidth, bounds.outHeight);
+                    int sample = 1;
+                    while (largest / (sample * 2) >= 64) sample *= 2;
                     BitmapFactory.Options options = new BitmapFactory.Options();
                     options.inScaled = false;
+                    options.inSampleSize = sample;
                     options.inPreferredConfig = Bitmap.Config.ARGB_8888;
                     Bitmap texture = BitmapFactory.decodeFile(skin.getAbsolutePath(), options);
                     if (texture != null) {
@@ -525,8 +703,9 @@ public class MainActivity extends Activity {
                 }
             }
         } catch (Exception ignored) { }
-        lobbyPreviewSkin = createLobbyPreviewSkin();
-        return lobbyPreviewSkin;
+        // Never fabricate a skin: the avatar appears only when a real PNG exists in the library.
+        lobbyPreviewSkin = null;
+        return null;
     }
 
     private Bitmap createLobbyPreviewSkin() {
@@ -631,6 +810,7 @@ public class MainActivity extends Activity {
         } else if (!shouldRun && lobbyPlayerPreviewResumed) {
             try {
                 lobbyPlayerPreview.setRenderMode(Cosmetic3DPreviewView.RENDERMODE_WHEN_DIRTY);
+                lobbyPlayerPreview.releaseRendererResources();
                 lobbyPlayerPreview.onPause();
             } catch (Exception ignored) { }
             lobbyPlayerPreviewResumed = false;
@@ -2137,6 +2317,7 @@ public class MainActivity extends Activity {
         }
         if (page == PAGE_HOME && lobbyPlayerPreview != null) {
             lobbyPlayerPreview.setTexture(loadLobbyPreviewSkin(), false);
+            refreshLobbyStationData();
         }
         updateLobbyPreviewLifecycle();
     }
@@ -5928,7 +6109,16 @@ public class MainActivity extends Activity {
         if (tvLobbyRuntimeInfo != null) {
             String runtime = profileString("javaRuntime", "auto");
             String javaLabel = "auto".equalsIgnoreCase(runtime) ? "Java تلقائي" : "Java " + runtime;
-            tvLobbyRuntimeInfo.setText(javaLabel + "  •  " + selectedProfileRamMb() + " MB RAM");
+            String loader = currentProfileLoader();
+            String loaderLabel;
+            if ("vanilla".equals(loader)) loaderLabel = "Vanilla";
+            else if ("fabric".equals(loader)) loaderLabel = "Fabric";
+            else if ("quilt".equals(loader)) loaderLabel = "Quilt";
+            else if ("forge".equals(loader)) loaderLabel = "Forge";
+            else if ("neoforge".equals(loader)) loaderLabel = "NeoForge";
+            else loaderLabel = "لودر غير متحقق";
+            tvLobbyRuntimeInfo.setText("Java Edition • " + loaderLabel + " • "
+                    + javaLabel + " • " + selectedProfileRamMb() + " MB");
         }
         if (ivLobbyLoader != null) {
             String loader = currentProfileLoader();
@@ -6994,6 +7184,10 @@ public class MainActivity extends Activity {
             lobbyPreviewSkin.recycle();
             lobbyPreviewSkin = null;
         }
+        for (Bitmap panel : lobbyStationBitmaps) {
+            if (panel != null && !panel.isRecycled()) panel.recycle();
+        }
+        lobbyStationBitmaps.clear();
         super.onDestroy();
     }
     private void pauseCosmetic3DViews() {

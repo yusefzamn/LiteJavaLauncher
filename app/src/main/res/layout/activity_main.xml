@@ -56,7 +56,7 @@
                     android:layout_height="wrap_content"
                     android:layout_gravity="top|center_horizontal"
                     android:layout_marginTop="76dp"
-                    android:text="Player"
+                    android:text=""
                     android:textColor="#F0FFF2"
                     android:textSize="16sp"
                     android:textStyle="bold"
@@ -68,9 +68,9 @@
                     android:id="@+id/lobbyWelcomeBlock"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:layout_gravity="left|bottom"
+                    android:layout_gravity="left|top"
                     android:layout_marginLeft="26dp"
-                    android:layout_marginBottom="20dp"
+                    android:layout_marginTop="82dp"
                     android:orientation="vertical"
                     android:layoutDirection="rtl"
                     android:gravity="right">
@@ -78,7 +78,7 @@
                         android:id="@+id/tvLobbyGreeting"
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
-                        android:text="أهلاً بك في عالمك"
+                        android:text="مرحبًا بك في عالمك"
                         android:textColor="#F1FFF3"
                         android:textSize="20sp"
                         android:textStyle="bold"
@@ -105,11 +105,11 @@
                 </LinearLayout>
                 <LinearLayout
                     android:id="@+id/lobbyPlayCard"
-                    android:layout_width="342dp"
+                    android:layout_width="292dp"
                     android:layout_height="wrap_content"
                     android:layout_gravity="right|bottom"
-                    android:layout_marginRight="26dp"
-                    android:layout_marginBottom="20dp"
+                    android:layout_marginRight="20dp"
+                    android:layout_marginBottom="18dp"
                     android:orientation="vertical"
                     android:layoutDirection="rtl"
                     android:padding="16dp"
@@ -126,7 +126,7 @@
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
                         android:layout_marginTop="3dp"
-                        android:text="الإصدار واللودر المحدد"
+                        android:text="Minecraft Java Edition • الإصدار واللودر"
                         android:textColor="#94B09B"
                         android:textSize="10sp" />
                     <LinearLayout
@@ -154,7 +154,7 @@
                             <TextView
                                 android:layout_width="match_parent"
                                 android:layout_height="wrap_content"
-                                android:text="نسخة Minecraft"
+                                android:text="Minecraft Java Edition"
                                 android:textColor="#8FAF99"
                                 android:textSize="9sp" />
                             <TextView
@@ -173,7 +173,7 @@
                                 android:layout_width="match_parent"
                                 android:layout_height="wrap_content"
                                 android:layout_marginTop="3dp"
-                                android:text="Java تلقائي  •  1024 MB RAM"
+                                android:text="Java Edition"
                                 android:textColor="#94B09B"
                                 android:textSize="8sp"
                                 android:maxLines="1"
