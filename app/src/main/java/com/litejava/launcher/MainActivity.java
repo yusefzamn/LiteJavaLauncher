@@ -21,6 +21,7 @@ import android.view.View;
 import android.view.Gravity;
 import android.graphics.drawable.Drawable;
 import android.graphics.BitmapFactory;
+import android.graphics.Bitmap;
 import android.widget.ArrayAdapter;
 import android.widget.AdapterView;
 import android.widget.AutoCompleteTextView;
@@ -3160,6 +3161,8 @@ public class MainActivity extends Activity {
                         imageParams.setMargins(uiDp(10), 0, 0, 0);
                         row.addView(image, imageParams);
                         bindContentThumbnail(image, picture, null, category);
+                        row.setContentDescription(name + " • اضغط للمعاينة ثلاثية الأبعاد، أو استخدم زر التنزيل.");
+                        row.setOnClickListener(v -> previewCosmeticFromCatalog(name, png, category, id));
                         LinearLayout.LayoutParams rowParams = new LinearLayout.LayoutParams(
                                 LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
                         rowParams.bottomMargin = uiDp(8);
@@ -3228,6 +3231,27 @@ public class MainActivity extends Activity {
             } finally {
                 if (connection != null) connection.disconnect();
             }
+        });
+    }
+
+    private void previewCosmeticFromCatalog(String title, String pngUrl, String type, String id) {
+        String fileUrl = normalizeCosmeticDownloadUrl(pngUrl, type, id);
+        if (fileUrl.isEmpty()) {
+            Toast.makeText(this, "رابط المعاينة غير صالح.", Toast.LENGTH_LONG).show();
+            return;
+        }
+        String viewUrl = fileUrl + (fileUrl.contains("?") ? "&" : "?") + "for=view";
+        imageExecutor.execute(() -> {
+            Bitmap texture = downloadThumbnailBitmap(viewUrl, 512);
+            postToUi(() -> {
+                if (texture == null) {
+                    Toast.makeText(this, "تعذر تحميل صورة المعاينة ثلاثية الأبعاد.",
+                            Toast.LENGTH_LONG).show();
+                    return;
+                }
+                showCosmetic3DPreview(title, texture,
+                        CosmeticLibraryManager.CAPES.equals(type), type, null);
+            });
         });
     }
 
