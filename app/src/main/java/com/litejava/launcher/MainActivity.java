@@ -471,7 +471,7 @@ public class MainActivity extends Activity {
 
     private void setupLobbyPlayerPreview() {
         if (lobbyPlayerContainer == null || lobbyPlayerPreview != null) return;
-        Bitmap texture = createLobbyPreviewSkin();
+        Bitmap texture = loadLobbyPreviewSkin();
         lobbyPlayerPreview = new Cosmetic3DPreviewView(this, texture, false);
         lobbyPlayerContainer.removeAllViews();
         lobbyPlayerContainer.addView(lobbyPlayerPreview, new FrameLayout.LayoutParams(
@@ -483,6 +483,24 @@ public class MainActivity extends Activity {
         if (tvLobbyPlayerName != null) tvLobbyPlayerName.setText(player);
         if (tvLobbyGreeting != null) tvLobbyGreeting.setText("أهلاً يا " + player);
         updateLobbyPreviewLifecycle();
+    }
+
+
+    private Bitmap loadLobbyPreviewSkin() {
+        try {
+            if (cosmeticLibraryManager != null) {
+                List<File> skins = cosmeticLibraryManager.list(CosmeticLibraryManager.SKINS);
+                for (File skin : skins) {
+                    if (skin == null || !skin.isFile()) continue;
+                    BitmapFactory.Options options = new BitmapFactory.Options();
+                    options.inScaled = false;
+                    options.inPreferredConfig = Bitmap.Config.ARGB_8888;
+                    Bitmap texture = BitmapFactory.decodeFile(skin.getAbsolutePath(), options);
+                    if (texture != null) return texture;
+                }
+            }
+        } catch (Exception ignored) { }
+        return createLobbyPreviewSkin();
     }
 
     private Bitmap createLobbyPreviewSkin() {
@@ -2034,6 +2052,9 @@ public class MainActivity extends Activity {
             mainScroll.setVerticalScrollBarEnabled(page != PAGE_HOME);
             mainScroll.setBackgroundColor(page == PAGE_HOME ? 0x00000000 : 0xFF080E0B);
             mainScroll.smoothScrollTo(0, 0);
+        }
+        if (page == PAGE_HOME && lobbyPlayerPreview != null) {
+            lobbyPlayerPreview.setTexture(loadLobbyPreviewSkin(), false);
         }
         updateLobbyPreviewLifecycle();
     }
@@ -5103,6 +5124,7 @@ public class MainActivity extends Activity {
         updateBusyVisuals(pageContent);
         updateBusyVisuals(pageLibrary);
         updateBusyVisuals(pageSettings);
+        refreshLobbyMissingFilesBanner();
     }
 
     private void updateBusyVisuals(View view) {
