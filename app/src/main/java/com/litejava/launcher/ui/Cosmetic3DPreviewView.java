@@ -25,6 +25,8 @@ public final class Cosmetic3DPreviewView extends GLSurfaceView {
     public Cosmetic3DPreviewView(Context context, Bitmap bitmap, boolean cape) {
         super(context);
         setEGLContextClientVersion(2);
+        setEGLConfigChooser(8, 8, 8, 8, 16, 0);
+        getHolder().setFormat(android.graphics.PixelFormat.TRANSLUCENT);
         setPreserveEGLContextOnPause(true);
         renderer = new PreviewRenderer(bitmap, cape);
         setRenderer(renderer);
@@ -70,6 +72,11 @@ public final class Cosmetic3DPreviewView extends GLSurfaceView {
 
     @Override public boolean performClick() { super.performClick(); return true; }
 
+    @Override public void onResume() {
+        super.onResume();
+        requestRender();
+    }
+
     private static final class Face {
         final float x, y, w, h;
         Face(float x, float y, float w, float h) { this.x=x; this.y=y; this.w=w; this.h=h; }
@@ -97,7 +104,7 @@ public final class Cosmetic3DPreviewView extends GLSurfaceView {
         void zoom(float factor) { zoom=Math.max(0.7f,Math.min(1.7f,zoom*factor)); }
 
         @Override public void onSurfaceCreated(GL10 gl, EGLConfig config) {
-            GLES20.glClearColor(0.025f,0.075f,0.052f,1f);
+            GLES20.glClearColor(0f,0f,0f,0f);
             GLES20.glEnable(GLES20.GL_DEPTH_TEST);
             GLES20.glEnable(GLES20.GL_CULL_FACE);
             GLES20.glEnable(GLES20.GL_BLEND);
