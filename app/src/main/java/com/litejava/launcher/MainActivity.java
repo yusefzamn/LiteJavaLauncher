@@ -593,12 +593,16 @@ public class MainActivity extends Activity {
                 && lobbyPlayerContainer.getVisibility() == View.VISIBLE;
         if (shouldRun && !lobbyPlayerPreviewResumed) {
             try {
+                lobbyPlayerPreview.setRenderMode(Cosmetic3DPreviewView.RENDERMODE_CONTINUOUSLY);
                 lobbyPlayerPreview.onResume();
                 lobbyPlayerPreview.requestRender();
                 lobbyPlayerPreviewResumed = true;
             } catch (Exception ignored) { }
         } else if (!shouldRun && lobbyPlayerPreviewResumed) {
-            try { lobbyPlayerPreview.onPause(); } catch (Exception ignored) { }
+            try {
+                lobbyPlayerPreview.setRenderMode(Cosmetic3DPreviewView.RENDERMODE_WHEN_DIRTY);
+                lobbyPlayerPreview.onPause();
+            } catch (Exception ignored) { }
             lobbyPlayerPreviewResumed = false;
         }
     }
