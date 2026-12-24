@@ -194,8 +194,9 @@ jobs:
                   "Never merge across key, button, or focus events"
               ],
               "app/src/main/cpp/glfw_android.c": [
-                  "avgBetweenSwap", "maxBetweenSwap",
-                  "perf_between_swap_total_ns"
+                  "avgFPS=%.1f avgFrameMs=%.2f worstFrameMs=%.2f",
+                  "elapsed_ns >= 10000000000ULL",
+                  "perf_worst_frame_ns"
               ],
           }
           for filename, needles in checks.items():
