@@ -75,8 +75,6 @@ public final class Cosmetic3DPreviewView extends GLSurfaceView {
         Face(float x, float y, float w, float h) { this.x=x; this.y=y; this.w=w; this.h=h; }
     }
 
-    private static final class Renderer implements GLSurfaceView.Renderer { }
-
     private static final class PreviewRenderer implements GLSurfaceView.Renderer {
         private static final String VS =
                 "uniform mat4 uMvp; attribute vec3 aPosition; attribute vec2 aUv; "
