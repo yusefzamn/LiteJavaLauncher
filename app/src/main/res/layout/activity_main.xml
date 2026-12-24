@@ -143,7 +143,7 @@
                 <TextView
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
-                    android:text="البروفايل النشط"
+                    android:text="نشاط الجهاز • الرام المستخدم"
                     android:textColor="#91AA99"
                     android:textSize="10sp" />
 
@@ -308,35 +308,37 @@
                 android:textSize="18sp"
                 android:textStyle="bold" />
 
-            <LinearLayout android:id="@+id/versionProfileRow" android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="10dp" android:orientation="horizontal">
+            <LinearLayout android:id="@+id/versionProfileRow" android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="10dp" android:orientation="horizontal" android:gravity="center_vertical" android:layoutDirection="rtl">
+<Button android:id="@+id/btnDockProfileDetails" android:layout_width="46dp" android:layout_height="48dp" android:background="@drawable/bg_btn_secondary" android:text="⚙" android:textColor="#D8F8DE" android:textSize="18sp" android:textAllCaps="false" android:contentDescription="إعدادات اللانشر" />
+<Button android:id="@+id/btnDockProfilePicker" android:layout_width="46dp" android:layout_height="48dp" android:layout_marginRight="6dp" android:background="@drawable/bg_btn_secondary" android:text="▼" android:textColor="#D8F8DE" android:textSize="14sp" android:textAllCaps="false" android:contentDescription="اختيار إصدار Minecraft" />
 <AutoCompleteTextView
                 android:id="@+id/versionPicker"
-                android:contentDescription="اختيار إصدار Minecraft للتشغيل أو التثبيت"
+                android:contentDescription="الإصدار الذي سيتم تشغيله"
                 android:layout_width="0dp"
                 android:layout_weight="1"
-                android:layout_height="50dp"
-                android:layout_marginTop="10dp"
+                android:layout_height="48dp"
+                android:layout_marginLeft="7dp"
                 android:background="@drawable/bg_input_minecraft"
                 android:hint="اختار إصدار Minecraft"
                 android:paddingLeft="14dp"
                 android:paddingRight="14dp"
                 android:textColor="#F5FFF7"
                 android:textColorHint="#809989"
-                android:textSize="14sp" />
-<Button android:id="@+id/btnAddProfile" android:layout_width="54dp" android:layout_height="50dp" android:layout_marginLeft="8dp" android:background="@drawable/bg_btn_play" android:text="+" android:textColor="#07150D" android:textSize="25sp" android:textStyle="bold" android:contentDescription="إضافة بروفايل أو إصدار جديد" android:textAllCaps="false" />
+                android:textSize="14sp"
+                android:focusable="false"
+                android:clickable="false"
+                android:cursorVisible="false"
+                android:longClickable="false"
+                android:inputType="none" />
+<ImageView android:id="@+id/ivSelectedLoader" android:layout_width="48dp" android:layout_height="48dp" android:layout_marginLeft="7dp" android:padding="7dp" android:background="@drawable/bg_dashboard_tile" android:scaleType="fitCenter" android:contentDescription="شعار اللودر المحدد" />
 </LinearLayout>
 
             <Button
                 android:id="@+id/btnRefreshVersions"
-                android:contentDescription="تحديث قائمة إصدارات Minecraft من المصدر الرسمي"
                 android:layout_width="match_parent"
                 android:layout_height="46dp"
-                android:layout_marginTop="9dp"
-                android:background="@drawable/bg_btn_secondary"
-                android:text="تحديث قائمة الإصدارات"
-                android:textAllCaps="false"
-                android:textColor="#C4E4D0"
-                android:textSize="13sp" />
+                android:visibility="gone"
+                android:text="تحديث قائمة الإصدارات" />
 
 
 
@@ -906,8 +908,10 @@
         </LinearLayout>
 
         <TextView
+            android:id="@+id/tvAccountSectionTitle"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
+            android:visibility="gone"
             android:layout_marginTop="22dp"
             android:background="@drawable/bg_btn_secondary"
             android:paddingLeft="12dp"
@@ -920,9 +924,11 @@
             android:textStyle="bold" />
 
         <LinearLayout
+            android:id="@+id/accountSettingsCard"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:layout_marginTop="10dp"
+            android:visibility="gone"
             android:background="@drawable/bg_card_minecraft"
             android:orientation="vertical"
             android:padding="16dp">
@@ -1086,14 +1092,13 @@
 <TextView android:id="@+id/tvDockProfile" android:layout_width="match_parent" android:layout_height="wrap_content" android:text="البروفايل الأساسي" android:textColor="#F1FFF4" android:textStyle="bold" android:textSize="13sp" android:maxLines="1" android:ellipsize="end" />
 <TextView android:id="@+id/tvDockAccount" android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="3dp" android:text="Offline • 512 MB RAM" android:textColor="#8FAF9A" android:textSize="10sp" android:maxLines="1" />
 </LinearLayout>
-<Button android:id="@+id/btnDockProfilePicker" android:layout_width="48dp" android:layout_height="42dp" android:background="@drawable/bg_btn_secondary" android:text="▼" android:textColor="#D8F8DE" android:textSize="14sp" android:textAllCaps="false" android:contentDescription="اختيار بروفايل تاني" />
-<Button android:id="@+id/btnDockProfileDetails" android:layout_width="48dp" android:layout_height="42dp" android:layout_marginLeft="6dp" android:background="@drawable/bg_btn_secondary" android:text="⚙" android:textColor="#D8F8DE" android:textSize="18sp" android:textAllCaps="false" android:contentDescription="تفاصيل العزل المستقل للبروفايل" />
+
 </LinearLayout>
     </LinearLayout>
 
 
     <LinearLayout android:id="@+id/bottomNavigation" android:layout_width="82dp" android:layout_height="match_parent" android:orientation="vertical" android:gravity="center_horizontal" android:layoutDirection="rtl" android:background="@drawable/bg_nav_bar" android:paddingLeft="6dp" android:paddingTop="12dp" android:paddingRight="6dp" android:paddingBottom="12dp" android:elevation="14dp">
-<TextView android:layout_width="match_parent" android:layout_height="56dp" android:text="LJ" android:textColor="#8AE9AD" android:textSize="22sp" android:textStyle="bold" android:gravity="center" android:contentDescription="LiteJava Launcher" />
+<TextView android:id="@+id/navAccounts" android:layout_width="match_parent" android:layout_height="72dp" android:text="👤\nالحسابات" android:textColor="#8AE9AD" android:textSize="12sp" android:textStyle="bold" android:gravity="center" android:clickable="true" android:focusable="true" android:background="@drawable/bg_nav_idle" android:contentDescription="إدارة حسابات Offline" />
 <TextView android:id="@+id/navHome" android:layout_width="match_parent" android:layout_height="72dp" android:layout_marginTop="8dp" android:background="@drawable/bg_nav_selected" android:drawableTop="@drawable/ic_nav_home" android:drawablePadding="4dp" android:text="الرئيسية" android:textColor="#D8F8DE" android:textSize="10sp" android:textStyle="bold" android:gravity="center" android:clickable="true" android:focusable="true" android:includeFontPadding="false" android:contentDescription="الرئيسية" />
 <TextView android:id="@+id/navContent" android:layout_width="match_parent" android:layout_height="72dp" android:layout_marginTop="8dp" android:background="@drawable/bg_nav_idle" android:drawableTop="@drawable/ic_nav_library" android:drawablePadding="4dp" android:text="المكتبة" android:textColor="#9EB5A5" android:textSize="10sp" android:gravity="center" android:clickable="true" android:focusable="true" android:includeFontPadding="false" android:contentDescription="المكتبة" />
 <TextView android:id="@+id/navSettings" android:layout_width="match_parent" android:layout_height="72dp" android:layout_marginTop="8dp" android:background="@drawable/bg_nav_idle" android:drawableTop="@drawable/ic_nav_settings" android:drawablePadding="4dp" android:text="الإعدادات" android:textColor="#9EB5A5" android:textSize="10sp" android:gravity="center" android:clickable="true" android:focusable="true" android:includeFontPadding="false" android:contentDescription="الإعدادات" />
