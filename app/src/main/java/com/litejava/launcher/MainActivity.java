@@ -1228,20 +1228,29 @@ public class MainActivity extends Activity {
 
     private void selectInstalledVersionForProfile(MinecraftInstaller.VersionInfo version) {
         if (version == null) return;
-        String expected = "fabric".equals(version.type) ? "fabric"
+        String selectedLoader = "fabric".equals(version.type) ? "fabric"
                 : "quilt".equals(version.type) ? "quilt"
                 : "forge".equals(version.type) ? "forge"
                 : "neoforge".equals(version.type) ? "neoforge" : "vanilla";
-        String activeLoader = currentProfileLoader();
-        if (!expected.equals(activeLoader)) {
-            Toast.makeText(this, "النسخة دي لودرها " + expected
-                    + ". استخدم بروفايل بنفس نوع الإصدار الأول.", Toast.LENGTH_LONG).show();
-            return;
+        try {
+            String profileId = prefs.getString(PREF_INSTANCE_ID, "default");
+            JSONObject metadata = instanceManager.getMetadata(profileId);
+            instanceManager.updateMetadata(profileId,
+                    metadata.optString("name", profileId), version.id,
+                    selectedLoader, selectedProfileRamMb());
+            saveProfileSetting("minecraftVersion", version.id);
+            applySelectedProfileSettingsToUi();
+            updateVersionBarDisplay();
+            refreshDashboardSummary();
+            String message = "تم اختيار " + version.id + " وتحديث نوع الإصدار إلى " + selectedLoader + ".";
+            if ("forge".equals(selectedLoader) || "neoforge".equals(selectedLoader)) {
+                message += " التشغيل غير متاح حاليًا لهذا اللودر.";
+            }
+            Toast.makeText(this, message, Toast.LENGTH_LONG).show();
+        } catch (Exception error) {
+            Toast.makeText(this, "تعذر تحديث البروفايل: " + error.getMessage(),
+                    Toast.LENGTH_LONG).show();
         }
-        saveProfileSetting("minecraftVersion", version.id);
-        updateVersionBarDisplay();
-        refreshDashboardSummary();
-        Toast.makeText(this, "تم اختيار " + version.id, Toast.LENGTH_SHORT).show();
     }
 
     private void updateVersionBarDisplay() {
