@@ -2755,21 +2755,48 @@ public class MainActivity extends Activity {
                                         String loader, TextView status, LinearLayout results) {
         if (busy) return;
         modrinthActiveQuery = query == null ? "" : query;
-        final int request = ++modrinthRequestSequence;
+        modrinthSearchType = contentType;
+        modrinthSearchGameVersion = gameVersion;
+        modrinthSearchLoader = loader;
+        modrinthSearchStatus = status;
+        modrinthSearchResults = results;
+        modrinthSearchOffset = 0;
+        modrinthSearchHasMore = true;
+        modrinthSearchLoading = false;
+        modrinthRequestSequence++;
         results.removeAllViews();
         status.setText("جاري البحث في Modrinth...");
+        loadMoreModrinthProjects();
+    }
+
+    private void loadMoreModrinthProjects() {
+        if (modrinthSearchLoading || !modrinthSearchHasMore
+                || modrinthSearchResults == null || modrinthSearchStatus == null
+                || currentPage != PAGE_CONTENT || openModrinthCategory.isEmpty()) return;
+        final int request = modrinthRequestSequence;
+        final int offset = modrinthSearchOffset;
+        final String type = modrinthSearchType;
+        final String query = modrinthActiveQuery;
+        final String gameVersion = modrinthSearchGameVersion;
+        final String loader = modrinthSearchLoader;
+        final LinearLayout results = modrinthSearchResults;
+        final TextView status = modrinthSearchStatus;
+        modrinthSearchLoading = true;
+        status.setText(offset == 0 ? "جاري البحث في Modrinth..." : "جاري تحميل المزيد من النتائج...");
         versionExecutor.execute(() -> {
             try {
                 JSONArray projects = ModrinthClient.searchProjects(query,
-                        modrinthProjectType(contentType), gameVersion, loader);
+                        modrinthProjectType(type), gameVersion, loader, offset);
                 postToUi(() -> {
-                    if (request != modrinthRequestSequence || currentPage != PAGE_CONTENT) return;
-                    results.removeAllViews();
+                    if (request != modrinthRequestSequence || currentPage != PAGE_CONTENT
+                            || results != modrinthSearchResults) return;
+                    modrinthSearchLoading = false;
                     if (projects.length() == 0) {
-                        status.setText("ملقيناش نتائج متوافقة. جرّب اسم تاني.");
+                        modrinthSearchHasMore = false;
+                        status.setText(offset == 0 ? "ملقيناش نتائج متوافقة. جرّب اسم تاني."
+                                : "وصلت لآخر النتائج.");
                         return;
                     }
-                    status.setText("نتائج متوافقة: " + projects.length() + " مشروع");
                     for (int i = 0; i < projects.length(); i++) {
                         JSONObject project = projects.optJSONObject(i);
                         if (project == null) continue;
@@ -2783,21 +2810,28 @@ public class MainActivity extends Activity {
                                 + " تنزيل  •  Minecraft " + gameVersion;
                         LinearLayout card = createPreviewPickerCard(title,
                                 details + (description.isEmpty() ? "" : "\n" + description),
-                                iconUrl, null, contentType);
+                                iconUrl, null, type);
                         makeCardActionable(card, title, details,
-                                v -> showModrinthVersions(contentType, projectId, title, iconUrl,
+                                v -> showModrinthVersions(type, projectId, title, iconUrl,
                                         query, gameVersion, loader));
                         LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(
                                 LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
                         params.bottomMargin = uiDp(9);
                         results.addView(card, params);
                     }
+                    modrinthSearchOffset += projects.length();
+                    modrinthSearchHasMore = projects.length() >= 24;
+                    status.setText("تم تحميل " + modrinthSearchOffset
+                            + " نتيجة • " + (modrinthSearchHasMore
+                            ? "اسحب لأسفل لعرض المزيد" : "وصلت لآخر النتائج"));
                 });
             } catch (Exception error) {
+                String message = error.getMessage();
                 postToUi(() -> {
                     if (request != modrinthRequestSequence || currentPage != PAGE_CONTENT) return;
-                    status.setText("تعذر البحث: " + error.getMessage());
-                    appendLog("ERROR", "Modrinth search failed: " + error.getMessage());
+                    modrinthSearchLoading = false;
+                    status.setText("تعذر البحث: " + message);
+                    appendLog("ERROR", "Modrinth search failed: " + message);
                 });
             }
         });
@@ -3069,18 +3103,51 @@ public class MainActivity extends Activity {
         final String category = CosmeticLibraryManager.SKINS.equals(type)
                 ? CosmeticLibraryManager.SKINS : CosmeticLibraryManager.CAPES;
         final int request = ++cosmeticCatalogRequestSequence;
+        openCosmeticCatalogType = category;
+        cosmeticCatalogResults = results;
+        cosmeticCatalogStatus = status;
+        cosmeticCatalogNextUrl = "";
+        cosmeticCatalogHasMore = true;
+        cosmeticCatalogLoading = false;
         results.removeAllViews();
+        String endpoint = "https://mosaicary.com/api/"
+                + (CosmeticLibraryManager.SKINS.equals(category) ? "skins" : "capes")
+                + "?per=48&" + (CosmeticLibraryManager.SKINS.equals(category)
+                        ? "size=64&sort=popular" : "sort=quality&source=all");
+        try {
+            if (query != null && !query.trim().isEmpty()) {
+                endpoint += "&q=" + URLEncoder.encode(query.trim(), "UTF-8");
+            }
+        } catch (Exception error) {
+            status.setText("كلمة البحث غير صالحة.");
+            return;
+        }
         status.setText("جاري جلب النتائج...");
+        loadCosmeticCatalogPage(endpoint, false, request);
+    }
+
+    private void loadNextCosmeticCatalogPage() {
+        if (cosmeticCatalogLoading || !cosmeticCatalogHasMore
+                || cosmeticCatalogNextUrl.isEmpty() || cosmeticCatalogResults == null
+                || cosmeticCatalogStatus == null || currentPage != PAGE_LIBRARY
+                || openCosmeticCatalogType.isEmpty()) return;
+        loadCosmeticCatalogPage(cosmeticCatalogNextUrl, true, cosmeticCatalogRequestSequence);
+    }
+
+    private void loadCosmeticCatalogPage(String endpoint, boolean append, int request) {
+        final String category = openCosmeticCatalogType;
+        if (!isSafeCosmeticCatalogPageUrl(endpoint, category)) {
+            cosmeticCatalogHasMore = false;
+            cosmeticCatalogStatus.setText("رابط صفحة الكتالوج غير آمن.");
+            return;
+        }
+        final LinearLayout results = cosmeticCatalogResults;
+        final TextView status = cosmeticCatalogStatus;
+        cosmeticCatalogLoading = true;
+        status.setText(append ? "جاري تحميل المزيد..." : "جاري جلب النتائج...");
         imageExecutor.execute(() -> {
             HttpURLConnection connection = null;
             try {
-                String endpoint = "https://mosaicary.com/api/"
-                        + (CosmeticLibraryManager.SKINS.equals(category) ? "skins" : "capes")
-                        + "?per=48&" + (CosmeticLibraryManager.SKINS.equals(category)
-                                ? "size=64&sort=popular" : "sort=quality&source=all");
-                if (query != null && !query.trim().isEmpty()) {
-                    endpoint += "&q=" + URLEncoder.encode(query.trim(), "UTF-8");
-                }
                 URL url = new URL(endpoint);
                 connection = (HttpURLConnection) url.openConnection();
                 connection.setConnectTimeout(12000);
@@ -3090,27 +3157,27 @@ public class MainActivity extends Activity {
                         "LiteJavaLauncher/2.0 (+https://github.com/yusefzamn/LiteJavaLauncher)");
                 connection.setRequestProperty("Accept", "application/json");
                 int code = connection.getResponseCode();
-                if (code != HttpURLConnection.HTTP_OK) {
-                    throw new IOException("Mosaicary HTTP " + code);
+                if (code != HttpURLConnection.HTTP_OK
+                        || !"mosaicary.com".equalsIgnoreCase(connection.getURL().getHost())) {
+                    throw new IOException("تعذر الوصول إلى كتالوج Mosaicary (HTTP " + code + ").");
                 }
-                String finalHost = connection.getURL().getHost();
-                if (!"mosaicary.com".equalsIgnoreCase(finalHost)) {
-                    throw new IOException("رابط الكتالوج غير موثوق.");
-                }
-                String response = readHttpText(connection.getInputStream(), 4 * 1024 * 1024);
-                JSONObject root = new JSONObject(response);
+                JSONObject root = new JSONObject(readHttpText(connection.getInputStream(), 4 * 1024 * 1024));
                 JSONArray items = root.optJSONArray(
                         CosmeticLibraryManager.SKINS.equals(category) ? "skins" : "capes");
+                String next = root.optString("next", "");
+                if (next.equals("null")) next = "";
                 postToUi(() -> {
                     if (request != cosmeticCatalogRequestSequence || currentPage != PAGE_LIBRARY
-                            || !category.equals(openCosmeticCatalogType)) return;
-                    results.removeAllViews();
+                            || !category.equals(openCosmeticCatalogType)
+                            || results != cosmeticCatalogResults) return;
+                    cosmeticCatalogLoading = false;
+                    if (!append) results.removeAllViews();
                     if (items == null || items.length() == 0) {
-                        status.setText("مفيش نتائج مطابقة. جرّب كلمة تانية.");
+                        cosmeticCatalogNextUrl = "";
+                        cosmeticCatalogHasMore = false;
+                        status.setText(append ? "وصلت لآخر النتائج." : "مفيش نتائج مطابقة.");
                         return;
                     }
-                    status.setText("النتائج: " + items.length()
-                            + " • الإجمالي " + root.optInt("total", items.length()));
                     for (int i = 0; i < items.length(); i++) {
                         JSONObject item = items.optJSONObject(i);
                         if (item == null) continue;
@@ -3119,7 +3186,8 @@ public class MainActivity extends Activity {
                         String by = item.optString("by", "");
                         String picture = item.optString("picture", "");
                         String png = item.optString("png", "");
-                        if (!id.matches("[A-Za-z0-9]{8,16}") && !id.matches("[a-z0-9]+(?:-[a-z0-9]+)*")) continue;
+                        if (!id.matches("[A-Za-z0-9]{8,16}")
+                                && !id.matches("[a-z0-9]+(?:-[a-z0-9]+)*")) continue;
                         String detail = by.isEmpty() ? "Mosaicary" : "بواسطة " + by;
                         LinearLayout row = new LinearLayout(this);
                         row.setOrientation(LinearLayout.HORIZONTAL);
@@ -3168,18 +3236,51 @@ public class MainActivity extends Activity {
                         rowParams.bottomMargin = uiDp(8);
                         results.addView(row, rowParams);
                     }
+                    cosmeticCatalogNextUrl = next;
+                    cosmeticCatalogHasMore = !next.isEmpty()
+                            && isSafeCosmeticCatalogPageUrl(next, category);
+                    status.setText("النتائج: " + root.optInt("total", results.getChildCount())
+                            + " • تم تحميل " + results.getChildCount()
+                            + (cosmeticCatalogHasMore ? " • اسحب لأسفل لعرض المزيد" : " • وصلنا لآخر النتائج"));
                 });
             } catch (Exception error) {
                 String message = error.getMessage();
                 postToUi(() -> {
                     if (request != cosmeticCatalogRequestSequence || currentPage != PAGE_LIBRARY
                             || !category.equals(openCosmeticCatalogType)) return;
+                    cosmeticCatalogLoading = false;
                     status.setText("تعذر تحميل الكتالوج: " + message);
                 });
             } finally {
                 if (connection != null) connection.disconnect();
             }
         });
+    }
+
+    private boolean isSafeCosmeticCatalogPageUrl(String value, String category) {
+        if (value == null || value.trim().isEmpty()) return false;
+        try {
+            URL url = new URL(value.trim());
+            if (!"https".equalsIgnoreCase(url.getProtocol())
+                    || !"mosaicary.com".equalsIgnoreCase(url.getHost())) return false;
+            String expected = "/api/" + (CosmeticLibraryManager.SKINS.equals(category) ? "skins" : "capes");
+            return expected.equals(url.getPath());
+        } catch (Exception ignored) {
+            return false;
+        }
+    }
+
+    private void onLibraryScrollChanged() {
+        if (mainScroll == null || mainScroll.getChildCount() == 0) return;
+        View child = mainScroll.getChildAt(0);
+        int remaining = child.getHeight() - (mainScroll.getScrollY() + mainScroll.getHeight());
+        if (remaining > uiDp(220)) return;
+        if (currentPage == PAGE_LIBRARY && !openCosmeticCatalogType.isEmpty()) {
+            loadNextCosmeticCatalogPage();
+        } else if (currentPage == PAGE_CONTENT && !openModrinthCategory.isEmpty()
+                && !modrinthVersionsOpen) {
+            loadMoreModrinthProjects();
+        }
     }
 
     private void downloadCosmeticFromCatalog(String type, String name, String pngUrl, String id) {
