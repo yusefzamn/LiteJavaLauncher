@@ -6,7 +6,7 @@
     android:layoutDirection="ltr"
     android:background="#080E0B">
 
-    <LinearLayout android:id="@+id/mainColumn" android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="1" android:orientation="vertical" android:background="@drawable/bg_lobby_world">
+    <LinearLayout android:id="@+id/mainColumn" android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="1" android:orientation="vertical" android:background="#080E0B">
 
     <LinearLayout
         android:id="@+id/lobbyTopBar"
@@ -127,6 +127,14 @@
                 android:layout_width="match_parent"
                 android:layout_height="match_parent"
                 android:layoutDirection="ltr">
+                <ImageView
+                    android:id="@+id/ivLobbyLandscape"
+                    android:layout_width="match_parent"
+                    android:layout_height="match_parent"
+                    android:scaleType="centerCrop"
+                    android:src="@drawable/litejava_forest"
+                    android:contentDescription="@null"
+                    android:importantForAccessibility="no" />
                 <View
                     android:layout_width="match_parent"
                     android:layout_height="match_parent"
