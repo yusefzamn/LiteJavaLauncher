@@ -161,15 +161,6 @@ public final class Cosmetic3DPreviewView extends GLSurfaceView {
 
         @Override public void onDrawFrame(GL10 gl) {
             GLES20.glClear(GLES20.GL_COLOR_BUFFER_BIT|GLES20.GL_DEPTH_BUFFER_BIT);
-            Bitmap image=bitmap;
-            if(image==null||image.isRecycled()) return;
-            if(uploaded!=image) {
-                GLES20.glBindTexture(GLES20.GL_TEXTURE_2D,texture);
-                GLUtils.texImage2D(GLES20.GL_TEXTURE_2D,0,image,0);
-                build(image.getWidth(),image.getHeight(),cape);
-                uploaded=image;
-            }
-            GLES20.glUseProgram(program);
             long now = android.os.SystemClock.elapsedRealtimeNanos();
             if (lastFrameNs != 0L && now - lastFrameNs < 33_333_333L) return;
             float dt = lastFrameNs == 0L ? 0.033f : Math.min(0.05f, (now-lastFrameNs)/1_000_000_000f);
@@ -183,6 +174,15 @@ public final class Cosmetic3DPreviewView extends GLSurfaceView {
             Matrix.multiplyMM(vp,0,projection,0,view,0);
             Matrix.multiplyMM(worldMvp,0,vp,0,worldModel,0);
             drawWorld();
+            Bitmap image=bitmap;
+            if(image==null||image.isRecycled()) return;
+            if(uploaded!=image) {
+                GLES20.glBindTexture(GLES20.GL_TEXTURE_2D,texture);
+                GLUtils.texImage2D(GLES20.GL_TEXTURE_2D,0,image,0);
+                build(image.getWidth(),image.getHeight(),cape);
+                uploaded=image;
+            }
+            GLES20.glUseProgram(program);
             Matrix.setIdentityM(model,0);
             Matrix.translateM(model,0,0f,0.025f*(float)Math.sin(idleTime*1.2f),0f);
             Matrix.rotateM(model,0,pitch,1f,0f,0f);
