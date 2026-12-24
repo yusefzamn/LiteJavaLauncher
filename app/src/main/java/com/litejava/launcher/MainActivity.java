@@ -41,6 +41,7 @@ import android.text.Editable;
 import android.text.TextWatcher;
 import com.litejava.launcher.core.PathManager;
 import com.litejava.launcher.core.InstanceManager;
+import com.litejava.launcher.core.VersionedModsDirectory;
 import com.litejava.launcher.core.ProfileArchiveManager;
 import com.litejava.launcher.core.CosmeticLibraryManager;
 import com.litejava.launcher.minecraft.AutoRuntimeInstaller;
@@ -158,6 +159,13 @@ public class MainActivity extends Activity {
     private int modrinthRequestSequence = 0;
     private boolean contentDownloadBusy = false;
     private String modrinthBrowserProfileId = "";
+    private View downloadBar;
+    private TextView tvDownloadItem, tvDownloadDetail;
+    private ProgressBar downloadBarProgress;
+    private Button btnDownloadRetry;
+    private Runnable downloadRetryAction;
+    private Runnable pendingDownloadRetryAction;
+    private int downloadBarGeneration = 0;
     private ProgressBar javaProgress, playProgress;
     private AutoCompleteTextView versionPicker;
     private Button btnPlay, btnRefresh, btnDiagnostics, btnExportLogs, btnClearLogs, btnShareCrashReport, btnSimulateCrash;
@@ -284,7 +292,7 @@ public class MainActivity extends Activity {
                     String[] contentTypes = {"mods", "resourcepacks", "shaderpacks", "saves"};
                     for (String type : contentTypes) {
                         try {
-                            File contentDirectory = instanceManager.getContentDirectory(profileId, type);
+                            File contentDirectory = profileContentDirectory(profileId, type);
                             cleaned += ModrinthClient.cleanupInterruptedInstalls(contentDirectory);
                             cleaned += cleanupInterruptedManualImports(contentDirectory);
                         } catch (Exception unsafeContentPath) {
@@ -389,6 +397,20 @@ public class MainActivity extends Activity {
         btnManageMods = findViewById(R.id.btnManageMods);
         btnContentHub = findViewById(R.id.btnContentHub);
         mainScroll = findViewById(R.id.mainScroll);
+        downloadBar = findViewById(R.id.downloadBar);
+        tvDownloadItem = findViewById(R.id.tvDownloadItem);
+        tvDownloadDetail = findViewById(R.id.tvDownloadDetail);
+        downloadBarProgress = findViewById(R.id.downloadBarProgress);
+        btnDownloadRetry = findViewById(R.id.btnDownloadRetry);
+        if (btnDownloadRetry != null) {
+            btnDownloadRetry.setOnClickListener(v -> {
+                Runnable retry = downloadRetryAction;
+                downloadRetryAction = null;
+                pendingDownloadRetryAction = null;
+                if (btnDownloadRetry != null) btnDownloadRetry.setVisibility(View.GONE);
+                if (retry != null) retry.run();
+            });
+        }
         navHome = findViewById(R.id.navHome);
         navContent = findViewById(R.id.navContent);
         navSettings = findViewById(R.id.navSettings);
@@ -1107,9 +1129,67 @@ public class MainActivity extends Activity {
         return result;
     }
 
+    private String versionPickerLabel(MinecraftInstaller.VersionInfo version) {
+        if (version == null) return "";
+        String label;
+        String versionId = version.id;
+        switch (version.type == null ? "" : version.type) {
+            case "fabric": label = "Fabric"; break;
+            case "quilt": label = "Quilt"; break;
+            case "forge": label = "Forge"; break;
+            case "neoforge": label = "NeoForge"; break;
+            case "release": label = "Release"; break;
+            case "snapshot": label = "Snapshot"; break;
+            case "old_beta": label = "Beta قديم"; break;
+            case "old_alpha": label = "Alpha قديم"; break;
+            default: label = version.type == null || version.type.isEmpty()
+                    ? "Minecraft" : version.type;
+        }
+        if ("fabric".equals(version.type) || "quilt".equals(version.type)
+                || "forge".equals(version.type) || "neoforge".equals(version.type)) {
+            try {
+                String inherited = readSharedVersionMetadata(version.id)
+                        .optString("inheritsFrom", "").trim();
+                if (inherited.matches("[A-Za-z0-9._+-]{1,128}")) versionId = inherited;
+            } catch (Exception ignored) { }
+        }
+        return versionId + " • " + label;
+    }
+
+    private static final class VersionPickerItem {
+        final MinecraftInstaller.VersionInfo version;
+        final String label;
+        VersionPickerItem(MinecraftInstaller.VersionInfo version, String label) {
+            this.version = version;
+            this.label = label;
+        }
+        @Override public String toString() { return label; }
+    }
+
+    private ArrayAdapter<VersionPickerItem> versionAutoCompleteAdapter(
+            List<MinecraftInstaller.VersionInfo> values) {
+        List<VersionPickerItem> items = new ArrayList<>();
+        for (MinecraftInstaller.VersionInfo version : values) {
+            items.add(new VersionPickerItem(version, versionPickerLabel(version)));
+        }
+        return new ArrayAdapter<VersionPickerItem>(
+                this, android.R.layout.simple_dropdown_item_1line, items) {
+            @Override public View getView(int position, View convertView,
+                                          android.view.ViewGroup parent) {
+                VersionPickerItem item = getItem(position);
+                return buildVersionSpinnerRow(item == null ? "" : item.label, false, convertView);
+            }
+            @Override public View getDropDownView(int position, View convertView,
+                                                  android.view.ViewGroup parent) {
+                VersionPickerItem item = getItem(position);
+                return buildVersionSpinnerRow(item == null ? "" : item.label, true, convertView);
+            }
+        };
+    }
+
     private ArrayAdapter<String> versionLabelsAdapter(List<MinecraftInstaller.VersionInfo> values) {
         List<String> labels = new ArrayList<>();
-        for (MinecraftInstaller.VersionInfo value : values) labels.add(value.toString());
+        for (MinecraftInstaller.VersionInfo value : values) labels.add(versionPickerLabel(value));
         return new ArrayAdapter<String>(this, android.R.layout.simple_spinner_item, labels) {
             @Override public View getView(int position, View convertView, android.view.ViewGroup parent) {
                 return buildVersionSpinnerRow(getItem(position), false, convertView);
@@ -1303,7 +1383,7 @@ public class MainActivity extends Activity {
 
     private void updateVersionBarDisplay() {
         if (versionPicker == null) return;
-        String display = selectedMinecraftGameVersion();
+        String display = selectedVersionDisplay();
         if (display.isEmpty()) display = profileString("minecraftVersion", "");
         if (display.isEmpty()) display = "اختار إصدار Minecraft";
         versionPicker.setText(display, false);
@@ -1318,6 +1398,8 @@ public class MainActivity extends Activity {
                                     Runnable onSuccess) {
         if (version == null || busy) return;
         setBusy(true);
+        beginDownloadBar("Minecraft " + version.id, () ->
+                installVersionOnly(version, stableRelease, onSuccess));
         appendLog("INFO", "بدء تثبيت إصدار Minecraft " + version.id);
         executor.execute(() -> {
             try {
@@ -1327,10 +1409,14 @@ public class MainActivity extends Activity {
                                 postToUi(() -> appendLog("INFO", message));
                             }
                             @Override public void onFileProgress(String fileName, int percent) { }
+                            @Override public void onDownloadProgress(String fileName, long downloaded, long total) {
+                                updateDownloadBar(fileName, downloaded, total);
+                            }
                         });
                 installer.installVersion(version);
                 postToUi(() -> {
                     setBusy(false);
+                    completeDownloadBar("تم تثبيت Minecraft " + version.id + ".");
                     if (onSuccess != null) onSuccess.run();
                     Toast.makeText(this, "تم تثبيت " + version.id + " على الجهاز.",
                             Toast.LENGTH_LONG).show();
@@ -1340,6 +1426,8 @@ public class MainActivity extends Activity {
             } catch (Exception error) {
                 postToUi(() -> {
                     setBusy(false);
+                    failDownloadBar("Minecraft " + version.id, error.getMessage(),
+                            () -> installVersionOnly(version, stableRelease, onSuccess));
                     Toast.makeText(this, "فشل تثبيت الإصدار: " + error.getMessage(),
                             Toast.LENGTH_LONG).show();
                     appendLog("ERROR", "Version install failed: " + error.getMessage());
@@ -1722,7 +1810,7 @@ public class MainActivity extends Activity {
 
             String[] folders = {"mods", "resourcepacks", "shaderpacks", "config", "saves", "logs", "screenshots", "crash-reports"};
             for (String folder : folders) {
-                File directory = instanceManager.getContentDirectory(id, folder);
+                File directory = profileContentDirectory(id, folder);
                 File[] entries = directory.listFiles();
                 int count = entries == null ? 0 : entries.length;
                 TextView row = new TextView(this);
@@ -1871,6 +1959,9 @@ public class MainActivity extends Activity {
                         });
                     }
                     @Override public void onFileProgress(String fileName, int percent) { }
+                    @Override public void onDownloadProgress(String fileName, long downloaded, long total) {
+                        updateDownloadBar(fileName, downloaded, total);
+                    }
                 });
     }
 
@@ -1926,6 +2017,8 @@ public class MainActivity extends Activity {
     private void installFabricProfile(String gameVersion, String loaderVersion,
                                       String targetInstanceId) {
         setBusy(true);
+        beginDownloadBar("Fabric " + gameVersion,
+                () -> installFabricProfile(gameVersion, loaderVersion, targetInstanceId));
         tvPlayStatus.setText("جارٍ تثبيت Fabric لـ Minecraft " + gameVersion + "...");
         executor.execute(() -> {
             try {
@@ -1944,6 +2037,9 @@ public class MainActivity extends Activity {
                         appendLogToProfile("ERROR", "تعذر تحديث بيانات البروفايل " + targetInstanceId
                                 + " بعد تثبيت Fabric: " + profileError.getMessage(), targetInstanceId);
                         setBusy(false);
+                        failDownloadBar("Fabric " + gameVersion,
+                                "الملفات نزلت لكن تعذر تحديث بيانات البروفايل.",
+                                () -> installFabricProfile(gameVersion, loaderVersion, targetInstanceId));
                         Toast.makeText(this, "Fabric اتثبت لكن تعذر تحديث البروفايل المستهدف.",
                                 Toast.LENGTH_LONG).show();
                         return;
@@ -1958,6 +2054,7 @@ public class MainActivity extends Activity {
                         loadVersions();
                     }
                     tvPlayStatus.setText("Fabric جاهز للبروفايل " + targetInstanceId + ": " + profileId);
+                    completeDownloadBar("تم تجهيز ملفات Fabric والمكتبات.");
                     appendLogToProfile("INFO", "Fabric profile installed for instance "
                             + targetInstanceId + ": " + profileId, targetInstanceId);
                     setBusy(false);
@@ -1969,6 +2066,8 @@ public class MainActivity extends Activity {
             } catch (Exception error) {
                 postToUi(() -> {
                     setBusy(false);
+                    failDownloadBar("Fabric " + gameVersion, error.getMessage(),
+                            () -> installFabricProfile(gameVersion, loaderVersion, targetInstanceId));
                     tvPlayStatus.setText("فشل تثبيت Fabric: " + error.getMessage());
                     appendLogToProfile("ERROR", "Fabric install failed: " + error, targetInstanceId);
                     Toast.makeText(this, "فشل تثبيت Fabric: " + error.getMessage(),
@@ -2030,6 +2129,8 @@ public class MainActivity extends Activity {
     private void installQuiltProfile(String gameVersion, String loaderVersion,
                                      String targetInstanceId) {
         setBusy(true);
+        beginDownloadBar("Quilt " + gameVersion,
+                () -> installQuiltProfile(gameVersion, loaderVersion, targetInstanceId));
         tvPlayStatus.setText("جارٍ تثبيت Quilt لـ Minecraft " + gameVersion + "...");
         executor.execute(() -> {
             try {
@@ -2047,6 +2148,9 @@ public class MainActivity extends Activity {
                         appendLogToProfile("ERROR", "تعذر تحديث بيانات البروفايل " + targetInstanceId
                                 + " بعد تثبيت Quilt: " + profileError.getMessage(), targetInstanceId);
                         setBusy(false);
+                        failDownloadBar("Quilt " + gameVersion,
+                                "الملفات نزلت لكن تعذر تحديث بيانات البروفايل.",
+                                () -> installQuiltProfile(gameVersion, loaderVersion, targetInstanceId));
                         Toast.makeText(this, "Quilt اتثبت لكن تعذر تحديث البروفايل المستهدف.",
                                 Toast.LENGTH_LONG).show();
                         return;
@@ -2061,6 +2165,7 @@ public class MainActivity extends Activity {
                         loadVersions();
                     }
                     tvPlayStatus.setText("Quilt جاهز للبروفايل " + targetInstanceId + ": " + profileId);
+                    completeDownloadBar("تم تجهيز ملفات Quilt والمكتبات.");
                     appendLogToProfile("INFO", "Quilt profile installed for instance "
                             + targetInstanceId + ": " + profileId, targetInstanceId);
                     setBusy(false);
@@ -2072,6 +2177,8 @@ public class MainActivity extends Activity {
             } catch (Exception error) {
                 postToUi(() -> {
                     setBusy(false);
+                    failDownloadBar("Quilt " + gameVersion, error.getMessage(),
+                            () -> installQuiltProfile(gameVersion, loaderVersion, targetInstanceId));
                     tvPlayStatus.setText("فشل تثبيت Quilt: " + error.getMessage());
                     appendLogToProfile("ERROR", "Quilt install failed: " + error, targetInstanceId);
                     Toast.makeText(this, "فشل تثبيت Quilt: " + error.getMessage(),
@@ -2271,7 +2378,7 @@ public class MainActivity extends Activity {
         try {
             showLauncherPage(PAGE_CONTENT);
             contentScreenContent.removeAllViews();
-            File directory = instanceManager.getContentDirectory(profileId, type);
+            File directory = profileContentDirectory(profileId, type);
             if (!directory.isDirectory() && !directory.mkdirs()) {
                 throw new IOException("تعذر إنشاء مجلد المحتوى");
             }
@@ -2545,7 +2652,7 @@ public class MainActivity extends Activity {
         }
         if (selectedId.isEmpty()) selectedId = profileString("minecraftVersion", "").trim();
         if (selectedId.isEmpty() && !selectedText.isEmpty()) {
-            String candidate = selectedText.split("\\s+·\\s+", 2)[0].trim();
+            String candidate = selectedText.split("\\s+[·•]\\s+", 2)[0].trim();
             if (candidate.matches("[A-Za-z0-9._+-]{1,128}")) selectedId = candidate;
         }
         if (selectedId.isEmpty()) return "";
@@ -3105,6 +3212,9 @@ public class MainActivity extends Activity {
         }
         contentDownloadBusy = true;
         setBusy(true);
+        beginDownloadBar(title + " • Modrinth", () ->
+                downloadModrinthVersion(contentType, title, projectId, iconUrl,
+                        gameVersion, loader, version));
         LinearLayout downloadState = new LinearLayout(this);
         downloadState.setOrientation(LinearLayout.HORIZONTAL);
         downloadState.setGravity(Gravity.CENTER_VERTICAL);
@@ -3126,9 +3236,10 @@ public class MainActivity extends Activity {
         appendLogToProfile("INFO", "Starting Modrinth download: " + title, targetProfileId);
         executor.execute(() -> {
             try {
-                File directory = instanceManager.getContentDirectory(targetProfileId, contentType);
+                File directory = profileContentDirectory(targetProfileId, contentType);
                 List<String> installed = ModrinthClient.installVersion(
-                        version, directory, contentType, loader, gameVersion);
+                        version, directory, contentType, loader, gameVersion,
+                        (fileName, downloaded, total) -> updateDownloadBar(fileName, downloaded, total));
                 try {
                     saveContentPresentationMetadata(targetProfileId, contentType, installed,
                             title, projectId, iconUrl);
@@ -3139,6 +3250,7 @@ public class MainActivity extends Activity {
                 postToUi(() -> {
                     contentDownloadBusy = false;
                     setBusy(false);
+                    completeDownloadBar("تم تنزيل وتثبيت ملفات المود والاعتمادات.");
                     appendLogToProfile("INFO", "Installed Modrinth content " + title + ": " + installed,
                             targetProfileId);
                     Toast.makeText(this, "تم تجهيز " + installed.size() + " ملف جديد أو موجود في البروفايل "
@@ -3152,6 +3264,9 @@ public class MainActivity extends Activity {
                 postToUi(() -> {
                     contentDownloadBusy = false;
                     setBusy(false);
+                    failDownloadBar(title, error.getMessage(), () ->
+                            downloadModrinthVersion(contentType, title, projectId, iconUrl,
+                                    gameVersion, loader, version));
                     downloadProgress.setVisibility(View.GONE);
                     status.setText("فشل التنزيل: " + error.getMessage());
                     appendLogToProfile("ERROR", "Modrinth install failed: " + error.getMessage(), targetProfileId);
@@ -3620,7 +3735,7 @@ public class MainActivity extends Activity {
     private void saveContentPresentationMetadata(String profileId, String type,
                                                  List<String> filenames, String title,
                                                  String projectId, String iconUrl) throws IOException {
-        File directory = instanceManager.getContentDirectory(profileId, type);
+        File directory = profileContentDirectory(profileId, type);
         JSONObject root = readContentPresentationMetadata(directory);
         JSONObject files = root.optJSONObject("files");
         if (files == null) files = new JSONObject();
@@ -3647,7 +3762,7 @@ public class MainActivity extends Activity {
 
     private void removeContentPresentationMetadata(String profileId, String type,
                                                    String filename) throws IOException {
-        File directory = instanceManager.getContentDirectory(profileId, type);
+        File directory = profileContentDirectory(profileId, type);
         JSONObject root = readContentPresentationMetadata(directory);
         JSONObject files = root.optJSONObject("files");
         if (files == null) return;
@@ -3751,7 +3866,7 @@ public class MainActivity extends Activity {
                     setBusy(true);
                     executor.execute(() -> {
                         try {
-                            File root = instanceManager.getContentDirectory(profileId, type).getCanonicalFile();
+                            File root = profileContentDirectory(profileId, type).getCanonicalFile();
                             File requested = entry.getAbsoluteFile();
                             File canonical = entry.getCanonicalFile();
                             if (!requested.equals(canonical) || canonical.getParentFile() == null
@@ -3782,7 +3897,7 @@ public class MainActivity extends Activity {
     private void toggleProfileContent(String type, File entry, String profileId) {
         if (busy) return;
         try {
-            File directory = instanceManager.getContentDirectory(profileId, type).getCanonicalFile();
+            File directory = profileContentDirectory(profileId, type).getCanonicalFile();
             File source = entry.getAbsoluteFile();
             if (!source.equals(source.getCanonicalFile())
                     || !directory.equals(source.getCanonicalFile().getParentFile())) {
@@ -4061,8 +4176,7 @@ public class MainActivity extends Activity {
                                 setBusy(true);
                                 executor.execute(() -> {
                                     try {
-                                        File root = instanceManager.getContentDirectory(
-                                                profileId, type).getCanonicalFile();
+                                        File root = profileContentDirectory(profileId, type).getCanonicalFile();
                                         File requested = target.getAbsoluteFile();
                                         File canonical = target.getCanonicalFile();
                                         if (!requested.equals(canonical)
@@ -4154,7 +4268,7 @@ public class MainActivity extends Activity {
         if (profileId == null || profileId.isEmpty()) {
             throw new IOException("البروفايل المستهدف غير محدد");
         }
-        File directory = instanceManager.getContentDirectory(profileId, type);
+        File directory = profileContentDirectory(profileId, type);
         File requestedDirectory = directory.getAbsoluteFile();
         File canonicalDirectory = requestedDirectory.getCanonicalFile();
         if (!requestedDirectory.equals(canonicalDirectory)) {
@@ -4691,6 +4805,114 @@ public class MainActivity extends Activity {
         }
     }
 
+    private void beginDownloadBar(String itemName, Runnable retry) {
+        downloadBarGeneration++;
+        pendingDownloadRetryAction = retry;
+        downloadRetryAction = null;
+        if (downloadBar != null) downloadBar.setVisibility(View.VISIBLE);
+        if (tvDownloadItem != null) tvDownloadItem.setText(
+                itemName == null || itemName.trim().isEmpty() ? "جاري التنزيل..." : itemName);
+        if (tvDownloadDetail != null) tvDownloadDetail.setText("جاري تجهيز الملف...");
+        if (downloadBarProgress != null) {
+            downloadBarProgress.setIndeterminate(true);
+            downloadBarProgress.setProgress(0);
+        }
+        if (btnDownloadRetry != null) btnDownloadRetry.setVisibility(View.GONE);
+    }
+
+    private void updateDownloadBar(String fileName, long downloaded, long total) {
+        postToUi(() -> {
+            if (downloadBar == null || downloadBar.getVisibility() != View.VISIBLE
+                    || downloadRetryAction != null) return;
+            if (tvDownloadItem != null && fileName != null && !fileName.isEmpty()) {
+                tvDownloadItem.setText(fileName);
+            }
+            if (total > 0L) {
+                int percent = (int) Math.min(100L, downloaded * 100L / total);
+                int remaining = Math.max(0, 100 - percent);
+                if (downloadBarProgress != null) {
+                    downloadBarProgress.setIndeterminate(false);
+                    downloadBarProgress.setProgress(percent);
+                }
+                if (tvDownloadDetail != null) {
+                    tvDownloadDetail.setText(readableFileSize(downloaded) + " / "
+                            + readableFileSize(total) + "  •  " + percent
+                            + "% تم  •  " + remaining + "% باقي");
+                }
+            } else {
+                if (downloadBarProgress != null) downloadBarProgress.setIndeterminate(true);
+                if (tvDownloadDetail != null) {
+                    tvDownloadDetail.setText(readableFileSize(downloaded)
+                            + " تم تنزيلها  •  الحجم الكلي غير معروف");
+                }
+            }
+        });
+    }
+
+    private void completeDownloadBar(String message) {
+        postToUi(() -> {
+            final int generation = ++downloadBarGeneration;
+            downloadRetryAction = null;
+            pendingDownloadRetryAction = null;
+            if (tvDownloadItem != null) tvDownloadItem.setText("اكتمل التنزيل");
+            if (tvDownloadDetail != null) tvDownloadDetail.setText(
+                    message == null || message.isEmpty() ? "اكتمل التحقق من الملفات." : message);
+            if (downloadBarProgress != null) {
+                downloadBarProgress.setIndeterminate(false);
+                downloadBarProgress.setProgress(100);
+            }
+            if (btnDownloadRetry != null) btnDownloadRetry.setVisibility(View.GONE);
+            if (downloadBar != null) {
+                downloadBar.setVisibility(View.VISIBLE);
+                downloadBar.postDelayed(() -> {
+                    if (generation == downloadBarGeneration && downloadRetryAction == null) {
+                        downloadBar.setVisibility(View.GONE);
+                    }
+                }, 2200L);
+            }
+        });
+    }
+
+    private void failDownloadBar(String itemName, String message, Runnable retry) {
+        postToUi(() -> {
+            downloadBarGeneration++;
+            downloadRetryAction = retry != null ? retry : pendingDownloadRetryAction;
+            pendingDownloadRetryAction = null;
+            if (downloadBar != null) downloadBar.setVisibility(View.VISIBLE);
+            if (tvDownloadItem != null) tvDownloadItem.setText("فشل تنزيل " + itemName);
+            if (tvDownloadDetail != null) tvDownloadDetail.setText(
+                    message == null ? "حصل خطأ أثناء التنزيل." : message);
+            if (downloadBarProgress != null) downloadBarProgress.setIndeterminate(false);
+            if (btnDownloadRetry != null) btnDownloadRetry.setVisibility(
+                    downloadRetryAction == null ? View.GONE : View.VISIBLE);
+        });
+    }
+
+    private File profileContentDirectory(String profileId, String contentType) throws IOException {
+        if (!"mods".equals(contentType)) {
+            return instanceManager.getContentDirectory(profileId, contentType);
+        }
+        JSONObject metadata = instanceManager.getMetadata(profileId);
+        String versionId = metadata.optString("minecraftVersion", "").trim();
+        String loader = metadata.optString("loader", "vanilla").trim()
+                .toLowerCase(Locale.ROOT);
+        if (versionId.isEmpty()) {
+            throw new IOException("اختار إصدار Minecraft للبروفايل قبل إدارة المودات.");
+        }
+        String minecraftVersion = versionId;
+        if (!"vanilla".equals(loader)) {
+            JSONObject versionMetadata = readSharedVersionMetadata(versionId);
+            String inherited = versionMetadata.optString("inheritsFrom", "").trim();
+            if (inherited.matches("[A-Za-z0-9._+-]{1,128}")) {
+                minecraftVersion = inherited;
+            } else if ("fabric".equals(loader) || "quilt".equals(loader)) {
+                throw new IOException("مش قادر أحدد إصدار Minecraft الأساسي من بيانات اللودر.");
+            }
+        }
+        return VersionedModsDirectory.resolve(instanceManager.getGameDirectory(profileId),
+                minecraftVersion, loader);
+    }
+
     private void setBusy(boolean value) {
         busy = value;
         setControlEnabled(btnPlay, !value);
@@ -5096,39 +5318,37 @@ public class MainActivity extends Activity {
                 postToUi(() -> {
                     versions.clear();
                     versions.addAll(found);
-                    List<String> labels = new ArrayList<>();
-                    String latest = null;
+                    MinecraftInstaller.VersionInfo latestRelease = null;
                     for (MinecraftInstaller.VersionInfo v : found) {
-                        labels.add(v.toString());
-                        if (latest == null && "release".equals(v.type)) latest = v.toString();
+                        if (latestRelease == null && "release".equals(v.type)) latestRelease = v;
                     }
-                    versionPicker.setAdapter(new ArrayAdapter<>(this,
-                            android.R.layout.simple_dropdown_item_1line, labels));
+                    versionPicker.setAdapter(versionAutoCompleteAdapter(found));
                     String savedVersion = profileString("minecraftVersion", "");
                     String selectedLabel = null;
                     if (!savedVersion.isEmpty()) {
                         for (MinecraftInstaller.VersionInfo v : found) {
                             if (v.id.equals(savedVersion)) {
-                                selectedLabel = v.toString();
+                                selectedLabel = versionPickerLabel(v);
                                 break;
                             }
                         }
                     }
-                    if (selectedLabel == null && !savedVersion.isEmpty()) selectedLabel = savedVersion;
-                    if (selectedLabel == null) selectedLabel = latest;
+                    if (selectedLabel == null && !savedVersion.isEmpty()) {
+                        selectedLabel = selectedVersionDisplay();
+                        if (selectedLabel.isEmpty()) selectedLabel = savedVersion;
+                    }
+                    if (selectedLabel == null && latestRelease != null) {
+                        selectedLabel = versionPickerLabel(latestRelease);
+                        saveProfileSetting("minecraftVersion", latestRelease.id);
+                    }
                     if (selectedLabel != null) {
                         versionPicker.setText(selectedLabel, false);
-                        MinecraftInstaller.VersionInfo initial = null;
-                        for (MinecraftInstaller.VersionInfo v : found) {
-                            if (v.toString().equals(selectedLabel)) { initial = v; break; }
-                        }
-                        if (initial != null) {
-                            saveProfileSetting("minecraftVersion", initial.id);
-                        }
                     }
                     versionPicker.setOnItemClickListener((parent, view, position, id) -> {
-                        if (position >= 0 && position < versions.size()) {
-                            saveProfileSetting("minecraftVersion", versions.get(position).id);
+                        Object selected = parent.getItemAtPosition(position);
+                        if (selected instanceof VersionPickerItem) {
+                            selectInstalledVersionForProfile(
+                                    ((VersionPickerItem) selected).version);
                         }
                         refreshLoaderInstallButtons();
                     });
@@ -5252,6 +5472,7 @@ public class MainActivity extends Activity {
         saveProfileSetting("minecraftVersion", choice.id);
 
         setBusy(true);
+        beginDownloadBar("تجهيز Minecraft " + choice.id, this::playSelected);
         playProgress.setVisibility(View.VISIBLE);
         playProgress.setIndeterminate(true);
         tvPlayStatus.setText("جارٍ التجهيز للإصدار " + choice.id + "...");
@@ -5269,6 +5490,9 @@ public class MainActivity extends Activity {
                                     if (percent >= 0) playProgress.setProgress(percent);
                                     tvPlayStatus.setText("تنزيل " + fileName + (percent >= 0 ? " — " + percent + "%" : ""));
                                 });
+                            }
+                            @Override public void onDownloadProgress(String fileName, long downloaded, long total) {
+                                updateDownloadBar(fileName, downloaded, total);
                             }
                         });
                 javaVersion[0] = resolveJavaRuntimeVersion(installer, choice, launchJavaSelection);
@@ -5291,6 +5515,7 @@ public class MainActivity extends Activity {
                     playProgress.setIndeterminate(false);
                     playProgress.setProgress(100);
                     tvPlayStatus.setText("جاهز للتشغيل: " + version);
+                    completeDownloadBar("تم تجهيز ملفات اللعبة والمكتبات.");
                     appendLogToProfile("INFO", "الإصدار " + version + " جاهز، يتم فتح اللعبة.", launchInstanceId);
                     setBusy(false);
                     Intent game = new Intent(this, GameActivity.class);
@@ -5305,6 +5530,7 @@ public class MainActivity extends Activity {
                     startActivity(game);
                 });
             } catch (Exception e) {
+                failDownloadBar("Minecraft " + choice.id, e.getMessage(), this::playSelected);
                 postToUi(() -> {
                     playProgress.setIndeterminate(false);
                     playProgress.setVisibility(View.GONE);
@@ -5424,7 +5650,8 @@ public class MainActivity extends Activity {
         String selectedVersion = selectedMinecraftGameVersion();
         if (selectedVersion.isEmpty()) selectedVersion = profileString("minecraftVersion", "");
         if (selectedVersion.isEmpty()) selectedVersion = "اختار إصدار";
-        tvDashboardVersion.setText(selectedVersion);
+        String versionDisplay = selectedVersionDisplay();
+        tvDashboardVersion.setText(versionDisplay.isEmpty() ? selectedVersion : versionDisplay);
         if (tvDashboardRam != null) tvDashboardRam.setText(selectedProfileRamMb() + " MB");
         String javaRuntime = profileString("javaRuntime", "auto");
         tvDashboardJava.setText("auto".equals(javaRuntime) ? "تلقائي" : "Java " + javaRuntime);
@@ -5446,6 +5673,37 @@ public class MainActivity extends Activity {
             }
         } catch (Exception ignored) { }
         return "غير متاح";
+    }
+
+    private String selectedVersionDisplay() {
+        String versionId = profileString("minecraftVersion", "").trim();
+        if (versionId.isEmpty()) return "";
+        String loader = currentProfileLoader();
+        if ("unknown".equals(loader)) loader = declaredProfileLoader();
+        String displayVersion = versionId;
+        if (!"vanilla".equals(loader)) {
+            try {
+                String inherited = readSharedVersionMetadata(versionId)
+                        .optString("inheritsFrom", "").trim();
+                if (inherited.matches("[A-Za-z0-9._+-]{1,128}")
+                        && !"null".equalsIgnoreCase(inherited)) displayVersion = inherited;
+            } catch (Exception ignored) { }
+        }
+        String label;
+        if ("fabric".equals(loader)) label = "Fabric";
+        else if ("quilt".equals(loader)) label = "Quilt";
+        else if ("forge".equals(loader)) label = "Forge";
+        else if ("neoforge".equals(loader)) label = "NeoForge";
+        else {
+            String type = "release";
+            try {
+                type = readSharedVersionMetadata(versionId).optString("type", "release");
+            } catch (Exception ignored) { }
+            label = "snapshot".equals(type) ? "Snapshot"
+                    : "old_beta".equals(type) ? "Beta قديم"
+                    : "old_alpha".equals(type) ? "Alpha قديم" : "Release";
+        }
+        return displayVersion + " • " + label;
     }
 
     private void updateSelectedLoaderIcon() {
@@ -5824,7 +6082,7 @@ public class MainActivity extends Activity {
                 JSONArray folders = new JSONArray();
                 String[] names = {"mods", "resourcepacks", "shaderpacks", "config", "saves", "logs", "screenshots", "crash-reports"};
                 for (String name : names) {
-                    File directory = instanceManager.getContentDirectory(profileId, name);
+                    File directory = profileContentDirectory(profileId, name);
                     JSONObject folder = new JSONObject();
                     folder.put("name", name);
                     JSONArray entries = new JSONArray();

@@ -1054,7 +1054,7 @@ static void *jvm_thread(void *unused) {
     if (xms_mb < 128) xms_mb = 128;
     if (xms_mb > 512) xms_mb = 512;
 
-    JavaVMOption opts[26];
+    JavaVMOption opts[27];
     opts[0].optionString = home_opt;
     opts[0].extraInfo = NULL;
     opts[1].optionString = cp_opt;
@@ -1154,6 +1154,29 @@ static void *jvm_thread(void *unused) {
             opts[option_count].optionString = fabric_system_libraries_opt;
             opts[option_count++].extraInfo = NULL;
             report("Fabric system library property enabled for bundled Android LWJGL jars.");
+        }
+    }
+
+    /* Route Fabric and Quilt to the selected profile's isolated mods directory. */
+    char mods_folder_opt[4352];
+    const char *mods_dir_env = getenv("LITEJAVA_MODS_DIR");
+    const char *mods_loader_env = getenv("LITEJAVA_MODS_LOADER");
+    if (mods_dir_env != NULL && mods_dir_env[0] != '\0'
+            && mods_loader_env != NULL
+            && (strcmp(mods_loader_env, "fabric") == 0
+                || strcmp(mods_loader_env, "quilt") == 0)) {
+        const char *property = strcmp(mods_loader_env, "fabric") == 0
+                ? "-Dfabric.modsFolder=" : "-Dloader.modsDir=";
+        int written = snprintf(mods_folder_opt, sizeof mods_folder_opt,
+                               "%s%s", property, mods_dir_env);
+        if (written > 0 && (size_t)written < sizeof mods_folder_opt
+                && strchr(mods_dir_env, '\n') == NULL
+                && strchr(mods_dir_env, '\r') == NULL) {
+            opts[option_count].optionString = mods_folder_opt;
+            opts[option_count++].extraInfo = NULL;
+            report("Profile-specific Fabric/Quilt mods directory enabled.");
+        } else {
+            report("Profile-specific mods directory was invalid or too long; skipping JVM property.");
         }
     }
 

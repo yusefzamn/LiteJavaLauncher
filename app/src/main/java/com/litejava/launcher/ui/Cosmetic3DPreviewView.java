@@ -160,39 +160,120 @@ public final class Cosmetic3DPreviewView extends GLSurfaceView {
                 Face f=new Face(0,0,tw,th);
                 box(data,0f,0f,-0.34f,0.78f,1.25f,0.035f,f,f,f,f,f,f,tw,th);
             } else {
-                // Head
-                box(data,0f,0.92f,0f,0.50f,0.50f,0.50f,
+                Bitmap skin = bitmap;
+                boolean classic64 = tw >= 64 && th >= 64;
+                boolean slimRight = classic64 && hasTransparentColumn(skin, 54, 20, 12);
+                boolean slimLeft = classic64 && hasTransparentColumn(skin, 46, 52, 12);
+
+                // Head bottom and torso top both meet at Y 0.48.
+                box(data,0f,0.72f,0f,0.48f,0.48f,0.48f,
                     new Face(8,8,8,8),new Face(24,8,8,8),new Face(0,8,8,8),
                     new Face(16,8,8,8),new Face(8,0,8,8),new Face(16,0,8,8),tw,th);
-                // Torso
                 box(data,0f,0.12f,0f,0.48f,0.72f,0.24f,
                     new Face(20,20,8,12),new Face(32,20,8,12),new Face(28,20,4,12),
                     new Face(16,20,4,12),new Face(20,16,8,4),new Face(28,16,8,4),tw,th);
-                Face raF=new Face(44,20,4,12),raB=new Face(52,20,4,12),
-                     raL=new Face(48,20,4,12),raR=new Face(40,20,4,12),
-                     raT=new Face(44,16,4,4),raD=new Face(48,16,4,4);
-                Face laF=th>=64?new Face(36,52,4,12):raF, laB=th>=64?new Face(44,52,4,12):raB,
-                     laL=th>=64?new Face(40,52,4,12):raL, laR=th>=64?new Face(32,52,4,12):raR,
-                     laT=th>=64?new Face(36,48,4,4):raT, laD=th>=64?new Face(40,48,4,4):raD;
-                box(data,-0.38f,0.12f,0f,0.23f,0.68f,0.24f,
-                    raF,raB,raL,raR,raT,raD,tw,th);
-                box(data,0.38f,0.12f,0f,0.23f,0.68f,0.24f,
-                    laF,laB,laL,laR,laT,laD,tw,th);
-                Face rlF=new Face(4,20,4,12),rlB=new Face(12,20,4,12),
-                     rlL=new Face(8,20,4,12),rlR=new Face(0,20,4,12),
-                     rlT=new Face(4,16,4,4),rlD=new Face(8,16,4,4);
-                Face llF=th>=64?new Face(20,52,4,12):rlF, llB=th>=64?new Face(28,52,4,12):rlB,
-                     llL=th>=64?new Face(24,52,4,12):rlL, llR=th>=64?new Face(16,52,4,12):rlR,
-                     llT=th>=64?new Face(20,48,4,4):rlT, llD=th>=64?new Face(24,48,4,4):rlD;
-                box(data,-0.13f,-0.60f,0f,0.23f,0.70f,0.25f,
-                    rlF,rlB,rlL,rlR,rlT,rlD,tw,th);
-                box(data,0.13f,-0.60f,0f,0.23f,0.70f,0.25f,
-                    llF,llB,llL,llR,llT,llD,tw,th);
+
+                Face[] rightArm = armFaces(false, slimRight, false);
+                Face[] leftArm = classic64 ? armFaces(true, slimLeft, false) : rightArm;
+                box(data,-0.36f,0.12f,0f,0.24f,0.72f,0.24f,
+                    rightArm[0],rightArm[1],rightArm[2],rightArm[3],rightArm[4],rightArm[5],tw,th);
+                box(data,0.36f,0.12f,0f,0.24f,0.72f,0.24f,
+                    leftArm[0],leftArm[1],leftArm[2],leftArm[3],leftArm[4],leftArm[5],tw,th);
+
+                Face[] rightLeg = {
+                    new Face(4,20,4,12),new Face(12,20,4,12),new Face(8,20,4,12),
+                    new Face(0,20,4,12),new Face(4,16,4,4),new Face(8,16,4,4)
+                };
+                Face[] leftLeg = classic64 ? new Face[] {
+                    new Face(20,52,4,12),new Face(28,52,4,12),new Face(24,52,4,12),
+                    new Face(16,52,4,12),new Face(20,48,4,4),new Face(24,48,4,4)
+                } : rightLeg;
+                box(data,-0.12f,-0.60f,0f,0.24f,0.72f,0.24f,
+                    rightLeg[0],rightLeg[1],rightLeg[2],rightLeg[3],rightLeg[4],rightLeg[5],tw,th);
+                box(data,0.12f,-0.60f,0f,0.24f,0.72f,0.24f,
+                    leftLeg[0],leftLeg[1],leftLeg[2],leftLeg[3],leftLeg[4],leftLeg[5],tw,th);
+
+                if (classic64) {
+                    box(data,0f,0.72f,0f,0.505f,0.505f,0.505f,
+                        new Face(40,8,8,8),new Face(56,8,8,8),new Face(32,8,8,8),
+                        new Face(48,8,8,8),new Face(40,0,8,8),new Face(48,0,8,8),tw,th);
+                    box(data,0f,0.12f,0f,0.505f,0.745f,0.265f,
+                        new Face(20,36,8,12),new Face(32,36,8,12),new Face(28,36,4,12),
+                        new Face(16,36,4,12),new Face(20,32,8,4),new Face(28,32,8,4),tw,th);
+
+                    Face[] rightSleeve = armFaces(false, slimRight, true);
+                    Face[] leftSleeve = leftArmOverlayFaces(slimLeft);
+                    box(data,-0.36f,0.12f,0f,0.265f,0.745f,0.265f,
+                        rightSleeve[0],rightSleeve[1],rightSleeve[2],rightSleeve[3],
+                        rightSleeve[4],rightSleeve[5],tw,th);
+                    box(data,0.36f,0.12f,0f,0.265f,0.745f,0.265f,
+                        leftSleeve[0],leftSleeve[1],leftSleeve[2],leftSleeve[3],
+                        leftSleeve[4],leftSleeve[5],tw,th);
+
+                    Face[] rightPants = {
+                        new Face(4,36,4,12),new Face(12,36,4,12),new Face(8,36,4,12),
+                        new Face(0,36,4,12),new Face(4,32,4,4),new Face(8,32,4,4)
+                    };
+                    Face[] leftPants = {
+                        new Face(4,52,4,12),new Face(12,52,4,12),new Face(8,52,4,12),
+                        new Face(0,52,4,12),new Face(4,48,4,4),new Face(8,48,4,4)
+                    };
+                    box(data,-0.12f,-0.60f,0f,0.265f,0.745f,0.265f,
+                        rightPants[0],rightPants[1],rightPants[2],rightPants[3],
+                        rightPants[4],rightPants[5],tw,th);
+                    box(data,0.12f,-0.60f,0f,0.265f,0.745f,0.265f,
+                        leftPants[0],leftPants[1],leftPants[2],leftPants[3],
+                        leftPants[4],leftPants[5],tw,th);
+                }
             }
             float[] values=new float[data.size()];
             for(int i=0;i<data.size();i++) values[i]=data.get(i);
             ByteBuffer bytes=ByteBuffer.allocateDirect(values.length*4).order(ByteOrder.nativeOrder());
             buffer=bytes.asFloatBuffer(); buffer.put(values).position(0); vertices=values.length/5;
+        }
+
+        private boolean hasTransparentColumn(Bitmap image, int x, int y, int height) {
+            if (image == null || image.isRecycled() || x < 0 || x >= image.getWidth()
+                    || y < 0 || y + height > image.getHeight()) return false;
+            for (int row = y; row < y + height; row++) {
+                if (((image.getPixel(x, row) >>> 24) & 0xff) != 0) return false;
+            }
+            return true;
+        }
+
+        private Face[] armFaces(boolean left, boolean slim, boolean overlay) {
+            if (!left) {
+                int y = overlay ? 36 : 20;
+                int top = overlay ? 32 : 16;
+                if (slim) return new Face[] {
+                    new Face(44,y,3,12),new Face(51,y,3,12),new Face(47,y,4,12),
+                    new Face(40,y,4,12),new Face(44,top,3,4),new Face(47,top,3,4)
+                };
+                return new Face[] {
+                    new Face(44,y,4,12),new Face(52,y,4,12),new Face(48,y,4,12),
+                    new Face(40,y,4,12),new Face(44,top,4,4),new Face(48,top,4,4)
+                };
+            }
+            if (overlay) return leftArmOverlayFaces(slim);
+            if (slim) return new Face[] {
+                new Face(36,52,3,12),new Face(43,52,3,12),new Face(39,52,4,12),
+                new Face(32,52,4,12),new Face(36,48,3,4),new Face(39,48,3,4)
+            };
+            return new Face[] {
+                new Face(36,52,4,12),new Face(44,52,4,12),new Face(40,52,4,12),
+                new Face(32,52,4,12),new Face(36,48,4,4),new Face(40,48,4,4)
+            };
+        }
+
+        private Face[] leftArmOverlayFaces(boolean slim) {
+            if (slim) return new Face[] {
+                new Face(52,52,3,12),new Face(59,52,3,12),new Face(55,52,4,12),
+                new Face(48,52,4,12),new Face(52,48,3,4),new Face(55,48,3,4)
+            };
+            return new Face[] {
+                new Face(52,52,4,12),new Face(60,52,4,12),new Face(56,52,4,12),
+                new Face(48,52,4,12),new Face(52,48,4,4),new Face(56,48,4,4)
+            };
         }
 
         private void box(List<Float> out,float cx,float cy,float cz,float w,float h,float d,

@@ -1,6 +1,7 @@
 package com.litejava.launcher.jvm;
 
 import com.litejava.launcher.minecraft.LibraryResolver;
+import com.litejava.launcher.core.VersionedModsDirectory;
 
 import android.app.ActivityManager;
 import android.content.Context;
@@ -747,6 +748,20 @@ private static void installLibGl(Context context, File destDir) throws Exception
             stage = "build-game-arguments";
             appendLaunchLog(log, "BEGIN: " + stage);
             String args = buildArgs(gameDir, profileGameDir, id, meta, lwjgl3, displayWidth, displayHeight, offlinePlayerName);
+            String modLoader = profileMetadata.optString("loader", "vanilla")
+                    .trim().toLowerCase(java.util.Locale.ROOT);
+            if (modLoader.isEmpty() || "unknown".equals(modLoader)) {
+                return launchFailure(log, "نوع اللودر في البروفايل غير معروف؛ تم إيقاف التشغيل لحماية ملفات المودات.");
+            }
+            String minecraftVersion = meta.optString("inheritsFrom", "").trim();
+            if (minecraftVersion.isEmpty()) minecraftVersion = id;
+            File versionedModsDir = VersionedModsDirectory.resolve(
+                    profileGameDir, minecraftVersion, modLoader);
+            android.system.Os.setenv("LITEJAVA_MODS_DIR",
+                    versionedModsDir.getAbsolutePath(), true);
+            android.system.Os.setenv("LITEJAVA_MODS_LOADER", modLoader, true);
+            appendLaunchLog(log, "MODS_DIRECTORY: mc=" + minecraftVersion + " loader="
+                    + modLoader + " path=" + versionedModsDir.getAbsolutePath());
             appendLaunchLog(log, "END: " + stage + " chars=" + args.length());
             appendLaunchLog(log, "DISPLAY_ARGUMENTS: lwjgl3=" + lwjgl3
                     + " surface=" + displayWidth + "x" + displayHeight
