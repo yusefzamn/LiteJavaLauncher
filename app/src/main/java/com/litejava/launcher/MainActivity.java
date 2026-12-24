@@ -968,8 +968,9 @@ public class MainActivity extends Activity {
         if (tvDockProfile != null) tvDockProfile.setOnClickListener(v -> showProfileQuickPicker());
         if (btnDockProfilePicker != null) btnDockProfilePicker.setOnClickListener(v -> showVersionManagerDialog());
         if (btnDockProfileDetails != null) {
-            btnDockProfileDetails.setContentDescription("إعدادات البروفايل الحالي");
-            btnDockProfileDetails.setOnClickListener(v -> showProfileIsolationDetails());
+            btnDockProfileDetails.setContentDescription("تعديل إعدادات البروفايل الحالي");
+            btnDockProfileDetails.setOnClickListener(v ->
+                    editProfileMetadata(prefs.getString(PREF_INSTANCE_ID, "default")));
         }
         navAccounts.setContentDescription("فتح حسابات Offline والتبديل بينها");
         btnContentHub.setOnClickListener(v -> {
@@ -1560,13 +1561,12 @@ public class MainActivity extends Activity {
         experimentalLabel.setTextSize(12);
         form.addView(experimentalLabel);
         List<MinecraftInstaller.VersionInfo> experimental = new ArrayList<>();
+        Set<String> alreadyInstalledIds = findInstalledVersionIds(new ArrayList<>(versions));
         for (MinecraftInstaller.VersionInfo v : versions) {
-            if ("snapshot".equals(v.type) || "old_beta".equals(v.type) || "old_alpha".equals(v.type)) {
-                boolean alreadyInstalled = false;
-                for (MinecraftInstaller.VersionInfo local : findInstalledVersions()) {
-                    if (local.id.equals(v.id)) { alreadyInstalled = true; break; }
-                }
-                if (!alreadyInstalled) experimental.add(v);
+            if (("snapshot".equals(v.type) || "old_beta".equals(v.type)
+                    || "old_alpha".equals(v.type))
+                    && !alreadyInstalledIds.contains(v.id)) {
+                experimental.add(v);
             }
         }
         Spinner experimentalSpinner = new Spinner(this);
