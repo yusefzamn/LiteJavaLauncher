@@ -1100,10 +1100,46 @@ public class MainActivity extends Activity {
     private ArrayAdapter<String> versionLabelsAdapter(List<MinecraftInstaller.VersionInfo> values) {
         List<String> labels = new ArrayList<>();
         for (MinecraftInstaller.VersionInfo value : values) labels.add(value.toString());
-        ArrayAdapter<String> adapter = new ArrayAdapter<>(this,
-                android.R.layout.simple_spinner_item, labels);
-        adapter.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item);
-        return adapter;
+        return new ArrayAdapter<String>(this, android.R.layout.simple_spinner_item, labels) {
+            @Override public View getView(int position, View convertView, android.view.ViewGroup parent) {
+                return buildVersionSpinnerRow(getItem(position), false, convertView);
+            }
+            @Override public View getDropDownView(int position, View convertView,
+                                                  android.view.ViewGroup parent) {
+                return buildVersionSpinnerRow(getItem(position), true, convertView);
+            }
+        };
+    }
+
+    private View buildVersionSpinnerRow(String label, boolean dropDown, View recycled) {
+        LinearLayout row = new LinearLayout(this);
+        row.setOrientation(LinearLayout.HORIZONTAL);
+        row.setGravity(Gravity.CENTER_VERTICAL);
+        row.setLayoutDirection(View.LAYOUT_DIRECTION_LTR);
+        row.setPadding(uiDp(9), uiDp(dropDown ? 8 : 4), uiDp(9), uiDp(dropDown ? 8 : 4));
+        ImageView icon = new ImageView(this);
+        icon.setImageResource(loaderIconResource(label));
+        LinearLayout.LayoutParams iconParams = new LinearLayout.LayoutParams(uiDp(30), uiDp(30));
+        iconParams.setMargins(0, 0, uiDp(9), 0);
+        row.addView(icon, iconParams);
+        TextView text = new TextView(this);
+        text.setText(label == null ? "" : label);
+        text.setTextColor(0xFFEAF5ED);
+        text.setTextSize(12);
+        text.setMaxLines(1);
+        text.setEllipsize(android.text.TextUtils.TruncateAt.END);
+        row.addView(text, new LinearLayout.LayoutParams(0,
+                LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
+        return row;
+    }
+
+    private int loaderIconResource(String label) {
+        String value = label == null ? "" : label.toLowerCase(Locale.ROOT);
+        if (value.contains("neoforge")) return R.drawable.ic_loader_neoforge;
+        if (value.contains("forge")) return R.drawable.ic_loader_forge;
+        if (value.contains("quilt")) return R.drawable.ic_loader_quilt;
+        if (value.contains("fabric")) return R.drawable.ic_loader_fabric;
+        return R.drawable.ic_loader_vanilla;
     }
 
     private void showVersionManagerDialog() {
@@ -1262,31 +1298,74 @@ public class MainActivity extends Activity {
                 Toast.makeText(this, "لسه مفيش بروفايلات محفوظة.", Toast.LENGTH_SHORT).show();
                 return;
             }
-            String[] labels = new String[ids.size()];
             String selected = prefs.getString(PREF_INSTANCE_ID, "default");
-            for (int i = 0; i < ids.size(); i++) {
-                String id = ids.get(i);
+            LinearLayout list = new LinearLayout(this);
+            list.setOrientation(LinearLayout.VERTICAL);
+            list.setPadding(uiDp(10), uiDp(4), uiDp(10), uiDp(4));
+            ScrollView scroll = new ScrollView(this);
+            scroll.addView(list);
+            final AlertDialog[] dialogRef = new AlertDialog[1];
+            for (String id : ids) {
                 JSONObject metadata = instanceManager.getMetadata(id);
                 String name = metadata.optString("name", id);
                 String version = metadata.optString("minecraftVersion", "بدون إصدار");
                 String loader = metadata.optString("loader", "vanilla");
-                labels[i] = (id.equals(selected) ? "✓  " : "") + name
-                        + "  •  " + version + "  •  " + loader;
+                LinearLayout row = new LinearLayout(this);
+                row.setOrientation(LinearLayout.HORIZONTAL);
+                row.setGravity(Gravity.CENTER_VERTICAL);
+                row.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);
+                row.setPadding(uiDp(11), uiDp(9), uiDp(11), uiDp(9));
+                row.setBackgroundResource(id.equals(selected)
+                        ? R.drawable.bg_nav_selected : R.drawable.bg_picker_card);
+
+                ImageView icon = new ImageView(this);
+                icon.setImageResource(loaderIconResource(loader));
+                LinearLayout.LayoutParams iconParams = new LinearLayout.LayoutParams(uiDp(42), uiDp(42));
+                iconParams.setMargins(0, 0, uiDp(10), 0);
+                row.addView(icon, iconParams);
+
+                LinearLayout labels = new LinearLayout(this);
+                labels.setOrientation(LinearLayout.VERTICAL);
+                TextView title = new TextView(this);
+                title.setText((id.equals(selected) ? "✓  " : "") + name);
+                title.setTextColor(0xFFF1F8F2);
+                title.setTextSize(13);
+                title.setTypeface(android.graphics.Typeface.DEFAULT, android.graphics.Typeface.BOLD);
+                TextView sub = new TextView(this);
+                sub.setText(version + "  •  " + loader);
+                sub.setTextColor(0xFF9FB5A4);
+                sub.setTextSize(10);
+                labels.addView(title);
+                labels.addView(sub);
+                row.addView(labels, new LinearLayout.LayoutParams(0,
+                        LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
+                LinearLayout.LayoutParams rowParams = new LinearLayout.LayoutParams(
+                        LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+                rowParams.bottomMargin = uiDp(7);
+                list.addView(row, rowParams);
+                row.setOnClickListener(v -> {
+                    prefs.edit().putString(PREF_INSTANCE_ID, id).apply();
+                    applySelectedProfileSettingsToUi();
+                    if (currentPage == PAGE_CONTENT) showContentHub();
+                    else if (currentPage == PAGE_LIBRARY) showCosmeticLibrary(CosmeticLibraryManager.SKINS);
+                    appendLog("INFO", "تم اختيار البروفايل: " + id);
+                    if (dialogRef[0] != null) dialogRef[0].dismiss();
+                });
+                row.setOnLongClickListener(v -> {
+                    prefs.edit().putString(PREF_INSTANCE_ID, id).apply();
+                    applySelectedProfileSettingsToUi();
+                    if (dialogRef[0] != null) dialogRef[0].dismiss();
+                    showProfileIsolationDetails();
+                    return true;
+                });
             }
-            new AlertDialog.Builder(this)
+            dialogRef[0] = new AlertDialog.Builder(this)
                     .setTitle("اختار بروفايل")
-                    .setItems(labels, (dialog, which) -> {
-                        if (which < 0 || which >= ids.size()) return;
-                        String id = ids.get(which);
-                        prefs.edit().putString(PREF_INSTANCE_ID, id).apply();
-                        applySelectedProfileSettingsToUi();
-                        if (currentPage == PAGE_CONTENT) showContentHub();
-                        else if (currentPage == PAGE_LIBRARY) showCosmeticLibrary(CosmeticLibraryManager.SKINS);
-                        appendLog("INFO", "تم اختيار البروفايل: " + id);
-                    })
+                    .setView(scroll)
                     .setPositiveButton("استيراد ZIP", (dialog, which) -> chooseProfileImport())
                     .setNeutralButton("＋ بروفايل جديد", (dialog, which) -> showCreateProfileDialog())
-                    .show();
+                    .create();
+            dialogRef[0].show();
         } catch (Exception error) {
             Toast.makeText(this, "تعذر عرض البروفايلات: " + error.getMessage(),
                     Toast.LENGTH_LONG).show();
@@ -5309,12 +5388,7 @@ public class MainActivity extends Activity {
         if (ivSelectedLoader == null) return;
         String loader = currentProfileLoader();
         if ("unknown".equals(loader)) loader = declaredProfileLoader();
-        int drawable = R.drawable.ic_loader_vanilla;
-        if ("fabric".equals(loader)) drawable = R.drawable.ic_loader_fabric;
-        else if ("forge".equals(loader)) drawable = R.drawable.ic_loader_forge;
-        else if ("neoforge".equals(loader)) drawable = R.drawable.ic_loader_neoforge;
-        else if ("quilt".equals(loader)) drawable = R.drawable.ic_loader_quilt;
-        ivSelectedLoader.setImageResource(drawable);
+        ivSelectedLoader.setImageResource(loaderIconResource(loader));
         ivSelectedLoader.setContentDescription("نوع الإصدار: " + loader);
     }
 
