@@ -28,6 +28,8 @@ public final class Cosmetic3DPreviewView extends GLSurfaceView {
         setEGLContextClientVersion(2);
         setEGLConfigChooser(8, 8, 8, 8, 16, 0);
         getHolder().setFormat(android.graphics.PixelFormat.TRANSLUCENT);
+        // Keep the GL surface beneath Android overlay controls while it fills the home scene.
+        setZOrderMediaOverlay(true);
         // Release GPU textures/buffers when the launcher is backgrounded for Minecraft.
         setPreserveEGLContextOnPause(false);
         renderer = new PreviewRenderer(bitmap, cape);
@@ -114,7 +116,7 @@ public final class Cosmetic3DPreviewView extends GLSurfaceView {
         private Bitmap uploaded;
         private int texture, program, posHandle, uvHandle, mvpHandle, samplerHandle, vertices;
         private int colorProgram, colorPosHandle, colorHandle, colorMvpHandle;
-        private FloatBuffer buffer, worldBuffer;
+        private FloatBuffer buffer, worldBuffer, skyBuffer;
         private int worldVertices;
         private long lastFrameNs;
         private float inertiaYaw, idleTime;
@@ -129,7 +131,8 @@ public final class Cosmetic3DPreviewView extends GLSurfaceView {
         void zoom(float factor) { zoom=Math.max(0.7f,Math.min(1.7f,zoom*factor)); }
 
         @Override public void onSurfaceCreated(GL10 gl, EGLConfig config) {
-            GLES20.glClearColor(0f,0f,0f,0f);
+            // Opaque midnight base prevents transparent/black gaps if a GPU drops a frame.
+            GLES20.glClearColor(0.006f,0.022f,0.045f,1f);
             GLES20.glEnable(GLES20.GL_DEPTH_TEST);
             GLES20.glEnable(GLES20.GL_CULL_FACE);
             GLES20.glEnable(GLES20.GL_BLEND);
@@ -140,6 +143,7 @@ public final class Cosmetic3DPreviewView extends GLSurfaceView {
             colorHandle=GLES20.glGetAttribLocation(colorProgram,"aColor");
             colorMvpHandle=GLES20.glGetUniformLocation(colorProgram,"uMvp");
             buildWorld();
+            buildSky();
             posHandle=GLES20.glGetAttribLocation(program,"aPosition");
             uvHandle=GLES20.glGetAttribLocation(program,"aUv");
             mvpHandle=GLES20.glGetUniformLocation(program,"uMvp");
@@ -155,8 +159,10 @@ public final class Cosmetic3DPreviewView extends GLSurfaceView {
 
         @Override public void onSurfaceChanged(GL10 gl,int width,int height) {
             GLES20.glViewport(0,0,width,height);
-            Matrix.perspectiveM(projection,0,36f,width/(float)Math.max(1,height),0.1f,20f);
-            Matrix.setLookAtM(view,0,0f,0.05f,4.2f,0f,0f,0f,0f,1f,0f);
+            Matrix.perspectiveM(projection,0,37f,width/(float)Math.max(1,height),0.1f,24f);
+            // Wider, slightly elevated camera: avatar occupies about 55% of a 16:10 landscape view
+            // and the complete platform remains visible beneath the feet.
+            Matrix.setLookAtM(view,0,0f,1.45f,5.2f,0f,-0.08f,0f,0f,1f,0f);
         }
 
         @Override public void onDrawFrame(GL10 gl) {
@@ -173,6 +179,7 @@ public final class Cosmetic3DPreviewView extends GLSurfaceView {
             Matrix.rotateM(worldModel,0,yaw,0f,1f,0f);
             Matrix.multiplyMM(vp,0,projection,0,view,0);
             Matrix.multiplyMM(worldMvp,0,vp,0,worldModel,0);
+            drawSky();
             drawWorld();
             Bitmap image=bitmap;
             if(image==null||image.isRecycled()) return;
@@ -284,12 +291,48 @@ public final class Cosmetic3DPreviewView extends GLSurfaceView {
         }
 
 
+        private void buildSky() {
+            // Full-screen interpolated sky colors in normalized device coordinates.
+            float[] sky = {
+                -1f,-1f,0f, 0.018f,0.115f,0.092f,
+                 1f,-1f,0f, 0.025f,0.155f,0.118f,
+                 1f, 1f,0f, 0.006f,0.020f,0.065f,
+                -1f,-1f,0f, 0.018f,0.115f,0.092f,
+                 1f, 1f,0f, 0.006f,0.020f,0.065f,
+                -1f, 1f,0f, 0.008f,0.032f,0.085f
+            };
+            ByteBuffer bytes = ByteBuffer.allocateDirect(sky.length * 4)
+                    .order(ByteOrder.nativeOrder());
+            skyBuffer = bytes.asFloatBuffer();
+            skyBuffer.put(sky).position(0);
+        }
+
+        private void drawSky() {
+            if (skyBuffer == null) return;
+            GLES20.glDisable(GLES20.GL_DEPTH_TEST);
+            GLES20.glDepthMask(false);
+            GLES20.glDisable(GLES20.GL_CULL_FACE);
+            GLES20.glUseProgram(colorProgram);
+            float[] identity = new float[16];
+            Matrix.setIdentityM(identity, 0);
+            GLES20.glUniformMatrix4fv(colorMvpHandle, 1, false, identity, 0);
+            skyBuffer.position(0);
+            GLES20.glEnableVertexAttribArray(colorPosHandle);
+            GLES20.glEnableVertexAttribArray(colorHandle);
+            GLES20.glVertexAttribPointer(colorPosHandle, 3, GLES20.GL_FLOAT, false, 24, skyBuffer);
+            skyBuffer.position(3);
+            GLES20.glVertexAttribPointer(colorHandle, 3, GLES20.GL_FLOAT, false, 24, skyBuffer);
+            GLES20.glDrawArrays(GLES20.GL_TRIANGLES, 0, 6);
+            GLES20.glDisableVertexAttribArray(colorPosHandle);
+            GLES20.glDisableVertexAttribArray(colorHandle);
+            GLES20.glDepthMask(true);
+            GLES20.glEnable(GLES20.GL_DEPTH_TEST);
+            GLES20.glEnable(GLES20.GL_CULL_FACE);
+        }
+
         private void buildWorld() {
             List<Float> data = new ArrayList<>();
-            // Night-forest skybox: opaque layered planes, moon and distant block ridges.
-            cube(data,0f,0.25f,-4.85f,14f,9f,0.08f,0.018f,0.060f,0.043f);
-            cube(data,0f,-0.72f,-4.72f,14f,2.6f,0.06f,0.025f,0.105f,0.067f);
-            cube(data,0f,-1.45f,-4.64f,14f,1.0f,0.06f,0.035f,0.15f,0.082f);
+            // Distant low-poly forest silhouettes sit over the generated full-screen sky gradient.
             cube(data,2.45f,1.72f,-4.55f,0.62f,0.62f,0.05f,0.78f,0.82f,0.54f);
             cube(data,2.45f,1.72f,-4.50f,0.43f,0.43f,0.04f,0.92f,0.89f,0.68f);
             cube(data,-2.55f,-0.28f,-4.42f,1.0f,1.7f,0.08f,0.025f,0.13f,0.075f);
