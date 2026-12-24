@@ -600,49 +600,70 @@ public class MainActivity extends Activity {
     }
 
     private Bitmap createLobbyStationBitmap(String english, String arabic, File[] entries, int index) {
-        final int width = 256, height = 176;
+        final int width = 320, height = 220;
         Bitmap bitmap = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888);
         android.graphics.Canvas canvas = new android.graphics.Canvas(bitmap);
         android.graphics.Paint paint = new android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG);
-        int[] accents = {0xFF83E2A3, 0xFFB88BEF, 0xFF85CDE8, 0xFFF3BA73};
+        int[] accents = {0xFF8AF0B0, 0xFFC39BFF, 0xFF91DFFF, 0xFFFFC878};
         int accent = accents[Math.max(0, Math.min(3, index))];
+
+        // Opaque slate/indigo face so the cards remain readable against the bright sunset.
         paint.setShader(new android.graphics.LinearGradient(0, 0, width, height,
-                new int[] {0xF21A2434, 0xF20E1825, 0xF2261B32},
+                new int[] {0xFF526985, 0xFF30445F, 0xFF3D4169},
                 null, android.graphics.Shader.TileMode.CLAMP));
         canvas.drawRoundRect(new android.graphics.RectF(3, 3, width - 3, height - 3),
-                15, 15, paint);
+                22, 22, paint);
         paint.setShader(null);
-        paint.setStyle(android.graphics.Paint.Style.STROKE);
-        paint.setStrokeWidth(3f);
+
+        paint.setStyle(android.graphics.Paint.Style.FILL);
+        paint.setColor(0x663A244E);
+        canvas.drawRoundRect(new android.graphics.RectF(12, 12, width - 12, 76),
+                15, 15, paint);
         paint.setColor(accent);
+        canvas.drawCircle(width / 2f, 43f, 25f, paint);
+        paint.setColor(0xFF24334A);
+        paint.setTypeface(android.graphics.Typeface.create("sans-serif", android.graphics.Typeface.BOLD));
+        paint.setTextAlign(android.graphics.Paint.Align.CENTER);
+        paint.setTextSize(29f);
+        String[] glyphs = {"M", "S", "R", "W"};
+        canvas.drawText(glyphs[Math.max(0, Math.min(3, index))], width / 2f, 53f, paint);
+
+        paint.setColor(accent);
+        paint.setStyle(android.graphics.Paint.Style.STROKE);
+        paint.setStrokeWidth(5f);
         canvas.drawRoundRect(new android.graphics.RectF(4, 4, width - 4, height - 4),
-                14, 14, paint);
+                20, 20, paint);
         paint.setStyle(android.graphics.Paint.Style.FILL);
         paint.setTypeface(android.graphics.Typeface.create("sans-serif", android.graphics.Typeface.BOLD));
         paint.setTextAlign(android.graphics.Paint.Align.CENTER);
-        paint.setTextSize(25f);
-        paint.setColor(0xFFF5FAFF);
-        canvas.drawText(english, width / 2f, 48f, paint);
-        paint.setTextSize(20f);
-        paint.setColor(accent);
-        canvas.drawText(arabic, width / 2f, 77f, paint);
+        paint.setColor(0xFFFFFFFF);
+        paint.setTextSize(english.length() > 12 ? 20f : 26f);
+        canvas.drawText(english, width / 2f, 105f, paint);
+        paint.setTextSize(21f);
+        paint.setColor(0xFFE9E2FF);
+        canvas.drawText(arabic, width / 2f, 133f, paint);
         paint.setTextSize(18f);
-        paint.setColor(0xFFCDDAE7);
-        canvas.drawText(entries.length + " ITEMS", width / 2f, 109f, paint);
+        paint.setColor(0xFFFFFFFF);
+        canvas.drawText("عدد العناصر: " + entries.length, width / 2f, 159f, paint);
+
         paint.setTextAlign(android.graphics.Paint.Align.LEFT);
-        paint.setTextSize(13f);
+        paint.setTextSize(12f);
         paint.setTypeface(android.graphics.Typeface.create("sans-serif", android.graphics.Typeface.NORMAL));
-        paint.setColor(0xFFB9C8D8);
+        paint.setColor(0xFFE0EAF7);
         if (entries.length == 0) {
-            canvas.drawText("فارغ حاليًا", 15f, 143f, paint);
+            canvas.drawText("لا توجد ملفات في هذا القسم", 17f, 194f, paint);
         } else {
             String first = entries[0].getName();
-            if (first.length() > 28) first = first.substring(0, 25) + "...";
-            canvas.drawText(first, 15f, 140f, paint);
+            while (paint.measureText(first) > width - 34 && first.length() > 8) {
+                first = first.substring(0, first.length() - 4) + "...";
+            }
+            canvas.drawText(first, 17f, 190f, paint);
             if (entries.length > 1) {
                 String second = entries[1].getName();
-                if (second.length() > 28) second = second.substring(0, 25) + "...";
-                canvas.drawText(second, 15f, 159f, paint);
+                while (paint.measureText(second) > width - 34 && second.length() > 8) {
+                    second = second.substring(0, second.length() - 4) + "...";
+                }
+                canvas.drawText(second, 17f, 208f, paint);
             }
         }
         return bitmap;
@@ -1458,11 +1479,16 @@ public class MainActivity extends Activity {
         tvDockProfile.setText(currentProfileDisplayName());
         tvDockProfile.setContentDescription("البروفايل الحالي: " + currentProfileDisplayName()
                 + ". اضغط للتبديل بين البروفايلات.");
-        String account = prefs.getString(PREF_SELECTED_OFFLINE_ACCOUNT, "Player");
-        tvDockAccount.setText("Offline: " + account + "  •  حسابك الحالي");
+        String account = prefs.getString(PREF_SELECTED_OFFLINE_ACCOUNT, "").trim();
+        tvDockAccount.setText(account.isEmpty() || "Player".equalsIgnoreCase(account)
+                ? "Offline • لم يتم اختيار اسم لاعب" : "Offline: " + account + "  •  حسابك الحالي");
         tvDockAccount.setTextColor(profileAccentColor());
-        if (tvLobbyPlayerName != null) tvLobbyPlayerName.setText(account);
-        if (tvLobbyGreeting != null) tvLobbyGreeting.setText("أهلاً يا " + account);
+        boolean realPlayerName = !account.isEmpty() && !"Player".equalsIgnoreCase(account);
+        if (tvLobbyPlayerName != null) {
+            tvLobbyPlayerName.setText(realPlayerName ? account : "");
+            tvLobbyPlayerName.setVisibility(realPlayerName ? View.VISIBLE : View.GONE);
+        }
+        if (tvLobbyGreeting != null) tvLobbyGreeting.setText("مرحبًا بك في عالمك");
     }
 
     private void applyLoaderAccent() {
