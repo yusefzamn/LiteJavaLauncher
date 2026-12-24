@@ -330,12 +330,17 @@ jobs:
               "vm_args.nOptions = option_count;",
               '"-Dorg.lwjgl.util.Debug=true"',
               '"-Dorg.lwjgl.util.DebugLoader=true"',
+              '"-Dorg.lwjgl.util.DebugFunctions=true"',
               "PojavExec class-loader check:",
+              "#ifndef NDEBUG\\n    opts[option_count].optionString = \\"-verbose:gc\\";",
+              "#ifndef NDEBUG\\n    /* Keep LWJGL loader diagnostics available in debug builds only. */",
+              "#ifndef NDEBUG\\n    pthread_t watchdog;",
+              '#else\\n    report("VM_DIAG watchdog disabled for non-debug build");\\n#endif',
           ]
           missing_native = [needle for needle in native_checks if needle not in native_bridge]
           if missing_assets or missing_checks or missing_native:
               raise SystemExit(
-                  "LWJGL/Fabric Android classpath guard failed; assets="
+                  "LWJGL/Fabric Android classpath/diagnostics guard failed; assets="
                   + repr(missing_assets) + " Java=" + repr(missing_checks)
                   + " native=" + repr(missing_native)
               )
