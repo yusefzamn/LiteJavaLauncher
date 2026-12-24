@@ -149,6 +149,7 @@
 
                 <TextView
                     android:id="@+id/tvDashboardProfile"
+                    android:contentDescription="نشاط الجهاز والرام المستخدم من إجمالي الذاكرة"
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
                     android:layout_marginTop="7dp"
@@ -310,7 +311,7 @@
 
             <LinearLayout android:id="@+id/versionProfileRow" android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="10dp" android:orientation="horizontal" android:gravity="center_vertical" android:layoutDirection="rtl">
 <Button android:id="@+id/btnDockProfileDetails" android:layout_width="46dp" android:layout_height="48dp" android:background="@drawable/bg_btn_secondary" android:text="⚙" android:textColor="#D8F8DE" android:textSize="18sp" android:textAllCaps="false" android:contentDescription="إعدادات اللانشر" />
-<Button android:id="@+id/btnDockProfilePicker" android:layout_width="46dp" android:layout_height="48dp" android:layout_marginRight="6dp" android:background="@drawable/bg_btn_secondary" android:text="▼" android:textColor="#D8F8DE" android:textSize="14sp" android:textAllCaps="false" android:contentDescription="اختيار إصدار Minecraft" />
+<Button android:id="@+id/btnDockProfilePicker" android:layout_width="46dp" android:layout_height="48dp" android:layout_marginRight="6dp" android:background="@drawable/bg_btn_secondary" android:text="▼" android:textColor="#D8F8DE" android:textSize="14sp" android:textAllCaps="false" android:contentDescription="إدارة إصدارات Minecraft" />
 <AutoCompleteTextView
                 android:id="@+id/versionPicker"
                 android:contentDescription="الإصدار الذي سيتم تشغيله"
