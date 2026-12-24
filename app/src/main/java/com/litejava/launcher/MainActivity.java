@@ -3279,6 +3279,7 @@ public class MainActivity extends Activity {
                         CosmeticLibraryManager.SKINS.equals(category) ? "skins" : "capes");
                 String next = root.optString("next", "");
                 if (next.equals("null")) next = "";
+                final String nextPageUrl = next;
                 postToUi(() -> {
                     if (request != cosmeticCatalogRequestSequence || currentPage != PAGE_LIBRARY
                             || !category.equals(openCosmeticCatalogType)
@@ -3349,9 +3350,9 @@ public class MainActivity extends Activity {
                         rowParams.bottomMargin = uiDp(8);
                         results.addView(row, rowParams);
                     }
-                    cosmeticCatalogNextUrl = next;
-                    cosmeticCatalogHasMore = !next.isEmpty()
-                            && isSafeCosmeticCatalogPageUrl(next, category);
+                    cosmeticCatalogNextUrl = nextPageUrl;
+                    cosmeticCatalogHasMore = !nextPageUrl.isEmpty()
+                            && isSafeCosmeticCatalogPageUrl(nextPageUrl, category);
                     status.setText("النتائج: " + root.optInt("total", results.getChildCount())
                             + " • تم تحميل " + results.getChildCount()
                             + (cosmeticCatalogHasMore ? " • اسحب لأسفل لعرض المزيد" : " • وصلنا لآخر النتائج"));
