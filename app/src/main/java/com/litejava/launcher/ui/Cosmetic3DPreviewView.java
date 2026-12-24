@@ -28,7 +28,8 @@ public final class Cosmetic3DPreviewView extends GLSurfaceView {
         setEGLContextClientVersion(2);
         setEGLConfigChooser(8, 8, 8, 8, 16, 0);
         getHolder().setFormat(android.graphics.PixelFormat.TRANSLUCENT);
-        setPreserveEGLContextOnPause(true);
+        // Release GPU textures/buffers when the launcher is backgrounded for Minecraft.
+        setPreserveEGLContextOnPause(false);
         renderer = new PreviewRenderer(bitmap, cape);
         setRenderer(renderer);
         setRenderMode(RENDERMODE_CONTINUOUSLY);
