@@ -1,6 +1,9 @@
 name: Build Debug APK
 
 on:
+  pull_request:
+    branches:
+      - main
   push:
     branches:
       - main
@@ -16,6 +19,7 @@ on:
       - feat/pojav-resolution-scaling
       - perf/input-queue-latency
       - fix/fabric-arm64-lwjgl-classloader
+      - feat/versioned-mods-download-progress
   workflow_dispatch:
 
 jobs:
@@ -191,7 +195,12 @@ jobs:
               ],
               "app/src/main/cpp/jvm_bridge.c": [
                   "type == 6 && g_touch.count > 0", "last->type == 6",
-                  "Never merge across key, button, or focus events"
+                  "Never merge across key, button, or focus events",
+                  "open(g_log, O_WRONLY | O_CREAT | O_APPEND, 0644)",
+                  "dup2(fd, 1)", "dup2(fd, 2)"
+              ],
+              "app/src/main/java/com/litejava/launcher/jvm/JvmBridge.java": [
+                  '"LiteJavaLauncher/jvm.log"'
               ],
               "app/src/main/cpp/glfw_android.c": [
                   "avgFPS=%.1f avgFrameMs=%.2f worstFrameMs=%.2f",
@@ -326,7 +335,7 @@ jobs:
           ]
           missing_checks = [needle for needle in checks if needle not in bridge]
           native_checks = [
-              "JavaVMOption opts[26];",
+              "JavaVMOption opts[27];",
               '"-Dfabric.systemLibraries=%s"',
               "vm_args.nOptions = option_count;",
               '"-Dorg.lwjgl.util.Debug=true"',
@@ -337,6 +346,8 @@ jobs:
               'report("VM_DIAG watchdog disabled for normal launch");',
               "pthread_t watchdog;",
               "PojavExec class-loader check:",
+              '"-Dfabric.modsFolder="',
+              '"-Dloader.modsDir="',
           ]
           missing_native = [needle for needle in native_checks if needle not in native_bridge]
           if missing_assets or missing_checks or missing_native:

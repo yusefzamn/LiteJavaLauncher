@@ -324,8 +324,9 @@ GLFW_EXPORT GLFWwindow *glfwGetCurrentContext(void) {
     return g_current;
 }
 
-/* Lightweight frame pacing metrics: one monotonic clock read per swap,
- * arithmetic on the render thread, and a single log line every 10 seconds. */
+/* Lightweight frame pacing metrics: one monotonic clock read per completed swap,
+ * arithmetic on the render thread, and one flushed log line every 10 seconds.
+ * start_once() redirects stdout to the selected LiteJavaLauncher/jvm.log file. */
 static uint64_t perf_now_ns(void) {
     struct timespec now;
     clock_gettime(CLOCK_MONOTONIC, &now);
@@ -333,53 +334,47 @@ static uint64_t perf_now_ns(void) {
 }
 
 static uint64_t perf_window_start_ns;
-static uint64_t perf_previous_frame_ns;
+static uint64_t perf_previous_frame_swap_ns;
 static uint64_t perf_frame_count;
-static uint64_t perf_interval_count;
 static uint64_t perf_interval_total_ns;
 static uint64_t perf_worst_frame_ns;
 
-static void record_frame_metrics(uint64_t frame_start_ns) {
+static void record_frame_metrics(uint64_t frame_swap_ns) {
     if (perf_window_start_ns == 0) {
-        perf_window_start_ns = frame_start_ns;
-        perf_previous_frame_ns = frame_start_ns;
-        perf_frame_count = 0;
-        perf_interval_count = 0;
-        perf_interval_total_ns = 0;
-        perf_worst_frame_ns = 0;
+        perf_window_start_ns = frame_swap_ns;
+        perf_previous_frame_swap_ns = frame_swap_ns;
+        return;
     }
 
-    uint64_t frame_ns = frame_start_ns >= perf_previous_frame_ns
-            ? frame_start_ns - perf_previous_frame_ns : 0;
-    perf_previous_frame_ns = frame_start_ns;
-    perf_frame_count++;
+    /* Measure frame pacing at completed EGL buffer swaps, including render work
+     * and scheduler/vsync waits between two completed frames. */
+    uint64_t frame_ns = frame_swap_ns >= perf_previous_frame_swap_ns
+            ? frame_swap_ns - perf_previous_frame_swap_ns : 0;
+    perf_previous_frame_swap_ns = frame_swap_ns;
     if (frame_ns > 0) {
-        perf_interval_count++;
+        perf_frame_count++;
         perf_interval_total_ns += frame_ns;
         if (frame_ns > perf_worst_frame_ns)
             perf_worst_frame_ns = frame_ns;
     }
 
-    uint64_t elapsed_ns = frame_start_ns - perf_window_start_ns;
+    uint64_t elapsed_ns = frame_swap_ns - perf_window_start_ns;
     if (elapsed_ns >= 10000000000ULL) {
-        double fps = (double) perf_frame_count * 1000000000.0
-                / (double) elapsed_ns;
-        double average_frame_ms = perf_interval_count
-                ? (double) perf_interval_total_ns
-                    / (double) perf_interval_count / 1000000.0 : 0.0;
+        double avg_fps = perf_frame_count > 0
+                ? (double) perf_frame_count * 1000000000.0 / (double) elapsed_ns : 0.0;
+        double avg_frame_ms = perf_frame_count > 0
+                ? (double) perf_interval_total_ns / (double) perf_frame_count / 1000000.0 : 0.0;
         double worst_frame_ms = (double) perf_worst_frame_ns / 1000000.0;
-        /* JVM stdout/stderr are redirected to the selected jvm.log by
-         * jvm_bridge.c. Flush this single line so it is immediately visible. */
+
         fprintf(stdout,
                 "[PERF] LWJGL3 10s stats: avgFPS=%.1f avgFrameMs=%.2f worstFrameMs=%.2f frames=%llu windowMs=%.0f\n",
-                fps, average_frame_ms, worst_frame_ms,
+                avg_fps, avg_frame_ms, worst_frame_ms,
                 (unsigned long long) perf_frame_count,
                 (double) elapsed_ns / 1000000.0);
         fflush(stdout);
 
-        perf_window_start_ns = frame_start_ns;
+        perf_window_start_ns = frame_swap_ns;
         perf_frame_count = 0;
-        perf_interval_count = 0;
         perf_interval_total_ns = 0;
         perf_worst_frame_ns = 0;
     }
@@ -389,7 +384,6 @@ GLFW_EXPORT void glfwSwapBuffers(GLFWwindow *w) {
     if (w == NULL) return;
     EGLBoolean swapped = eglSwapBuffers(g_dpy, w->surf);
     if (!swapped) log_egl_error("eglSwapBuffers");
-    /* Timestamp completed swaps, so each interval is measured at buffer swap. */
     uint64_t frame_swap_ns = perf_now_ns();
     record_frame_metrics(frame_swap_ns);
 }

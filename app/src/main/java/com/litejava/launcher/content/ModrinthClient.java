@@ -32,6 +32,9 @@ import java.util.zip.ZipFile;
  * All downloads are hash-verified and staged before being moved into a profile.
  */
 public final class ModrinthClient {
+    public interface ProgressListener {
+        void onProgress(String fileName, long downloadedBytes, long totalBytes);
+    }
     private static final String API = "https://api.modrinth.com/v2";
     private static final String USER_AGENT =
             "yusefzamn/LiteJavaLauncher/2.0.0 (https://github.com/yusefzamn/LiteJavaLauncher)";
@@ -129,6 +132,13 @@ public final class ModrinthClient {
     public static List<String> installVersion(JSONObject version, File targetDirectory,
                                                String contentType, String loader,
                                                String gameVersion) throws IOException {
+        return installVersion(version, targetDirectory, contentType, loader, gameVersion, null);
+    }
+
+    public static List<String> installVersion(JSONObject version, File targetDirectory,
+                                               String contentType, String loader,
+                                               String gameVersion, ProgressListener progressListener)
+            throws IOException {
         if (version == null) throw new IOException("مفيش إصدار محدد للتثبيت.");
         String expectedExtension = extensionFor(contentType);
         if (targetDirectory == null) throw new IOException("مجلد المحتوى غير محدد.");
@@ -186,7 +196,7 @@ public final class ModrinthClient {
                         || !staging.equals(stagedFile.getCanonicalFile().getParentFile())) {
                     throw new IOException("مسار ملف Modrinth المؤقت غير آمن.");
                 }
-                downloadAndVerify(metadata, stagedFile);
+                downloadAndVerify(metadata, stagedFile, progressListener);
                 long actualSize = stagedFile.length();
                 if (expectedSize >= 0L && actualSize != expectedSize) {
                     throw new IOException("حجم الملف بعد التنزيل مش مطابق لبيانات Modrinth.");
@@ -297,8 +307,12 @@ public final class ModrinthClient {
             if (dependency == null || !"required".equals(dependency.optString("dependency_type"))) {
                 continue;
             }
-            String exactVersionId = dependency.optString("version_id", "");
-            String projectId = dependency.optString("project_id", "");
+            String exactVersionId = dependency.isNull("version_id")
+                    ? "" : dependency.optString("version_id", "");
+            String projectId = dependency.isNull("project_id")
+                    ? "" : dependency.optString("project_id", "");
+            if ("null".equalsIgnoreCase(exactVersionId)) exactVersionId = "";
+            if ("null".equalsIgnoreCase(projectId)) projectId = "";
             JSONObject compatible;
             if (!exactVersionId.isEmpty()) {
                 compatible = getVersionById(exactVersionId);
@@ -401,7 +415,8 @@ public final class ModrinthClient {
         return expected.equalsIgnoreCase(toHex(digest.digest()));
     }
 
-    private static void downloadAndVerify(JSONObject metadata, File destination) throws IOException {
+    private static void downloadAndVerify(JSONObject metadata, File destination,
+                                          ProgressListener progressListener) throws IOException {
         String address = metadata.optString("url", "");
         URL parsed;
         try {
@@ -452,6 +467,8 @@ public final class ModrinthClient {
             MessageDigest sha512 = digest("SHA-512");
             MessageDigest sha1 = digest("SHA-1");
             long total = 0L;
+            long lastProgressAt = 0L;
+            String progressName = metadata.optString("filename", destination.getName());
             try (InputStream input = connection.getInputStream();
                  FileOutputStream output = new FileOutputStream(destination)) {
                 byte[] buffer = new byte[32768];
@@ -462,12 +479,22 @@ public final class ModrinthClient {
                     sha512.update(buffer, 0, count);
                     sha1.update(buffer, 0, count);
                     output.write(buffer, 0, count);
+                    long now = System.currentTimeMillis();
+                    if (progressListener != null && (now - lastProgressAt >= 150L
+                            || (responseLength > 0 && total >= responseLength))) {
+                        progressListener.onProgress(progressName, total, responseLength);
+                        lastProgressAt = now;
+                    }
                 }
                 output.flush();
                 output.getFD().sync();
             }
             if (responseLength >= 0L && total != responseLength) {
                 throw new IOException("التنزيل لم يكتمل.");
+            }
+            if (progressListener != null) {
+                progressListener.onProgress(progressName, total,
+                        responseLength >= 0L ? responseLength : total);
             }
             String actual512 = toHex(sha512.digest());
             String actual1 = toHex(sha1.digest());

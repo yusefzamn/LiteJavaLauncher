@@ -17,6 +17,7 @@ public final class MinecraftInstaller {
     public interface Listener {
         void onProgress(String message);
         default void onFileProgress(String fileName, int percent) { }
+        default void onDownloadProgress(String fileName, long downloadedBytes, long totalBytes) { }
     }
     public static final String MANIFEST = "https://piston-meta.mojang.com/mc/game/version_manifest_v2.json";
     private static final int MAX_JSON_BYTES = 32 * 1024 * 1024;
@@ -34,7 +35,7 @@ public final class MinecraftInstaller {
             else if ("quilt".equals(type)) label = "Quilt";
             else if ("forge".equals(type)) label = "Forge";
             else if ("neoforge".equals(type)) label = "NeoForge";
-            else if ("release".equals(type)) label = "إصدار رسمي";
+            else if ("release".equals(type)) label = "Release";
             else if ("snapshot".equals(type)) label = "Snapshot";
             else if ("old_beta".equals(type)) label = "Beta قديم";
             else if ("old_alpha".equals(type)) label = "Alpha قديم";
@@ -651,6 +652,7 @@ public final class MinecraftInstaller {
             connection = open(url);
             int expectedLength = connection.getContentLength();
             long downloadedBytes = 0L;
+            long lastProgressAt = 0L;
             int lastReported = -1;
             try (InputStream in = new BufferedInputStream(connection.getInputStream());
                  FileOutputStream rawOutput = new FileOutputStream(temp, false)) {
@@ -660,6 +662,13 @@ public final class MinecraftInstaller {
                 while ((count = in.read(buffer)) != -1) {
                     out.write(buffer, 0, count);
                     downloadedBytes += count;
+                    long now = System.currentTimeMillis();
+                    if (listener != null && (now - lastProgressAt >= 150L
+                            || (expectedLength > 0 && downloadedBytes >= expectedLength))) {
+                        listener.onDownloadProgress(safeTarget.getName(), downloadedBytes,
+                                expectedLength > 0 ? expectedLength : -1L);
+                        lastProgressAt = now;
+                    }
                     if (listener != null && expectedLength > 0) {
                         int percent = (int) Math.min(100L,
                                 downloadedBytes * 100L / expectedLength);
@@ -696,6 +705,8 @@ public final class MinecraftInstaller {
                         renameError);
             }
             installed = true;
+            if (listener != null) listener.onDownloadProgress(safeTarget.getName(),
+                    downloadedBytes, expectedLength > 0 ? expectedLength : downloadedBytes);
             if (expectedSha1 != null && !expectedSha1.isEmpty()) {
                 verifiedDownloads.setProperty(expectedSha1,
                         safeTarget.length() + ":" + safeTarget.lastModified());
