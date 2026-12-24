@@ -6384,8 +6384,9 @@ public class MainActivity extends Activity {
     }
 
     @Override protected void onPause() {
-        super.onPause();
+        pauseCosmetic3DViews();
         saveOfflinePlayerName();
+        super.onPause();
     }
 
     @Override protected void onDestroy() {
@@ -6400,11 +6401,6 @@ public class MainActivity extends Activity {
         for (Cosmetic3DPreviewView view : new ArrayList<>(cosmetic3DViews)) {
             try { view.onPause(); } catch (Exception ignored) { }
         }
-    }
-
-    @Override protected void onPause() {
-        pauseCosmetic3DViews();
-        super.onPause();
     }
 
     @Override protected void onResume() {
