@@ -374,11 +374,19 @@ jobs:
               "elapsed_ns >= 10000000000ULL",
               "avgFPS=%.1f avgFrameMs=%.2f worstFrameMs=%.2f",
               "perf_worst_frame_ns",
-              "record_frame_metrics(frame_start_ns)",
+              "fprintf(stdout,",
+              "[PERF] LWJGL3 10s stats:",
+              "fflush(stdout)",
+              "record_frame_metrics(frame_swap_ns)",
           ]:
               if needle not in perf_section:
                   raise SystemExit("Missing lightweight 10-second frame metrics: " + needle)
-          for forbidden in ["glGetIntegerv(", "glIsEnabled(", "eglQuerySurface(",
+          swap_body = glfw[glfw.index("GLFW_EXPORT void glfwSwapBuffers"):glfw.index("GLFW_EXPORT void glfwSwapInterval")]
+          if not (swap_body.index("eglSwapBuffers") < swap_body.index("perf_now_ns()")
+                  < swap_body.index("record_frame_metrics(frame_swap_ns)")):
+              raise SystemExit("Frame timing must be sampled after each EGL buffer swap")
+          for forbidden in ["__android_log_print(ANDROID_LOG_INFO, \"litejava-perf\"",
+                            "glGetIntegerv(", "glIsEnabled(", "eglQuerySurface(",
                             "perf_touch_motion_events", "perf_previous_viewport"]:
               if forbidden in perf_section:
                   raise SystemExit("Heavy render-state probe remains in frame metrics: " + forbidden)
