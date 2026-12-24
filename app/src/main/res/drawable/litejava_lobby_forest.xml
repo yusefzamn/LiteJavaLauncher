@@ -1,0 +1,61 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="1600dp"
+    android:height="900dp"
+    android:viewportWidth="1600"
+    android:viewportHeight="900">
+    <path android:fillColor="#07130E" android:pathData="M0,0h1600v900h-1600z" />
+    <path android:fillColor="#091A12" android:pathData="M0,0h1600v180h-1600z" />
+    <path android:fillColor="#0B2016" android:pathData="M0,180h1600v180h-1600z" />
+    <path android:fillColor="#0C2418" android:pathData="M0,360h1600v180h-1600z" />
+    <path android:fillColor="#0C2116" android:pathData="M0,540h1600v180h-1600z" />
+    <path android:fillColor="#08170F" android:pathData="M0,720h1600v180h-1600z" />
+
+    <!-- Quiet night sky and squared stars -->
+    <path android:fillColor="#B5D7B4" android:pathData="M180,126h5v5h-5zM310,80h4v4h-4zM478,172h4v4h-4zM690,92h5v5h-5zM884,142h4v4h-4zM1370,96h5v5h-5zM1490,215h4v4h-4zM1248,270h3v3h-3zM1040,78h3v3h-3z" />
+    <path android:fillColor="#2B563A" android:pathData="M1138,96h150v150h-150z" />
+    <path android:fillColor="#3B7048" android:pathData="M1150,108h126v126h-126z" />
+    <path android:fillColor="#D5D59A" android:pathData="M1160,118h106v106h-106z" />
+    <path android:fillColor="#C3D093" android:pathData="M1172,130h82v82h-82z" />
+    <path android:fillColor="#0C2418" android:pathData="M1218,130h36v82h-36z" />
+    <path android:fillColor="#D5D59A" android:pathData="M1190,145h14v14h-14zM1224,178h14v14h-14z" />
+
+    <!-- Distant blocky ridge -->
+    <path android:fillColor="#123321" android:pathData="M0,522l110,-56 76,26 90,-108 64,40 93,-70 90,67 84,-35 114,87 90,-26 104,68 108,-55 92,34 120,-67 115,58 99,-31 55,29v417h-1600z" />
+    <path android:fillColor="#17412A" android:pathData="M0,600l126,-52 92,28 92,-68 94,32 82,-38 99,74 80,-19 101,50 105,-45 88,25 102,-62 99,55 102,-26 138,68v278h-1600z" />
+    <path android:fillColor="#102D1E" android:pathData="M0,680l160,-48 88,23 108,-54 91,36 120,-25 110,51 110,-29 90,44 104,-49 112,30 94,-35 124,48 89,-18v246h-1600z" />
+
+    <!-- Far forest: squared pine crowns -->
+    <path android:fillColor="#0A2116" android:pathData="M68,422h32v112h-32zM26,436h116v30h-116zM42,405h84v31h-84zM58,376h52v29h-52z" />
+    <path android:fillColor="#0D2A1B" android:pathData="M218,454h26v98h-26zM174,454h114v27h-114zM190,425h82v29h-82zM206,398h50v27h-50z" />
+    <path android:fillColor="#0A2116" android:pathData="M1378,430h34v122h-34zM1330,442h132v31h-132zM1348,410h96v32h-96zM1368,380h56v30h-56z" />
+    <path android:fillColor="#0D2A1B" android:pathData="M1518,462h30v100h-30zM1470,465h126v29h-126zM1488,435h90v30h-90zM1507,407h52v28h-52z" />
+
+    <!-- Soft clearing path -->
+    <path android:fillColor="#163B29" android:pathData="M650,594l112,-18 132,27 92,67 40,86 -68,144h-350l42,-121 58,-90z" />
+    <path android:fillColor="#1B4932" android:pathData="M770,635l115,9 82,57 40,70 -56,129h-235l46,-124 42,-73z" />
+    <path android:fillColor="#214F36" android:pathData="M838,687h95l63,62 -37,151h-176l33,-129z" />
+    <path android:fillColor="#102C1E" android:pathData="M0,780h1600v120h-1600z" />
+    <path android:fillColor="#143522" android:pathData="M0,768h390v28h-390zM1100,748h500v34h-500zM520,834h240v22h-240zM930,818h230v25h-230z" />
+
+    <!-- Foreground trees frame the character and the play card -->
+    <path android:fillColor="#06120C" android:pathData="M0,0h190v900h-190zM1400,0h200v900h-200z" />
+    <path android:fillColor="#0A1D13" android:pathData="M0,100h250v40h-250zM0,180h205v44h-205zM0,272h160v42h-160zM0,362h122v45h-122zM0,470h90v40h-90z" />
+    <path android:fillColor="#0A1D13" android:pathData="M1380,110h220v42h-220zM1415,205h185v42h-185zM1450,298h150v44h-150zM1482,390h118v42h-118zM1510,490h90v42h-90z" />
+    <path android:fillColor="#102A1B" android:pathData="M54,50h45v190h-45zM18,80h118v42h-118zM34,34h86v46h-86zM72,0h16v45h-16z" />
+    <path android:fillColor="#123321" android:pathData="M98,178h36v208h-36zM55,218h122v44h-122zM72,178h90v40h-90z" />
+    <path android:fillColor="#102A1B" android:pathData="M1514,28h50v210h-50zM1470,70h138v44h-138zM1488,30h104v40h-104zM1530,0h18v34h-18z" />
+    <path android:fillColor="#123321" android:pathData="M1450,190h40v220h-40zM1410,230h124v46h-124zM1428,190h90v40h-90z" />
+
+    <!-- Low voxel shrubs -->
+    <path android:fillColor="#0D281A" android:pathData="M0,650h170v50h-170zM90,612h112v38h-112zM220,700h145v48h-145zM1270,650h180v50h-180zM1400,610h130v40h-130zM1150,704h190v47h-190z" />
+    <path android:fillColor="#17412A" android:pathData="M36,628h68v22h-68zM274,681h54v19h-54zM1312,628h76v22h-76zM1460,690h63v18h-63z" />
+
+    <!-- Small fireflies and lantern light -->
+    <path android:fillColor="#D7C88A" android:pathData="M370,438h8v8h-8zM538,584h6v6h-6zM1054,478h7v7h-7zM1220,570h6v6h-6zM880,350h5v5h-5zM292,534h5v5h-5z" />
+    <path android:fillColor="#7D9E5F" android:pathData="M390,454h3v8h-3zM1059,490h3v8h-3zM1224,581h3v7h-3z" />
+
+    <!-- Subtle ground tiles -->
+    <path android:fillColor="#1A3D29" android:pathData="M0,824h250v16h-250zM275,855h180v14h-180zM1190,846h220v16h-220zM1450,812h150v18h-150z" />
+    <path android:fillColor="#07110B" android:pathData="M0,880h1600v20h-1600z" />
+</vector>
