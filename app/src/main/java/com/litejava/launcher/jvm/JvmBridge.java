@@ -771,6 +771,10 @@ private static void installLibGl(Context context, File destDir) throws Exception
             if (sdl3) setSdl3RendererEnvironment(tempDir);
             else setGl4esEnv(context, tempDir, lwjgl3);
 
+            // Diagnostics are opt-in only. Clear any stale process value so normal
+            // launches never inherit the VM watchdog or verbose LWJGL/GC logging.
+            android.system.Os.unsetenv("LITEJAVA_DEBUG_DIAGNOSTICS");
+
             // Fabric Knot may define its own loader. Make the exact Android LWJGL
             // jars visible as system libraries so Knot and GLFW share one class loader.
             String fabricSystemLibraries = buildFabricSystemLibraries(
