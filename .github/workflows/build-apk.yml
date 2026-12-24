@@ -273,6 +273,26 @@ jobs:
           print("Verified: automatic Java selection uses Mojang metadata and supports Java 8/17/21/25.")
           PY
 
+      - name: Fetch pinned LWJGL 3.3.3 jemalloc Java module
+        run: |
+          python3 - <<'PY'
+          import hashlib
+          import urllib.request
+          from pathlib import Path
+
+          url = "https://libraries.minecraft.net/org/lwjgl/lwjgl-jemalloc/3.3.3/lwjgl-jemalloc-3.3.3.jar"
+          expected_size = 43896
+          expected_sha1 = "b543467b7ff3c6920539a88ee602d34098628be5"
+          target = Path("app/src/main/assets/lwjgl3/lwjgl-jemalloc.jar")
+          data = urllib.request.urlopen(url, timeout=60).read()
+          actual_sha1 = hashlib.sha1(data).hexdigest()
+          if len(data) != expected_size or actual_sha1 != expected_sha1:
+              raise SystemExit(f"Invalid LWJGL jemalloc 3.3.3 artifact: {len(data)} bytes / {actual_sha1}")
+          target.parent.mkdir(parents=True, exist_ok=True)
+          target.write_bytes(data)
+          print(f"Verified pinned LWJGL jemalloc 3.3.3: {len(data)} bytes / {actual_sha1}")
+          PY
+
       - name: Verify complete matching LWJGL 3.3.3 Java classpath
         run: |
           python3 - <<'PY'
@@ -287,6 +307,7 @@ jobs:
               "lwjgl-openal.jar",
               "lwjgl-stb.jar",
               "lwjgl-freetype.jar",
+              "lwjgl-jemalloc.jar",
           ]
           missing_assets = [name for name in required if not (assets / name).is_file()]
           checks = [
@@ -325,8 +346,8 @@ jobs:
               "lwjgl.jar": ["org/lwjgl/system/MemoryUtil.class"],
               "lwjgl-3.3.3-merged-modules.jar": [
                   "org/lwjgl/glfw/GLFW.class",
-                  "org/lwjgl/system/jemalloc/JEmalloc.class",
               ],
+              "lwjgl-jemalloc.jar": ["org/lwjgl/system/jemalloc/JEmalloc.class"],
               "lwjgl-openal.jar": ["org/lwjgl/openal/AL.class"],
               "lwjgl-stb.jar": ["org/lwjgl/stb/STBImage.class"],
               "lwjgl-freetype.jar": ["org/lwjgl/util/freetype/FreeType.class"],
