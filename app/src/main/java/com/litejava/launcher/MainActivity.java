@@ -966,7 +966,10 @@ public class MainActivity extends Activity {
         if (navAccounts != null) navAccounts.setOnClickListener(v -> showOfflineAccountsDialog());
         if (tvDockProfile != null) tvDockProfile.setOnClickListener(v -> showProfileQuickPicker());
         if (btnDockProfilePicker != null) btnDockProfilePicker.setOnClickListener(v -> showVersionManagerDialog());
-        if (btnDockProfileDetails != null) btnDockProfileDetails.setOnClickListener(v -> showLauncherPage(PAGE_SETTINGS));
+        if (btnDockProfileDetails != null) {
+            btnDockProfileDetails.setContentDescription("إعدادات البروفايل الحالي");
+            btnDockProfileDetails.setOnClickListener(v -> showProfileIsolationDetails());
+        }
         navAccounts.setContentDescription("فتح حسابات Offline والتبديل بينها");
         btnContentHub.setOnClickListener(v -> {
             showLauncherPage(PAGE_CONTENT);
@@ -1061,18 +1064,43 @@ public class MainActivity extends Activity {
                 .show();
     }
 
-    private List<MinecraftInstaller.VersionInfo> findInstalledVersions() {
-        List<MinecraftInstaller.VersionInfo> result = new ArrayList<>();
-        for (MinecraftInstaller.VersionInfo version : versions) {
+    private Set<String> findInstalledVersionIds(List<MinecraftInstaller.VersionInfo> source) {
+        Set<String> installedIds = new HashSet<>();
+        if (source == null || source.isEmpty()) return installedIds;
+        for (MinecraftInstaller.VersionInfo version : source) {
+            if (version == null || version.id == null || version.id.trim().isEmpty()) continue;
             try {
                 File json = safeSharedVersionFile(version.id, ".json");
                 if (!json.isFile() || json.length() <= 0L) continue;
                 String type = version.type == null ? "" : version.type.toLowerCase(Locale.ROOT);
+                String id = version.id.toLowerCase(Locale.ROOT);
                 boolean loaderVersion = "fabric".equals(type) || "quilt".equals(type)
-                        || "forge".equals(type) || "neoforge".equals(type);
+                        || "forge".equals(type) || "neoforge".equals(type)
+                        || id.contains("fabric") || id.contains("quilt")
+                        || id.contains("forge") || id.contains("neoforge");
                 boolean hasClientJar = safeSharedVersionFile(version.id, ".jar").isFile();
-                if (loaderVersion || hasClientJar) result.add(version);
+                if (loaderVersion || hasClientJar) installedIds.add(version.id);
             } catch (Exception ignored) { }
+        }
+        return installedIds;
+    }
+
+    private List<MinecraftInstaller.VersionInfo> findInstalledVersions() {
+        Set<String> installedIds = findInstalledVersionIds(new ArrayList<>(versions));
+        List<MinecraftInstaller.VersionInfo> result = new ArrayList<>();
+        for (MinecraftInstaller.VersionInfo version : versions) {
+            if (version != null && installedIds.contains(version.id)) result.add(version);
+        }
+        return result;
+    }
+
+    private List<MinecraftInstaller.VersionInfo> versionsOfType(String type, boolean installedOnly) {
+        List<MinecraftInstaller.VersionInfo> result = new ArrayList<>();
+        Set<String> installedIds = findInstalledVersionIds(new ArrayList<>(versions));
+        for (MinecraftInstaller.VersionInfo version : versions) {
+            if (version == null || !type.equals(version.type)) continue;
+            boolean installed = installedIds.contains(version.id);
+            if (installedOnly == installed) result.add(version);
         }
         return result;
     }
@@ -1143,12 +1171,31 @@ public class MainActivity extends Activity {
         return R.drawable.ic_loader_vanilla;
     }
 
+    private boolean versionManagerLoading = false;
+
     private void showVersionManagerDialog() {
+        if (versionManagerLoading) return;
         if (versions.isEmpty()) {
             Toast.makeText(this, "جاري تجهيز قائمة الإصدارات...", Toast.LENGTH_SHORT).show();
             loadVersions();
             return;
         }
+        versionManagerLoading = true;
+        final List<MinecraftInstaller.VersionInfo> snapshot =
+                new ArrayList<>(versions);
+        Toast.makeText(this, "جاري قراءة الإصدارات المثبتة...", Toast.LENGTH_SHORT).show();
+        executor.execute(() -> {
+            final Set<String> installedIds = findInstalledVersionIds(snapshot);
+            postToUi(() -> {
+                versionManagerLoading = false;
+                if (isFinishing() || activityDestroyed) return;
+                buildVersionManagerDialog(snapshot, installedIds);
+            });
+        });
+    }
+
+    private void buildVersionManagerDialog(
+            List<MinecraftInstaller.VersionInfo> snapshot, Set<String> installedIds) {
         LinearLayout form = new LinearLayout(this);
         form.setOrientation(LinearLayout.VERTICAL);
         int pad = uiDp(16);
@@ -1156,7 +1203,25 @@ public class MainActivity extends Activity {
         ScrollView scroll = new ScrollView(this);
         scroll.addView(form);
 
-        List<MinecraftInstaller.VersionInfo> installed = findInstalledVersions();
+        List<MinecraftInstaller.VersionInfo> installed = new ArrayList<>();
+        List<MinecraftInstaller.VersionInfo> releases = new ArrayList<>();
+        List<MinecraftInstaller.VersionInfo> experimental = new ArrayList<>();
+        for (MinecraftInstaller.VersionInfo version : snapshot) {
+            if (version == null) continue;
+            boolean local = installedIds.contains(version.id);
+            if (local) {
+                installed.add(version);
+                continue;
+            }
+            if ("release".equals(version.type)) {
+                releases.add(version);
+            } else if ("snapshot".equals(version.type)
+                    || "old_beta".equals(version.type)
+                    || "old_alpha".equals(version.type)) {
+                experimental.add(version);
+            }
+        }
+
         TextView installedTitle = new TextView(this);
         installedTitle.setText("الإصدارات المثبتة على الجهاز");
         installedTitle.setTextColor(0xFFB9D4C1);
@@ -1169,16 +1234,28 @@ public class MainActivity extends Activity {
                 LinearLayout.LayoutParams.MATCH_PARENT, uiDp(48)));
         String activeId = profileString("minecraftVersion", "");
         for (int i = 0; i < installed.size(); i++) {
-            if (installed.get(i).id.equals(activeId)) { installedSpinner.setSelection(i); break; }
+            if (installed.get(i).id.equals(activeId)) {
+                installedSpinner.setSelection(i);
+                break;
+            }
         }
         Button chooseInstalled = createScreenButton("اختيار الإصدار المثبت", true, v -> {
             int pos = installedSpinner.getSelectedItemPosition();
-            if (pos >= 0 && pos < installed.size()) selectInstalledVersionForProfile(installed.get(pos));
+            if (pos >= 0 && pos < installed.size()) {
+                selectInstalledVersionForProfile(installed.get(pos));
+            }
         });
         form.addView(chooseInstalled);
+        if (installed.isEmpty()) {
+            TextView emptyInstalled = new TextView(this);
+            emptyInstalled.setText("لسه مفيش إصدارات مثبتة متاحة.");
+            emptyInstalled.setTextColor(0xFF91AA99);
+            emptyInstalled.setTextSize(11);
+            emptyInstalled.setPadding(0, uiDp(6), 0, uiDp(4));
+            form.addView(emptyInstalled);
+        }
         addPickerCardGap(form);
 
-        List<MinecraftInstaller.VersionInfo> releases = versionsOfType("release", false);
         TextView releaseTitle = new TextView(this);
         releaseTitle.setText("تثبيت إصدار جديد • من الأحدث للأقدم");
         releaseTitle.setTextColor(0xFFB9D4C1);
@@ -1196,16 +1273,6 @@ public class MainActivity extends Activity {
         form.addView(installRelease);
         addPickerCardGap(form);
 
-        List<MinecraftInstaller.VersionInfo> experimental = new ArrayList<>();
-        for (MinecraftInstaller.VersionInfo v : versions) {
-            if ("snapshot".equals(v.type) || "old_beta".equals(v.type) || "old_alpha".equals(v.type)) {
-                boolean installedAlready = false;
-                for (MinecraftInstaller.VersionInfo local : findInstalledVersions()) {
-                    if (local.id.equals(v.id)) { installedAlready = true; break; }
-                }
-                if (!installedAlready) experimental.add(v);
-            }
-        }
         TextView experimentalTitle = new TextView(this);
         experimentalTitle.setText("الإصدارات التجريبية");
         experimentalTitle.setTextColor(0xFFB9D4C1);
@@ -1218,7 +1285,9 @@ public class MainActivity extends Activity {
                 LinearLayout.LayoutParams.MATCH_PARENT, uiDp(48)));
         Button installExperimental = createScreenButton("تنزيل الإصدار التجريبي", false, v -> {
             int pos = experimentalSpinner.getSelectedItemPosition();
-            if (pos >= 0 && pos < experimental.size()) installVersionOnly(experimental.get(pos), false);
+            if (pos >= 0 && pos < experimental.size()) {
+                installVersionOnly(experimental.get(pos), false);
+            }
         });
         form.addView(installExperimental);
 
