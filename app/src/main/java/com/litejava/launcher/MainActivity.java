@@ -2552,6 +2552,7 @@ public class MainActivity extends Activity {
 
         Bitmap texture = decodeCosmeticPreview(item, 256);
         Cosmetic3DPreviewView model = new Cosmetic3DPreviewView(this, texture, cape);
+        cosmetic3DViews.add(model);
         model.setContentDescription(cape ? "معاينة كاب ثلاثية الأبعاد، اسحب للتدوير" :
                 "معاينة سكن ثلاثية الأبعاد، اسحب للتدوير");
         LinearLayout.LayoutParams modelParams = new LinearLayout.LayoutParams(uiDp(92), uiDp(108));
@@ -2597,6 +2598,7 @@ public class MainActivity extends Activity {
         panel.setOrientation(LinearLayout.VERTICAL);
         panel.setPadding(uiDp(10), uiDp(8), uiDp(10), uiDp(8));
         Cosmetic3DPreviewView preview = new Cosmetic3DPreviewView(this, texture, cape);
+        cosmetic3DViews.add(preview);
         panel.addView(preview, new LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT, uiDp(300)));
         TextView hint = new TextView(this);
@@ -2611,7 +2613,10 @@ public class MainActivity extends Activity {
                 .setView(panel)
                 .setPositiveButton("إغلاق", null)
                 .create();
-        dialog.setOnDismissListener(d -> preview.onPause());
+        dialog.setOnDismissListener(d -> {
+            preview.onPause();
+            cosmetic3DViews.remove(preview);
+        });
         dialog.show();
         preview.onResume();
     }
@@ -3034,6 +3039,8 @@ public class MainActivity extends Activity {
     // ---------- Online skins and capes catalogue ----------
 
     private void showCosmeticOnlineCatalog(String type, String initialQuery) {
+        pauseCosmetic3DViews();
+        cosmetic3DViews.clear();
         final String category = CosmeticLibraryManager.SKINS.equals(type)
                 ? CosmeticLibraryManager.SKINS : CosmeticLibraryManager.CAPES;
         openCosmeticCatalogType = category;
@@ -6299,4 +6306,24 @@ public class MainActivity extends Activity {
         imageExecutor.shutdownNow();
         super.onDestroy();
     }
+    private void pauseCosmetic3DViews() {
+        for (Cosmetic3DPreviewView view : new ArrayList<>(cosmetic3DViews)) {
+            try { view.onPause(); } catch (Exception ignored) { }
+        }
+    }
+
+    @Override protected void onPause() {
+        pauseCosmetic3DViews();
+        super.onPause();
+    }
+
+    @Override protected void onResume() {
+        super.onResume();
+        for (Cosmetic3DPreviewView view : new ArrayList<>(cosmetic3DViews)) {
+            try { view.onResume(); } catch (Exception ignored) { }
+        }
+        refreshDashboardSummary();
+    }
+
+
 }
