@@ -18,6 +18,7 @@ import android.os.Build;
 import android.os.Bundle;
 import android.provider.OpenableColumns;
 import android.view.View;
+import android.view.ViewGroup;
 import android.view.Gravity;
 import android.graphics.drawable.Drawable;
 import android.graphics.BitmapFactory;
@@ -107,6 +108,7 @@ public class MainActivity extends Activity {
     private LinearLayout modrinthSearchResults;
     private TextView modrinthSearchStatus;
     private ImageView ivSelectedLoader;
+    private final List<Cosmetic3DPreviewView> cosmetic3DViews = new ArrayList<>();
     private CosmeticLibraryManager cosmeticLibraryManager;
     private String pendingProfileExportId;
     private String pendingProfileJsonExportId;
@@ -2427,7 +2429,12 @@ public class MainActivity extends Activity {
     // ---------- Cosmetic library: offline-friendly local PNG collection ----------
 
     private void showCosmeticLibrary(String category) {
+        pauseCosmetic3DViews();
+        cosmetic3DViews.clear();
         openCosmeticCatalogType = "";
+        cosmeticCatalogNextUrl = "";
+        cosmeticCatalogHasMore = false;
+        cosmeticCatalogLoading = false;
         cosmeticCatalogRequestSequence++;
         if (libraryScreenContent == null || cosmeticLibraryManager == null) return;
         final String type = CosmeticLibraryManager.SKINS.equals(category)
@@ -3030,6 +3037,10 @@ public class MainActivity extends Activity {
         final String category = CosmeticLibraryManager.SKINS.equals(type)
                 ? CosmeticLibraryManager.SKINS : CosmeticLibraryManager.CAPES;
         openCosmeticCatalogType = category;
+        cosmeticCatalogNextUrl = "";
+        cosmeticCatalogHasMore = true;
+        cosmeticCatalogLoading = false;
+        cosmeticCatalogRequestSequence++;
         showLauncherPage(PAGE_LIBRARY);
         libraryScreenContent.removeAllViews();
         addScreenIntro(libraryScreenContent,
@@ -4971,6 +4982,8 @@ public class MainActivity extends Activity {
                         }
                         refreshLoaderInstallButtons();
                     });
+                    updateVersionBarDisplay();
+                    refreshDashboardSummary();
                     versionsLoading = false;
                     refreshLoaderInstallButtons();
                     btnRefresh.setEnabled(!busy);
