@@ -2409,6 +2409,9 @@ public class MainActivity extends Activity {
                 if (name.startsWith("net.minecraftforge:forge:")) forge = true;
             }
         }
+        String localVersionId = metadata.optString("id", "").toLowerCase(Locale.ROOT);
+        if (localVersionId.contains("neoforge")) neoForge = true;
+        else if (localVersionId.contains("forge")) forge = true;
         if (neoForge || forge) {
             if (!hasValidVanillaParent(metadata)) return "unknown";
             return neoForge ? "neoforge" : "forge";
