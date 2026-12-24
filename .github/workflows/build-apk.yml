@@ -276,7 +276,9 @@ jobs:
         run: |
           python3 - <<'PY'
           from pathlib import Path
+          import zipfile
           bridge = Path("app/src/main/java/com/litejava/launcher/jvm/JvmBridge.java").read_text()
+          native_bridge = Path("app/src/main/cpp/jvm_bridge.c").read_text()
           assets = Path("app/src/main/assets/lwjgl3")
           required = [
               "lwjgl.jar",
@@ -294,14 +296,49 @@ jobs:
               "metadataLwjglVersion(meta)",
               "List<File> bundledLwjgl",
               "jar.getAbsolutePath()",
+              'if (!bundledLwjgl.isEmpty() && libraryName.startsWith("org.lwjgl:")) continue;',
+              "buildFabricSystemLibraries(",
+              '"LITEJAVA_FABRIC_SYSTEM_LIBRARIES"',
+              "LWJGL native probe:",
           ]
           missing_checks = [needle for needle in checks if needle not in bridge]
-          if missing_assets or missing_checks:
+          native_checks = [
+              "JavaVMOption opts[26];",
+              '"-Dfabric.systemLibraries=%s"',
+              "vm_args.nOptions = option_count;",
+              '"-Dorg.lwjgl.util.Debug=true"',
+              '"-Dorg.lwjgl.util.DebugLoader=true"',
+              "PojavExec class-loader check:",
+          ]
+          missing_native = [needle for needle in native_checks if needle not in native_bridge]
+          if missing_assets or missing_checks or missing_native:
               raise SystemExit(
-                  "LWJGL classpath mismatch guard failed; assets="
-                  + repr(missing_assets) + " source=" + repr(missing_checks)
+                  "LWJGL/Fabric Android classpath guard failed; assets="
+                  + repr(missing_assets) + " Java=" + repr(missing_checks)
+                  + " native=" + repr(missing_native)
               )
-          print("Verified: LWJGL core, merged modules and Android modules are loaded from the matched 3.3.3 bundle before Mojang libraries.")
+
+          # Assert that the bundle contains the Java classes for each required
+          # module, including GLFW and jemalloc from the merged-modules archive.
+          module_classes = {
+              "lwjgl.jar": ["org/lwjgl/system/MemoryUtil.class"],
+              "lwjgl-3.3.3-merged-modules.jar": [
+                  "org/lwjgl/glfw/GLFW.class",
+                  "org/lwjgl/system/jemalloc/JEmalloc.class",
+              ],
+              "lwjgl-openal.jar": ["org/lwjgl/openal/AL.class"],
+              "lwjgl-stb.jar": ["org/lwjgl/stb/STBImage.class"],
+              "lwjgl-freetype.jar": ["org/lwjgl/util/freetype/FreeType.class"],
+          }
+          for jar_name, required_classes in module_classes.items():
+              with zipfile.ZipFile(assets / jar_name) as archive:
+                  entries = set(archive.namelist())
+              missing = [name for name in required_classes if name not in entries]
+              if missing:
+                  raise SystemExit(f"{jar_name} missing required LWJGL classes: {missing}")
+              print(f"Verified {jar_name}: " + ", ".join(required_classes))
+
+          print("Verified: Android ARM64 LWJGL modules replace Mojang desktop natives; Fabric Knot receives the same bundled jars as system libraries; GLFW and LWJGL loader classpaths are checked.")
           PY
 
       - name: Verify Android JNA classpath and Java runtime layouts
