@@ -155,11 +155,12 @@ public final class Cosmetic3DPreviewView extends GLSurfaceView {
         private final float[] worldModel=new float[16], worldMvp=new float[16];
         private final float[] projection=new float[16], view=new float[16],
                 model=new float[16], panelModel=new float[16], vp=new float[16], mvp=new float[16];
+        // Stations are staged to either side of the player, never in front of the pedestal.
         private static final float[][] STATION_POSITIONS = {
-            {-3.05f, 0.82f, -0.60f}, {-1.78f, 0.72f, -0.22f},
-            { 1.78f, 0.72f, -0.22f}, { 3.05f, 0.82f, -0.60f}
+            {-3.42f, 0.62f, -1.18f}, {-2.48f, 0.58f, -2.08f},
+            { 2.48f, 0.58f, -2.08f}, { 3.42f, 0.62f, -1.18f}
         };
-        private static final float[] STATION_YAWS = {14f, 7f, -7f, -14f};
+        private static final float[] STATION_YAWS = {0f, 0f, 0f, 0f};
 
         PreviewRenderer(Bitmap image, boolean isCape) { bitmap=image; cape=isCape; }
         void setTexture(Bitmap image, boolean isCape) { bitmap=image; cape=isCape; uploaded=null; }
@@ -206,8 +207,8 @@ public final class Cosmetic3DPreviewView extends GLSurfaceView {
                 if (clip[3] <= 0.01f) continue;
                 float sx = (clip[0] / clip[3] + 1f) * 0.5f * width;
                 float sy = (1f - clip[1] / clip[3]) * 0.5f * height;
-                float dx = (x - sx) / (width * 0.105f);
-                float dy = (y - sy) / (height * 0.16f);
+                float dx = (x - sx) / (width * 0.09f);
+                float dy = (y - sy) / (height * 0.13f);
                 float distance = dx * dx + dy * dy;
                 if (distance < bestDistance && distance <= 1.8f) {
                     bestDistance = distance;
@@ -416,15 +417,41 @@ public final class Cosmetic3DPreviewView extends GLSurfaceView {
 
         private void buildSky() {
             List<Float> data = new ArrayList<>();
-            // Violet zenith, rose mid-sky and peach sunset at the horizon.
-            colorQuad(data,-1f,-1f,0f, 1f,-1f,0f, 1f,-0.28f,0f, -1f,-0.28f,0f,
-                    0.94f,0.49f,0.52f);
-            colorQuad(data,-1f,-0.28f,0f, 1f,-0.28f,0f, 1f,0.38f,0f, -1f,0.38f,0f,
-                    0.59f,0.31f,0.66f);
-            colorQuad(data,-1f,0.38f,0f, 1f,0.38f,0f, 1f,1f,0f, -1f,1f,0f,
-                    0.22f,0.15f,0.43f);
+            // A real interpolated sunset gradient, not three flat colour bands.
+            final int bands = 28;
+            for (int i = 0; i < bands; i++) {
+                float y0 = -1f + 2f * i / bands;
+                float y1 = -1f + 2f * (i + 1) / bands;
+                float[] bottom = sunsetColor((y0 + 1f) * 0.5f);
+                float[] top = sunsetColor((y1 + 1f) * 0.5f);
+                colorVertex(data, -1f, y0, 0f, bottom[0], bottom[1], bottom[2]);
+                colorVertex(data,  1f, y0, 0f, bottom[0], bottom[1], bottom[2]);
+                colorVertex(data,  1f, y1, 0f, top[0], top[1], top[2]);
+                colorVertex(data, -1f, y0, 0f, bottom[0], bottom[1], bottom[2]);
+                colorVertex(data,  1f, y1, 0f, top[0], top[1], top[2]);
+                colorVertex(data, -1f, y1, 0f, top[0], top[1], top[2]);
+            }
             skyBuffer = toBuffer(data);
             skyVertices = data.size() / 6;
+        }
+
+        private float[] sunsetColor(float t) {
+            final float[][] stops = {
+                {0.96f, 0.47f, 0.53f}, // lower peach-pink
+                {0.91f, 0.39f, 0.61f}, // rose
+                {0.62f, 0.31f, 0.70f}, // pink-purple
+                {0.38f, 0.23f, 0.61f}, // violet
+                {0.19f, 0.14f, 0.43f}  // deep purple zenith
+            };
+            float scaled = Math.max(0f, Math.min(0.9999f, t)) * (stops.length - 1);
+            int index = (int) scaled;
+            float fraction = scaled - index;
+            float[] a = stops[index], b = stops[index + 1];
+            return new float[] {
+                a[0] + (b[0] - a[0]) * fraction,
+                a[1] + (b[1] - a[1]) * fraction,
+                a[2] + (b[2] - a[2]) * fraction
+            };
         }
 
         private void drawSky() {
@@ -453,22 +480,22 @@ public final class Cosmetic3DPreviewView extends GLSurfaceView {
         private void buildWorld() {
             List<Float> data = new ArrayList<>();
 
-            // Three visible mountain depth layers with crisp snow caps and no fog plane.
-            mountain(data,-4.8f,-0.12f,-10.2f,3.1f,2.75f,0.20f,0.20f,0.42f,0.88f,0.88f,0.96f);
-            mountain(data,-0.8f,-0.18f,-10.0f,3.7f,2.40f,0.24f,0.17f,0.43f,0.93f,0.91f,0.98f);
-            mountain(data, 3.7f,-0.15f,-10.3f,3.2f,2.65f,0.18f,0.18f,0.39f,0.91f,0.91f,0.98f);
-            mountain(data,-4.1f,-0.08f,-8.1f,3.0f,2.35f,0.30f,0.19f,0.46f,0.94f,0.92f,0.98f);
-            mountain(data,-0.4f,-0.12f,-7.8f,3.6f,2.02f,0.34f,0.18f,0.46f,0.94f,0.92f,0.98f);
-            mountain(data, 3.5f,-0.11f,-8.0f,3.0f,2.28f,0.25f,0.18f,0.42f,0.91f,0.92f,0.98f);
-            mountain(data,-4.0f,-0.06f,-6.35f,2.5f,1.85f,0.22f,0.18f,0.39f,0.91f,0.91f,0.98f);
-            mountain(data, 4.0f,-0.08f,-6.5f,2.6f,1.95f,0.27f,0.17f,0.41f,0.93f,0.91f,0.98f);
+            // Three separate depths of stepped voxel mountains with snow-covered crowns.
+            voxelMountain(data,-4.15f,-0.18f,-10.5f,4.0f,6,0.28f,0.20f,0.46f,0.91f,0.91f,0.99f);
+            voxelMountain(data, 0.10f,-0.16f,-10.8f,3.5f,6,0.29f,0.19f,0.45f,0.95f,0.92f,1.00f);
+            voxelMountain(data, 4.10f,-0.18f,-10.4f,3.8f,6,0.25f,0.18f,0.43f,0.91f,0.92f,0.99f);
+            voxelMountain(data,-3.75f,-0.14f,-8.25f,3.5f,5,0.39f,0.22f,0.50f,0.97f,0.93f,1.00f);
+            voxelMountain(data, 0.25f,-0.15f,-8.05f,3.9f,5,0.42f,0.20f,0.50f,0.98f,0.94f,1.00f);
+            voxelMountain(data, 3.90f,-0.15f,-8.30f,3.4f,5,0.34f,0.20f,0.48f,0.96f,0.94f,1.00f);
+            voxelMountain(data,-3.75f,-0.10f,-6.45f,2.8f,4,0.30f,0.20f,0.43f,0.96f,0.94f,1.00f);
+            voxelMountain(data, 3.85f,-0.12f,-6.55f,2.8f,4,0.35f,0.20f,0.44f,0.97f,0.95f,1.00f);
 
-            // Low, square sun rests between the distant and middle mountain layers.
-            cube(data,0.65f,1.05f,-10.8f,0.94f,0.94f,0.08f,1.00f,0.60f,0.42f);
-            cube(data,0.65f,1.05f,-10.74f,0.72f,0.72f,0.06f,1.00f,0.76f,0.49f);
+            // Square orange sun, kept clear of the central mountain peaks.
+            cube(data,0.65f,2.10f,-11.35f,1.02f,1.02f,0.09f,1.00f,0.60f,0.42f);
+            cube(data,0.65f,2.10f,-11.28f,0.80f,0.80f,0.06f,1.00f,0.78f,0.53f);
 
-            // Bright grass valley, stepped banks and clear lake.
-            cube(data,0f,-1.18f,-1.0f,14.0f,0.22f,14.0f,0.20f,0.48f,0.15f);
+            // Keep the grass in the foreground. The old 14x14 block hid the mountain bases.
+            cube(data,0f,-1.18f,0.95f,14.0f,0.22f,8.2f,0.20f,0.52f,0.13f);
             cube(data,-3.8f,-0.96f,-1.85f,2.7f,0.28f,2.6f,0.25f,0.55f,0.17f);
             cube(data,3.9f,-0.98f,-2.15f,2.7f,0.28f,2.8f,0.24f,0.54f,0.15f);
             cube(data,2.25f,-0.82f,-2.65f,3.8f,0.12f,2.5f,0.16f,0.53f,0.73f);
@@ -514,8 +541,8 @@ public final class Cosmetic3DPreviewView extends GLSurfaceView {
             // Raised two-sided sign frames for the four actual profile categories.
             for (int i=0;i<4;i++) {
                 float x=STATION_POSITIONS[i][0], y=STATION_POSITIONS[i][1], z=STATION_POSITIONS[i][2];
-                cube(data,x,y,z,0.96f,0.78f,0.13f,0.19f,0.20f,0.30f);
-                cube(data,x,y-0.62f,z,0.18f,0.45f,0.18f,0.30f,0.30f,0.36f);
+                cube(data,x,y,z,0.86f,0.62f,0.13f,0.29f,0.34f,0.48f);
+                cube(data,x,y-0.50f,z,0.14f,0.42f,0.14f,0.42f,0.42f,0.52f);
             }
 
             lantern(data,-4.15f,-0.96f,1.95f);
@@ -595,17 +622,26 @@ public final class Cosmetic3DPreviewView extends GLSurfaceView {
             cube(out,x,y+0.91f,z,0.34f,0.07f,0.34f,0.46f,0.31f,0.20f);
         }
 
-        private void mountain(List<Float> out,float x,float base,float z,float w,float h,
-                              float r,float g,float b,float sr,float sg,float sb) {
-            float left=x-w*0.5f, right=x+w*0.5f, peakX=x+w*0.12f, peakY=base+h;
-            colorTriangle(out,left,base,z,peakX,peakY,z,right,base,z,r,g,b);
-            colorTriangle(out,left,base,z+0.02f,peakX,peakY,z+0.02f,x,base,z+0.02f,
-                    r*0.76f,g*0.76f,b*0.84f);
-            colorTriangle(out,peakX-w*0.22f,peakY-h*0.24f,z-0.03f,peakX,peakY,z-0.03f,
-                    peakX+w*0.19f,peakY-h*0.23f,z-0.03f,sr,sg,sb);
-            colorTriangle(out,peakX-w*0.22f,peakY-h*0.24f,z-0.04f,peakX,peakY,z-0.04f,
-                    peakX-w*0.04f,peakY-h*0.29f,z-0.04f,
-                    Math.min(1f,sr*1.05f),Math.min(1f,sg*1.05f),Math.min(1f,sb*1.05f));
+        private void voxelMountain(List<Float> out,float x,float baseY,float z,
+                                   float width,int levels,float r,float g,float b,
+                                   float snowR,float snowG,float snowB) {
+            float layerH = 0.36f;
+            float stepW = width / (levels * 2.0f + 1.0f);
+            for (int row = 0; row < levels; row++) {
+                int columns = levels * 2 + 1 - row * 2;
+                float y = baseY + row * layerH + layerH * 0.5f;
+                for (int col = 0; col < columns; col++) {
+                    float px = x + (col - (columns - 1) * 0.5f) * stepW;
+                    float shade = 0.92f + (col % 3) * 0.035f;
+                    cube(out,px,y,z,stepW * 1.04f,layerH * 1.05f,0.72f,
+                            Math.min(1f,r*shade),Math.min(1f,g*shade),Math.min(1f,b*shade));
+                    if (row >= levels - 2) {
+                        float capH = row == levels - 1 ? 0.10f : 0.07f;
+                        cube(out,px,y + layerH * 0.49f,z + 0.015f,
+                                stepW * 1.01f,capH,0.73f,snowR,snowG,snowB);
+                    }
+                }
+            }
         }
 
         private void colorTriangle(List<Float> out,float x0,float y0,float z0,
