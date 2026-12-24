@@ -371,7 +371,7 @@ static void record_frame_metrics(uint64_t frame_start_ns) {
         /* JVM stdout/stderr are redirected to the selected jvm.log by
          * jvm_bridge.c. Flush this single line so it is immediately visible. */
         fprintf(stdout,
-                "[PERF] LWJGL3 10s stats: avgFPS=%.1f avgFrameMs=%.2f worstFrameMs=%.2f frames=%llu windowMs=%.0f\\n",
+                "[PERF] LWJGL3 10s stats: avgFPS=%.1f avgFrameMs=%.2f worstFrameMs=%.2f frames=%llu windowMs=%.0f\n",
                 fps, average_frame_ms, worst_frame_ms,
                 (unsigned long long) perf_frame_count,
                 (double) elapsed_ns / 1000000.0);
