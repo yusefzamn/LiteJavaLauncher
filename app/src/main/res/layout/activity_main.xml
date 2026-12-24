@@ -340,6 +340,13 @@
                 android:layout_height="46dp"
                 android:visibility="gone"
                 android:text="تحديث قائمة الإصدارات" />
+            <Button
+                android:id="@+id/btnAddProfile"
+                android:layout_width="1dp"
+                android:layout_height="1dp"
+                android:visibility="gone"
+                android:importantForAccessibility="no"
+                android:contentDescription="@null" />
 
 
 
