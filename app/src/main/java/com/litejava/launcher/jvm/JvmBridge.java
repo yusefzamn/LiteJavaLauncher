@@ -695,6 +695,10 @@ private static void installLibGl(Context context, File destDir) throws Exception
             appendLaunchLog(log, "BEGIN: " + stage);
             String lwjglStatus = installLwjgl(context, new File(javaHome, "lib"), meta);
             appendLaunchLog(log, "END: " + stage + " " + lwjglStatus);
+            File lwjglNativeProbe = new File(new File(javaHome, "lib"), "liblwjgl.so");
+            appendLaunchLog(log, "LWJGL native probe: path=" + lwjglNativeProbe.getAbsolutePath()
+                    + " exists=" + lwjglNativeProbe.isFile()
+                    + " bytes=" + (lwjglNativeProbe.isFile() ? lwjglNativeProbe.length() : 0L));
 
             if (usesLwjgl3(meta) && !sdl3
                     && !new File(javaHome, "lib/libpojavexec.so").isFile()) {
@@ -766,6 +770,24 @@ private static void installLibGl(Context context, File destDir) throws Exception
                     + context.getApplicationInfo().nativeLibraryDir);
             if (sdl3) setSdl3RendererEnvironment(tempDir);
             else setGl4esEnv(context, tempDir, lwjgl3);
+
+            // Diagnostics are opt-in only. Clear any stale process value so normal
+            // launches never inherit the VM watchdog or verbose LWJGL/GC logging.
+            android.system.Os.unsetenv("LITEJAVA_DEBUG_DIAGNOSTICS");
+
+            // Fabric Knot may define its own loader. Make the exact Android LWJGL
+            // jars visible as system libraries so Knot and GLFW share one class loader.
+            String fabricSystemLibraries = buildFabricSystemLibraries(
+                    meta, mainClass, bundledLwjgl, sdl3);
+            if (!fabricSystemLibraries.isEmpty()) {
+                android.system.Os.setenv("LITEJAVA_FABRIC_SYSTEM_LIBRARIES",
+                        fabricSystemLibraries, true);
+                appendLaunchLog(log, "FABRIC_SYSTEM_LIBRARIES: enabled bundledJars="
+                        + bundledLwjgl.size() + " paths=" + fabricSystemLibraries);
+            } else {
+                android.system.Os.unsetenv("LITEJAVA_FABRIC_SYSTEM_LIBRARIES");
+                appendLaunchLog(log, "FABRIC_SYSTEM_LIBRARIES: not enabled (non-Fabric or SDL3 launch)");
+            }
             String status = startJvm(javaHome.getAbsolutePath(), libjvm.getAbsolutePath(),
                     classpath, mainClass, args, log.getAbsolutePath(), memoryBudget.heapMb,
                     tempDir.getAbsolutePath(), gameDir.getAbsolutePath(),
@@ -1287,6 +1309,19 @@ private static void installLibGl(Context context, File destDir) throws Exception
         return false;
     }
 
+    /** True for Fabric Knot launches whose LWJGL classes must be visible to Knot's system loader. */
+    private static boolean isFabricLaunch(JSONObject meta, String mainClass) {
+        if (mainClass != null && mainClass.startsWith("net.fabricmc.loader.")) return true;
+        JSONArray libraries = meta == null ? null : meta.optJSONArray("libraries");
+        if (libraries == null) return false;
+        for (int i = 0; i < libraries.length(); i++) {
+            JSONObject library = libraries.optJSONObject(i);
+            String name = library == null ? "" : library.optString("name", "");
+            if (name.startsWith("net.fabricmc:fabric-loader:")) return true;
+        }
+        return false;
+    }
+
     /** Minecraft 26.4 uses LWJGL's SDL backend rather than the legacy GLFW bridge. */
     private static boolean usesSdl3(JSONObject meta) {
         JSONArray libraries = meta.optJSONArray("libraries");
@@ -1663,6 +1698,10 @@ private static void installLibGl(Context context, File destDir) throws Exception
             for (int i = 0; i < libs.length(); i++) {
                 JSONObject lib = libs.getJSONObject(i);
                 String libraryName = lib.optString("name", "");
+                // The bundled Android LWJGL jars are a complete, version-matched replacement.
+                // Never mix Mojang desktop LWJGL artifacts (especially natives-linux/x64)
+                // into this classpath. SDL3 has no bundledLwjgl list and remains unchanged.
+                if (!bundledLwjgl.isEmpty() && libraryName.startsWith("org.lwjgl:")) continue;
                 // Keep Mojang's JNA untouched for legacy LWJGL2 versions.
                 // LWJGL3 uses the Android-compatible JNA jar inserted above.
                 if (lwjgl3 && libraryName.startsWith("net.java.dev.jna:jna:")) continue;
@@ -1705,6 +1744,19 @@ private static void installLibGl(Context context, File destDir) throws Exception
         if (cp.length() > 0) cp.append(File.pathSeparator);
         cp.append(clientJar.getAbsolutePath());
         return cp.toString();
+    }
+
+    private static String buildFabricSystemLibraries(JSONObject meta, String mainClass,
+                                                     List<File> bundledLwjgl, boolean sdl3) {
+        if (sdl3 || bundledLwjgl == null || bundledLwjgl.isEmpty()
+                || !isFabricLaunch(meta, mainClass)) return "";
+        StringBuilder paths = new StringBuilder();
+        for (File jar : bundledLwjgl) {
+            if (jar == null || !jar.isFile()) continue;
+            if (paths.length() > 0) paths.append(File.pathSeparator);
+            paths.append(jar.getAbsolutePath());
+        }
+        return paths.toString();
     }
 
     private static String sha1File(File file) throws Exception {

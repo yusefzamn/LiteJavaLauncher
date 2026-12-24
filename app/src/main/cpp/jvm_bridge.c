@@ -603,6 +603,40 @@ static int load_pojavexec_for_game_vm(JNIEnv *env) {
         return -1;
     }
 
+    /* Fabric Knot must expose both LWJGL's loader and GLFW from the same
+     * system class loader. A split here makes LWJGL try to load PojavExec a
+     * second time from another loader and produces "already loaded" errors. */
+    jclass lwjgl_library_class = (*env)->FindClass(env, "org/lwjgl/system/Library");
+    if (lwjgl_library_class != NULL && !(*env)->ExceptionCheck(env)) {
+        jclass class_class = (*env)->FindClass(env, "java/lang/Class");
+        jmethodID get_class_loader = class_class == NULL ? NULL :
+                (*env)->GetMethodID(env, class_class, "getClassLoader",
+                                    "()Ljava/lang/ClassLoader;");
+        if (get_class_loader != NULL && !(*env)->ExceptionCheck(env)) {
+            jobject glfw_loader = (*env)->CallObjectMethod(env, glfw_class, get_class_loader);
+            jobject lwjgl_loader = (*env)->CallObjectMethod(env, lwjgl_library_class,
+                                                              get_class_loader);
+            if (!(*env)->ExceptionCheck(env) && glfw_loader != NULL && lwjgl_loader != NULL) {
+                report((*env)->IsSameObject(env, glfw_loader, lwjgl_loader)
+                        ? "PojavExec class-loader check: GLFW and LWJGL Library share one loader."
+                        : "PojavExec class-loader warning: GLFW and LWJGL Library use different loaders.");
+            } else {
+                clear_exception(env);
+                report("PojavExec class-loader check: unable to compare loader identities.");
+            }
+            if (glfw_loader != NULL) (*env)->DeleteLocalRef(env, glfw_loader);
+            if (lwjgl_loader != NULL) (*env)->DeleteLocalRef(env, lwjgl_loader);
+        } else {
+            clear_exception(env);
+            report("PojavExec class-loader check: Class.getClassLoader unavailable.");
+        }
+        if (class_class != NULL) (*env)->DeleteLocalRef(env, class_class);
+        (*env)->DeleteLocalRef(env, lwjgl_library_class);
+    } else {
+        clear_exception(env);
+        report("PojavExec class-loader check: org.lwjgl.system.Library not found.");
+    }
+
     jclass runtime_class = (*env)->FindClass(env, "java/lang/Runtime");
     if (runtime_class == NULL || (*env)->ExceptionCheck(env)) {
         report("PojavExec: cannot resolve java.lang.Runtime");
@@ -970,6 +1004,7 @@ static void *jvm_thread(void *unused) {
     char dir_server[1100], dir_lib[1100], dir_arch[1100];
     char home_opt[1100], cp_opt[16500], lib_opt[3200];
     char tmp_opt[1100], user_opt[1100], jna_opt[1200];
+    char fabric_system_libraries_opt[16384];
     snprintf(dir_server, sizeof dir_server, "%s/lib/aarch64/server", g_home);
     snprintf(dir_lib, sizeof dir_lib, "%s/lib", g_home);
     snprintf(dir_arch, sizeof dir_arch, "%s/lib/aarch64", g_home);
@@ -1019,7 +1054,7 @@ static void *jvm_thread(void *unused) {
     if (xms_mb < 128) xms_mb = 128;
     if (xms_mb > 512) xms_mb = 512;
 
-    JavaVMOption opts[25];
+    JavaVMOption opts[26];
     opts[0].optionString = home_opt;
     opts[0].extraInfo = NULL;
     opts[1].optionString = cp_opt;
@@ -1066,44 +1101,60 @@ static void *jvm_thread(void *unused) {
     opts[14].extraInfo = NULL;
     opts[15].optionString = "-XX:+ParallelRefProcEnabled";
     opts[15].extraInfo = NULL;
-    opts[16].optionString = "-verbose:gc";
-    opts[16].extraInfo = NULL;
+    /* Diagnostics are opt-in at runtime, not inferred from the APK build type.
+     * A Debug APK used for ordinary gameplay must stay free of watchdog/logging overhead. */
+    const char *diagnostics_env = getenv("LITEJAVA_DEBUG_DIAGNOSTICS");
+    int debug_diagnostics = diagnostics_env != NULL
+            && strcmp(diagnostics_env, "1") == 0;
+    int option_count = 16;
+    if (debug_diagnostics) {
+        opts[option_count].optionString = "-verbose:gc";
+        opts[option_count++].extraInfo = NULL;
+    }
 
     char glfw_width_opt[64], glfw_height_opt[64];
     snprintf(glfw_width_opt, sizeof glfw_width_opt, "-Dglfwstub.windowWidth=%d", g_touch_width);
     snprintf(glfw_height_opt, sizeof glfw_height_opt, "-Dglfwstub.windowHeight=%d", g_touch_height);
-    opts[17].optionString = glfw_width_opt;
-    opts[17].extraInfo = NULL;
-    opts[18].optionString = glfw_height_opt;
-    opts[18].extraInfo = NULL;
+    opts[option_count].optionString = glfw_width_opt;
+    opts[option_count++].extraInfo = NULL;
+    opts[option_count].optionString = glfw_height_opt;
+    opts[option_count++].extraInfo = NULL;
 
     char sdl_library_opt[96];
     char vulkan_library_opt[96];
     snprintf(sdl_library_opt, sizeof sdl_library_opt, "-Dorg.lwjgl.sdl.libname=SDL3");
     snprintf(vulkan_library_opt, sizeof vulkan_library_opt, "-Dorg.lwjgl.vulkan.libname=vulkan");
-    opts[19].optionString = sdl_library_opt;
-    opts[19].extraInfo = NULL;
-    opts[20].optionString = vulkan_library_opt;
-    opts[20].extraInfo = NULL;
-
-    /* Keep SDL3 diagnostics actionable: reveal exact LWJGL native paths and
-     * hash/version checks when Mojang-patched Java jars load Android natives. */
-    opts[21].optionString = "-Dorg.lwjgl.util.Debug=true";
-    opts[21].extraInfo = NULL;
-    opts[22].optionString = "-Dorg.lwjgl.util.DebugLoader=true";
-    opts[22].extraInfo = NULL;
-    /* Log every GL function LWJGL fails to resolve (e.g. glVertexAttribDivisor). */
-    opts[23].optionString = "-Dorg.lwjgl.util.DebugFunctions=true";
-    opts[23].extraInfo = NULL;
+    opts[option_count].optionString = sdl_library_opt;
+    opts[option_count++].extraInfo = NULL;
+    opts[option_count].optionString = vulkan_library_opt;
+    opts[option_count++].extraInfo = NULL;
 
     /* Fabric Loader's standard client profile supplies this JVM property. */
     char fabric_emu_opt[] = "-DFabricMcEmu= net.minecraft.client.main.Main ";
-    if (sdl3_mode) {
-        opts[24].optionString = fabric_emu_opt;
-        opts[24].extraInfo = NULL;
-    } else {
-        opts[19].optionString = fabric_emu_opt;
-        opts[19].extraInfo = NULL;
+    opts[option_count].optionString = fabric_emu_opt;
+    opts[option_count++].extraInfo = NULL;
+
+    if (debug_diagnostics) {
+        opts[option_count].optionString = "-Dorg.lwjgl.util.Debug=true";
+        opts[option_count++].extraInfo = NULL;
+        opts[option_count].optionString = "-Dorg.lwjgl.util.DebugLoader=true";
+        opts[option_count++].extraInfo = NULL;
+        opts[option_count].optionString = "-Dorg.lwjgl.util.DebugFunctions=true";
+        opts[option_count++].extraInfo = NULL;
+    }
+
+    const char *fabric_libraries = getenv("LITEJAVA_FABRIC_SYSTEM_LIBRARIES");
+    if (!sdl3_mode && fabric_libraries != NULL && fabric_libraries[0] != '\0') {
+        int written = snprintf(fabric_system_libraries_opt,
+                               sizeof fabric_system_libraries_opt,
+                               "-Dfabric.systemLibraries=%s", fabric_libraries);
+        if (written < 0 || (size_t)written >= sizeof fabric_system_libraries_opt) {
+            report("Fabric system library property exceeded the JVM option buffer; skipping it.");
+        } else {
+            opts[option_count].optionString = fabric_system_libraries_opt;
+            opts[option_count++].extraInfo = NULL;
+            report("Fabric system library property enabled for bundled Android LWJGL jars.");
+        }
     }
 
     char tuning_msg[240];
@@ -1119,7 +1170,7 @@ static void *jvm_thread(void *unused) {
 
     JavaVMInitArgs vm_args;
     vm_args.version = JNI_VERSION_1_6;
-    vm_args.nOptions = sdl3_mode ? 25 : 20;
+    vm_args.nOptions = option_count;
     vm_args.options = opts;
     vm_args.ignoreUnrecognized = JNI_TRUE;
 
@@ -1202,13 +1253,17 @@ static void *jvm_thread(void *unused) {
     report(g_result);
     sem_post(&g_done);
 
-    pthread_t watchdog;
-    __atomic_store_n(&g_watchdog_stop, 0, __ATOMIC_RELAXED);
-    if (pthread_create(&watchdog, NULL, jvm_watchdog_thread, NULL) == 0) {
-        pthread_detach(watchdog);
-        report("VM_DIAG watchdog started: first thread/heap snapshot in 12 seconds, then every 20 seconds");
+    if (debug_diagnostics) {
+        pthread_t watchdog;
+        __atomic_store_n(&g_watchdog_stop, 0, __ATOMIC_RELAXED);
+        if (pthread_create(&watchdog, NULL, jvm_watchdog_thread, NULL) == 0) {
+            pthread_detach(watchdog);
+            report("VM_DIAG watchdog started by explicit diagnostics opt-in");
+        } else {
+            report("VM_DIAG watchdog thread creation failed");
+        }
     } else {
-        report("VM_DIAG watchdog thread creation failed");
+        report("VM_DIAG watchdog disabled for normal launch");
     }
 
     launch_main(env);
