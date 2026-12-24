@@ -1214,6 +1214,11 @@ public class MainActivity extends Activity {
     }
 
     private void installVersionOnly(MinecraftInstaller.VersionInfo version, boolean stableRelease) {
+        installVersionOnly(version, stableRelease, null);
+    }
+
+    private void installVersionOnly(MinecraftInstaller.VersionInfo version, boolean stableRelease,
+                                    Runnable onSuccess) {
         if (version == null || busy) return;
         setBusy(true);
         appendLog("INFO", "بدء تثبيت إصدار Minecraft " + version.id);
@@ -1229,6 +1234,7 @@ public class MainActivity extends Activity {
                 installer.installVersion(version);
                 postToUi(() -> {
                     setBusy(false);
+                    if (onSuccess != null) onSuccess.run();
                     Toast.makeText(this, "تم تثبيت " + version.id + " على الجهاز.",
                             Toast.LENGTH_LONG).show();
                     appendLog("INFO", "اكتمل تثبيت " + version.id);
@@ -1337,10 +1343,14 @@ public class MainActivity extends Activity {
 
     private void showCreateProfileDialog() {
         if (instanceManager == null) return;
+        if (versions.isEmpty() && !versionsLoading) loadVersions();
+
         LinearLayout form = new LinearLayout(this);
         form.setOrientation(LinearLayout.VERTICAL);
         int pad = uiDp(18);
         form.setPadding(pad, uiDp(6), pad, 0);
+        ScrollView scroll = new ScrollView(this);
+        scroll.addView(form);
 
         EditText name = new EditText(this);
         name.setSingleLine(true);
@@ -1350,22 +1360,38 @@ public class MainActivity extends Activity {
         form.addView(name, new LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT, uiDp(48)));
 
-        EditText version = new EditText(this);
-        version.setSingleLine(true);
-        version.setHint("إصدار Minecraft — مثال 1.20.1");
-        version.setText(versionPicker == null ? "" : versionPicker.getText().toString().trim());
-        version.setTextDirection(View.TEXT_DIRECTION_LTR);
-        version.setTextColor(0xFFFFFFFF);
-        version.setHintTextColor(0xFF829989);
-        form.addView(version, new LinearLayout.LayoutParams(
+        final String[] selectedVersionId = {profileString("minecraftVersion", "")};
+        TextView installedLabel = new TextView(this);
+        installedLabel.setText("الإصدارات المثبتة على الجهاز");
+        installedLabel.setTextColor(0xFFB9D4C1);
+        installedLabel.setTextSize(12);
+        installedLabel.setPadding(0, uiDp(10), 0, uiDp(3));
+        form.addView(installedLabel);
+        List<MinecraftInstaller.VersionInfo> installed = findInstalledVersions();
+        Spinner installedSpinner = new Spinner(this);
+        installedSpinner.setBackgroundResource(R.drawable.bg_input_minecraft);
+        installedSpinner.setAdapter(versionLabelsAdapter(installed));
+        form.addView(installedSpinner, new LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT, uiDp(48)));
+        for (int i = 0; i < installed.size(); i++) {
+            if (installed.get(i).id.equals(selectedVersionId[0])) {
+                installedSpinner.setSelection(i);
+                break;
+            }
+        }
 
-        TextView loaderTitle = new TextView(this);
-        loaderTitle.setText("نوع الـ Modloader");
-        loaderTitle.setTextColor(0xFFB9D4C1);
-        loaderTitle.setTextSize(12);
-        loaderTitle.setPadding(0, uiDp(8), 0, uiDp(3));
-        form.addView(loaderTitle);
+        TextView newVersionLabel = new TextView(this);
+        newVersionLabel.setText("تثبيت إصدار جديد");
+        newVersionLabel.setTextColor(0xFFB9D4C1);
+        newVersionLabel.setTextSize(12);
+        newVersionLabel.setPadding(0, uiDp(12), 0, uiDp(3));
+        form.addView(newVersionLabel);
+        List<MinecraftInstaller.VersionInfo> releases = versionsOfType("release", false);
+        Spinner releaseSpinner = new Spinner(this);
+        releaseSpinner.setBackgroundResource(R.drawable.bg_input_minecraft);
+        releaseSpinner.setAdapter(versionLabelsAdapter(releases));
+        form.addView(releaseSpinner, new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, uiDp(48)));
 
         String[] loaderValues = {"vanilla", "fabric", "forge", "neoforge", "quilt"};
         String[] loaderLabels = {"Vanilla", "Fabric", "Forge", "NeoForge", "Quilt"};
@@ -1375,8 +1401,73 @@ public class MainActivity extends Activity {
         loaderAdapter.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item);
         loader.setAdapter(loaderAdapter);
         loader.setBackgroundResource(R.drawable.bg_input_minecraft);
+
+        Button installRelease = createScreenButton("تنزيل الإصدار المحدد", true, v -> {
+            int pos = releaseSpinner.getSelectedItemPosition();
+            if (pos >= 0 && pos < releases.size()) {
+                MinecraftInstaller.VersionInfo choice = releases.get(pos);
+                installVersionOnly(choice, true, () -> {
+                    selectedVersionId[0] = choice.id;
+                    loader.setSelection(0);
+                });
+            }
+        });
+        form.addView(installRelease);
+        addPickerCardGap(form);
+
+        TextView experimentalLabel = new TextView(this);
+        experimentalLabel.setText("الإصدارات التجريبية");
+        experimentalLabel.setTextColor(0xFFB9D4C1);
+        experimentalLabel.setTextSize(12);
+        form.addView(experimentalLabel);
+        List<MinecraftInstaller.VersionInfo> experimental = new ArrayList<>();
+        for (MinecraftInstaller.VersionInfo v : versions) {
+            if ("snapshot".equals(v.type) || "old_beta".equals(v.type) || "old_alpha".equals(v.type)) {
+                boolean alreadyInstalled = false;
+                for (MinecraftInstaller.VersionInfo local : findInstalledVersions()) {
+                    if (local.id.equals(v.id)) { alreadyInstalled = true; break; }
+                }
+                if (!alreadyInstalled) experimental.add(v);
+            }
+        }
+        Spinner experimentalSpinner = new Spinner(this);
+        experimentalSpinner.setBackgroundResource(R.drawable.bg_input_minecraft);
+        experimentalSpinner.setAdapter(versionLabelsAdapter(experimental));
+        form.addView(experimentalSpinner, new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, uiDp(48)));
+        Button installExperimental = createScreenButton("تنزيل الإصدار التجريبي", false, v -> {
+            int pos = experimentalSpinner.getSelectedItemPosition();
+            if (pos >= 0 && pos < experimental.size()) {
+                MinecraftInstaller.VersionInfo choice = experimental.get(pos);
+                installVersionOnly(choice, false, () -> selectedVersionId[0] = choice.id);
+            }
+        });
+        form.addView(installExperimental);
+
+        TextView loaderTitle = new TextView(this);
+        loaderTitle.setText("نوع الإصدار");
+        loaderTitle.setTextColor(0xFFB9D4C1);
+        loaderTitle.setTextSize(12);
+        loaderTitle.setPadding(0, uiDp(12), 0, uiDp(3));
+        form.addView(loaderTitle);
         form.addView(loader, new LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT, uiDp(48)));
+
+        installedSpinner.setOnItemSelectedListener(new AdapterView.OnItemSelectedListener() {
+            @Override public void onItemSelected(AdapterView<?> parent, View view, int position, long id) {
+                if (position < 0 || position >= installed.size()) return;
+                MinecraftInstaller.VersionInfo chosen = installed.get(position);
+                selectedVersionId[0] = chosen.id;
+                String kind = "fabric".equals(chosen.type) ? "fabric"
+                        : "quilt".equals(chosen.type) ? "quilt"
+                        : "forge".equals(chosen.type) ? "forge"
+                        : "neoforge".equals(chosen.type) ? "neoforge" : "vanilla";
+                for (int i = 0; i < loaderValues.length; i++) {
+                    if (loaderValues[i].equals(kind)) { loader.setSelection(i); break; }
+                }
+            }
+            @Override public void onNothingSelected(AdapterView<?> parent) { }
+        });
 
         TextView pathLabel = new TextView(this);
         pathLabel.setText("مسار العزل المستقل");
@@ -1406,15 +1497,15 @@ public class MainActivity extends Activity {
         updatePath.run();
 
         TextView note = new TextView(this);
-        note.setText("المجلدات بتتعمل مستقلة تلقائيًا. اختيار Forge أو NeoForge هنا مش معناه إن دعم تشغيلهم اتفعّل.");
+        note.setText("كل بروفايل له مجلدات مستقلة. ظهور Forge أو NeoForge في القائمة لا يعني أن تشغيله مدعوم بعد.");
         note.setTextColor(0xFF8EA997);
         note.setTextSize(10);
         note.setPadding(0, uiDp(8), 0, 0);
         form.addView(note);
 
         new AlertDialog.Builder(this)
-                .setTitle("إضافة بروفايل / فرجن")
-                .setView(form)
+                .setTitle("إضافة بروفايل")
+                .setView(scroll)
                 .setNegativeButton("إلغاء", null)
                 .setPositiveButton("إنشاء", (dialog, which) -> {
                     String displayName = name.getText().toString().trim();
@@ -1423,16 +1514,11 @@ public class MainActivity extends Activity {
                     if (rawId.isEmpty()) rawId = "profile-" + System.currentTimeMillis();
                     if (rawId.length() > 64) rawId = rawId.substring(0, 64);
                     final String id = rawId;
-                    final String minecraftVersion = version.getText().toString().trim();
+                    final String minecraftVersion = selectedVersionId[0] == null ? "" : selectedVersionId[0].trim();
                     final String selectedLoader = loaderValues[Math.max(0,
                             Math.min(loaderValues.length - 1, loader.getSelectedItemPosition()))];
                     if (displayName.isEmpty() || displayName.length() > 80 || containsControlCharacters(displayName)) {
                         Toast.makeText(this, "اكتب اسم بروفايل واضح.", Toast.LENGTH_LONG).show();
-                        return;
-                    }
-                    if (!minecraftVersion.isEmpty()
-                            && !minecraftVersion.matches("[A-Za-z0-9._+-]{1,128}")) {
-                        Toast.makeText(this, "اكتب إصدار Minecraft بشكل صحيح.", Toast.LENGTH_LONG).show();
                         return;
                     }
                     setBusy(true);
