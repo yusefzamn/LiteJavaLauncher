@@ -50,6 +50,16 @@ public final class ModrinthClient {
     public static JSONArray searchProjects(String query, String projectType,
                                            String gameVersion, String loader)
             throws IOException {
+        return searchProjects(query, projectType, gameVersion, loader, 0);
+    }
+
+    /** Fetches one Modrinth search page. The caller requests the next offset as the user scrolls. */
+    public static JSONArray searchProjects(String query, String projectType,
+                                           String gameVersion, String loader, int offset)
+            throws IOException {
+        if (offset < 0 || offset > 100000) {
+            throw new IOException("موضع صفحة Modrinth غير صالح.");
+        }
         if (!isSupportedProjectType(projectType)) {
             throw new IOException("نوع محتوى Modrinth غير مدعوم.");
         }
@@ -62,7 +72,8 @@ public final class ModrinthClient {
             facets.put(new JSONArray().put("categories:" + loader.toLowerCase(Locale.ROOT)));
         }
 
-        StringBuilder address = new StringBuilder(API).append("/search?limit=24&index=downloads");
+        StringBuilder address = new StringBuilder(API).append("/search?limit=24&offset=")
+                .append(offset).append("&index=downloads");
         if (query != null && !query.trim().isEmpty()) {
             address.append("&query=").append(urlEncode(query.trim()));
         }
