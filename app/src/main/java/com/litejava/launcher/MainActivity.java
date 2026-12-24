@@ -1052,7 +1052,8 @@ public class MainActivity extends Activity {
                     if (offlinePlayerName != null) offlinePlayerName.setText(name);
                     refreshOfflineAccountPicker();
                     updateProfileDockSummary();
-                    showOfflineAccountsDialog();
+                    dialog.dismiss();
+                    postToUi(this::showOfflineAccountsDialog);
                 })
                 .setPositiveButton("＋ إضافة حساب", (dialog, which) -> showAddOfflineAccountDialog())
                 .setNeutralButton("حذف الحساب الحالي", (dialog, which) -> confirmDeleteOfflineAccount())
@@ -1521,7 +1522,10 @@ public class MainActivity extends Activity {
             int pos = experimentalSpinner.getSelectedItemPosition();
             if (pos >= 0 && pos < experimental.size()) {
                 MinecraftInstaller.VersionInfo choice = experimental.get(pos);
-                installVersionOnly(choice, false, () -> selectedVersionId[0] = choice.id);
+                installVersionOnly(choice, false, () -> {
+                    selectedVersionId[0] = choice.id;
+                    loader.setSelection(0);
+                });
             }
         });
         form.addView(installExperimental);
