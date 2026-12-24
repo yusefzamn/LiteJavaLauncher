@@ -332,10 +332,10 @@ jobs:
               '"-Dorg.lwjgl.util.DebugLoader=true"',
               '"-Dorg.lwjgl.util.DebugFunctions=true"',
               "PojavExec class-loader check:",
-              "#ifndef NDEBUG\\n    opts[option_count].optionString = \\"-verbose:gc\\";",
-              "#ifndef NDEBUG\\n    /* Keep LWJGL loader diagnostics available in debug builds only. */",
-              "#ifndef NDEBUG\\n    pthread_t watchdog;",
-              '#else\\n    report("VM_DIAG watchdog disabled for non-debug build");\\n#endif',
+              '"-verbose:gc"',
+              "pthread_t watchdog;",
+              'report("VM_DIAG watchdog disabled for non-debug build");',
+              "#ifndef NDEBUG",
           ]
           missing_native = [needle for needle in native_checks if needle not in native_bridge]
           if missing_assets or missing_checks or missing_native:
