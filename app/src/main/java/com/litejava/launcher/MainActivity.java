@@ -187,6 +187,7 @@ public class MainActivity extends Activity {
     private ProgressBar lobbyBannerProgressBar;
     private boolean activityForeground;
     private boolean lobbyPlayerPreviewResumed;
+    private boolean awaitingGameReturn;
     private TextView tvDockProfile, tvDockAccount;
     private Button btnAddProfile, btnDockProfilePicker, btnDockProfileDetails;
     private Spinner javaVersionPicker;
@@ -584,6 +585,24 @@ public class MainActivity extends Activity {
                           int left, int top, int right, int bottom, int color) {
         paint.setColor(color);
         canvas.drawRect(left, top, right, bottom, paint);
+    }
+
+    private void logLauncherMemory(String phase, String profileId) {
+        try {
+            ActivityManager manager = (ActivityManager) getSystemService(ACTIVITY_SERVICE);
+            ActivityManager.MemoryInfo memory = new ActivityManager.MemoryInfo();
+            if (manager != null) manager.getMemoryInfo(memory);
+            Runtime runtime = Runtime.getRuntime();
+            long heapUsedMb = (runtime.totalMemory() - runtime.freeMemory()) / (1024L * 1024L);
+            long heapMaxMb = runtime.maxMemory() / (1024L * 1024L);
+            long pssMb = android.os.Debug.getPss() / 1024L;
+            long availableMb = memory.availMem / (1024L * 1024L);
+            appendLogToProfile("INFO", "LOBBY_RAM phase=" + phase
+                    + " pssMb=" + pssMb
+                    + " javaHeapUsedMb=" + heapUsedMb
+                    + " javaHeapMaxMb=" + heapMaxMb
+                    + " systemAvailableMb=" + availableMb, profileId);
+        } catch (Exception ignored) { }
     }
 
     private void updateLobbyPreviewLifecycle() {
@@ -5759,6 +5778,8 @@ public class MainActivity extends Activity {
                     game.putExtra("uses_sdl3", usesSdl3Version(version));
                     game.putExtra("instance_id", launchInstanceId);
                     game.putExtra("offline_player_name", launchPlayerName);
+                    logLauncherMemory("before-game", launchInstanceId);
+                    awaitingGameReturn = true;
                     startActivity(game);
                 });
             } catch (Exception e) {
@@ -6938,6 +6959,7 @@ public class MainActivity extends Activity {
 
     @Override protected void onPause() {
         activityForeground = false;
+        downloadBarGeneration++;
         updateLobbyPreviewLifecycle();
         pauseCosmetic3DViews();
         saveOfflinePlayerName();
@@ -6972,6 +6994,10 @@ public class MainActivity extends Activity {
         super.onResume();
         activityForeground = true;
         updateLobbyPreviewLifecycle();
+        if (awaitingGameReturn) {
+            awaitingGameReturn = false;
+            logLauncherMemory("after-game-return", prefs.getString(PREF_INSTANCE_ID, "default"));
+        }
         for (Cosmetic3DPreviewView view : new ArrayList<>(cosmetic3DViews)) {
             try { view.onResume(); } catch (Exception ignored) { }
         }
