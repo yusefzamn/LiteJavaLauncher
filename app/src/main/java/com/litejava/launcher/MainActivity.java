@@ -3,6 +3,7 @@ package com.litejava.launcher;
 import com.litejava.launcher.minecraft.FabricInstaller;
 import com.litejava.launcher.minecraft.QuiltInstaller;
 import com.litejava.launcher.content.ModrinthClient;
+import com.litejava.launcher.ui.Cosmetic3DPreviewView;
 
 import android.Manifest;
 import android.app.Activity;
@@ -91,6 +92,20 @@ public class MainActivity extends Activity {
     private String pendingCosmeticType;
     private String openCosmeticCatalogType = "";
     private int cosmeticCatalogRequestSequence = 0;
+    private String cosmeticCatalogNextUrl = "";
+    private boolean cosmeticCatalogHasMore = false;
+    private boolean cosmeticCatalogLoading = false;
+    private LinearLayout cosmeticCatalogResults;
+    private TextView cosmeticCatalogStatus;
+    private String modrinthSearchType = "";
+    private String modrinthSearchGameVersion = "";
+    private String modrinthSearchLoader = "";
+    private int modrinthSearchOffset = 0;
+    private boolean modrinthSearchHasMore = false;
+    private boolean modrinthSearchLoading = false;
+    private LinearLayout modrinthSearchResults;
+    private TextView modrinthSearchStatus;
+    private ImageView ivSelectedLoader;
     private CosmeticLibraryManager cosmeticLibraryManager;
     private String pendingProfileExportId;
     private String pendingProfileJsonExportId;
@@ -145,7 +160,7 @@ public class MainActivity extends Activity {
     private Button btnInstallJava, btnCheckJava;
     private Button btnInstallFabric, btnInstallQuilt, btnManageMods, btnContentHub;
     private ScrollView mainScroll;
-    private TextView navHome, navContent, navSettings;
+    private TextView navHome, navContent, navSettings, navAccounts;
     private LinearLayout profileDock;
     private TextView tvDockProfile, tvDockAccount;
     private Button btnAddProfile, btnDockProfilePicker, btnDockProfileDetails;
@@ -373,6 +388,8 @@ public class MainActivity extends Activity {
         navHome = findViewById(R.id.navHome);
         navContent = findViewById(R.id.navContent);
         navSettings = findViewById(R.id.navSettings);
+        navAccounts = findViewById(R.id.navAccounts);
+        ivSelectedLoader = findViewById(R.id.ivSelectedLoader);
         profileDock = findViewById(R.id.profileDock);
         tvDockProfile = findViewById(R.id.tvDockProfile);
         tvDockAccount = findViewById(R.id.tvDockAccount);
@@ -943,13 +960,16 @@ public class MainActivity extends Activity {
             showContentHub();
         });
         navSettings.setOnClickListener(v -> showLauncherPage(PAGE_SETTINGS));
+        if (navAccounts != null) navAccounts.setOnClickListener(v -> showOfflineAccountsDialog());
+        if (tvDockProfile != null) tvDockProfile.setOnClickListener(v -> showProfileQuickPicker());
+        if (btnDockProfilePicker != null) btnDockProfilePicker.setOnClickListener(v -> showVersionManagerDialog());
+        if (btnDockProfileDetails != null) btnDockProfileDetails.setOnClickListener(v -> showLauncherPage(PAGE_SETTINGS));
+        navAccounts.setContentDescription("فتح حسابات Offline والتبديل بينها");
         btnContentHub.setOnClickListener(v -> {
             showLauncherPage(PAGE_CONTENT);
             showContentHub();
         });
         if (btnAddProfile != null) btnAddProfile.setOnClickListener(v -> showCreateProfileDialog());
-        if (btnDockProfilePicker != null) btnDockProfilePicker.setOnClickListener(v -> showProfileQuickPicker());
-        if (btnDockProfileDetails != null) btnDockProfileDetails.setOnClickListener(v -> showProfileIsolationDetails());
         selectNavigation(navHome);
         btnDiagnostics.setOnClickListener(v -> runDiagnostics());
         btnInstallJava.setOnClickListener(v -> installSelectedJava());
@@ -958,6 +978,9 @@ public class MainActivity extends Activity {
         btnClearLogs.setOnClickListener(v -> confirmClearLogs());
         btnShareCrashReport.setOnClickListener(v -> confirmShareCrashReport());
         if (btnSimulateCrash != null) btnSimulateCrash.setOnClickListener(v -> simulateCrashForLogs());
+        if (mainScroll != null) {
+            mainScroll.getViewTreeObserver().addOnScrollChangedListener(this::onLibraryScrollChanged);
+        }
     }
 
 
@@ -980,9 +1003,10 @@ public class MainActivity extends Activity {
     private void updateProfileDockSummary() {
         if (tvDockProfile == null || tvDockAccount == null || prefs == null) return;
         tvDockProfile.setText(currentProfileDisplayName());
+        tvDockProfile.setContentDescription("البروفايل الحالي: " + currentProfileDisplayName()
+                + ". اضغط للتبديل بين البروفايلات.");
         String account = prefs.getString(PREF_SELECTED_OFFLINE_ACCOUNT, "Player");
-        tvDockAccount.setText("Offline: " + account + "  •  "
-                + selectedProfileRamMb() + " MB RAM");
+        tvDockAccount.setText("Offline: " + account + "  •  حسابك الحالي");
         tvDockAccount.setTextColor(profileAccentColor());
     }
 
@@ -997,27 +1021,11 @@ public class MainActivity extends Activity {
             playBackground.setStroke(uiDp(1), 0x66FFFFFF);
             btnPlay.setBackground(playBackground);
             btnPlay.setTextColor(0xFF07150D);
-            String version = versionPicker == null ? "" : versionPicker.getText().toString().trim();
-            if (version.isEmpty()) version = "اختار إصدار";
-            String loader = "Vanilla";
-            try {
-                String raw = instanceManager.getMetadata(
-                        prefs.getString(PREF_INSTANCE_ID, "default"))
-                        .optString("loader", "vanilla");
-                loader = raw.substring(0, 1).toUpperCase(Locale.ROOT) + raw.substring(1);
-            } catch (Exception ignored) { }
-            btnPlay.setText("▶  شغّل اللعبة\nMinecraft " + version + "  •  " + loader);
-        }
-        if (btnAddProfile != null) {
-            android.graphics.drawable.GradientDrawable addBackground =
-                    new android.graphics.drawable.GradientDrawable();
-            addBackground.setColor(accent);
-            addBackground.setCornerRadius(uiDp(13));
-            btnAddProfile.setBackground(addBackground);
-            btnAddProfile.setTextColor(0xFF07150D);
+            btnPlay.setText("▶  تشغيل اللعبة");
         }
         if (btnDockProfilePicker != null) btnDockProfilePicker.setTextColor(accent);
         if (btnDockProfileDetails != null) btnDockProfileDetails.setTextColor(accent);
+        if (tvDockAccount != null) tvDockAccount.setTextColor(accent);
         TextView activeTab = currentPage == PAGE_SETTINGS ? navSettings
                 : currentPage == PAGE_CONTENT || currentPage == PAGE_LIBRARY ? navContent : navHome;
         if (activeTab != null) selectNavigation(activeTab);
@@ -1031,9 +1039,7 @@ public class MainActivity extends Activity {
                 Toast.makeText(this, "لسه مفيش بروفايلات محفوظة.", Toast.LENGTH_SHORT).show();
                 return;
             }
-            // Keep profile switching in this list, and expose all locally installed
-            // game versions as a separate action from the same profile arrow.
-            String[] labels = new String[ids.size() + 1];
+            String[] labels = new String[ids.size()];
             String selected = prefs.getString(PREF_INSTANCE_ID, "default");
             for (int i = 0; i < ids.size(); i++) {
                 String id = ids.get(i);
@@ -1044,28 +1050,19 @@ public class MainActivity extends Activity {
                 labels[i] = (id.equals(selected) ? "✓  " : "") + name
                         + "  •  " + version + "  •  " + loader;
             }
-            labels[ids.size()] = "＋ بروفايل جديد";
             new AlertDialog.Builder(this)
                     .setTitle("اختار بروفايل")
                     .setItems(labels, (dialog, which) -> {
-                        if (which == ids.size()) {
-                            showCreateProfileDialog();
-                            return;
-                        }
                         if (which < 0 || which >= ids.size()) return;
                         String id = ids.get(which);
                         prefs.edit().putString(PREF_INSTANCE_ID, id).apply();
                         applySelectedProfileSettingsToUi();
                         if (currentPage == PAGE_CONTENT) showContentHub();
-                        else if (currentPage == PAGE_LIBRARY) {
-                            showCosmeticLibrary(CosmeticLibraryManager.SKINS);
-                        }
+                        else if (currentPage == PAGE_LIBRARY) showCosmeticLibrary(CosmeticLibraryManager.SKINS);
                         appendLog("INFO", "تم اختيار البروفايل: " + id);
                     })
                     .setPositiveButton("استيراد ZIP", (dialog, which) -> chooseProfileImport())
-                    .setNeutralButton("نسخ Minecraft المثبتة", (dialog, which) ->
-                            showInstalledVersionsQuickPicker())
-                    .setNegativeButton("إغلاق", null)
+                    .setNeutralButton("＋ بروفايل جديد", (dialog, which) -> showCreateProfileDialog())
                     .show();
         } catch (Exception error) {
             Toast.makeText(this, "تعذر عرض البروفايلات: " + error.getMessage(),
@@ -4824,23 +4821,45 @@ public class MainActivity extends Activity {
 
     private void refreshDashboardSummary() {
         if (tvDashboardProfile == null) return;
-        String id = prefs.getString(PREF_INSTANCE_ID, "default");
-        String profileName = id;
-        try {
-            JSONObject metadata = instanceManager.getMetadata(id);
-            profileName = metadata.optString("name", id);
-        } catch (Exception ignored) { }
-        tvDashboardProfile.setText(profileName);
-        String selectedVersion = versionPicker == null ? "" : versionPicker.getText().toString().trim();
-        if (selectedVersion.isEmpty()) {
-            selectedVersion = profileString("minecraftVersion", "");
-        }
-        tvDashboardVersion.setText(selectedVersion.isEmpty() ? "اختار إصدار" : selectedVersion);
-        tvDashboardRam.setText(selectedProfileRamMb() + " MB");
+        tvDashboardProfile.setText(usedSystemRamSummary());
+        String selectedVersion = selectedMinecraftGameVersion();
+        if (selectedVersion.isEmpty()) selectedVersion = profileString("minecraftVersion", "");
+        if (selectedVersion.isEmpty()) selectedVersion = "اختار إصدار";
+        tvDashboardVersion.setText(selectedVersion);
+        if (tvDashboardRam != null) tvDashboardRam.setText(selectedProfileRamMb() + " MB");
         String javaRuntime = profileString("javaRuntime", "auto");
         tvDashboardJava.setText("auto".equals(javaRuntime) ? "تلقائي" : "Java " + javaRuntime);
         updateProfileDockSummary();
+        updateSelectedLoaderIcon();
         applyLoaderAccent();
+    }
+
+    private String usedSystemRamSummary() {
+        try {
+            ActivityManager manager = (ActivityManager) getSystemService(ACTIVITY_SERVICE);
+            ActivityManager.MemoryInfo info = new ActivityManager.MemoryInfo();
+            if (manager != null) {
+                manager.getMemoryInfo(info);
+                long total = info.totalMem;
+                long used = Math.max(0L, total - info.availMem);
+                return String.format(Locale.US, "%.2f GB / %.2f GB",
+                        used / 1073741824.0, total / 1073741824.0);
+            }
+        } catch (Exception ignored) { }
+        return "غير متاح";
+    }
+
+    private void updateSelectedLoaderIcon() {
+        if (ivSelectedLoader == null) return;
+        String loader = currentProfileLoader();
+        if ("unknown".equals(loader)) loader = declaredProfileLoader();
+        int drawable = R.drawable.ic_loader_vanilla;
+        if ("fabric".equals(loader)) drawable = R.drawable.ic_loader_fabric;
+        else if ("forge".equals(loader)) drawable = R.drawable.ic_loader_forge;
+        else if ("neoforge".equals(loader)) drawable = R.drawable.ic_loader_neoforge;
+        else if ("quilt".equals(loader)) drawable = R.drawable.ic_loader_quilt;
+        ivSelectedLoader.setImageResource(drawable);
+        ivSelectedLoader.setContentDescription("نوع الإصدار: " + loader);
     }
 
     private int selectedProfileRamMb() {
