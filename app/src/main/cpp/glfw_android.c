@@ -368,11 +368,14 @@ static void record_frame_metrics(uint64_t frame_start_ns) {
                 ? (double) perf_interval_total_ns
                     / (double) perf_interval_count / 1000000.0 : 0.0;
         double worst_frame_ms = (double) perf_worst_frame_ns / 1000000.0;
-        __android_log_print(ANDROID_LOG_INFO, "litejava-perf",
-                "LWJGL3 10s stats: avgFPS=%.1f avgFrameMs=%.2f worstFrameMs=%.2f frames=%llu windowMs=%.0f",
+        /* JVM stdout/stderr are redirected to the selected jvm.log by
+         * jvm_bridge.c. Flush this single line so it is immediately visible. */
+        fprintf(stdout,
+                "[PERF] LWJGL3 10s stats: avgFPS=%.1f avgFrameMs=%.2f worstFrameMs=%.2f frames=%llu windowMs=%.0f\\n",
                 fps, average_frame_ms, worst_frame_ms,
                 (unsigned long long) perf_frame_count,
                 (double) elapsed_ns / 1000000.0);
+        fflush(stdout);
 
         perf_window_start_ns = frame_start_ns;
         perf_frame_count = 0;
@@ -384,10 +387,11 @@ static void record_frame_metrics(uint64_t frame_start_ns) {
 
 GLFW_EXPORT void glfwSwapBuffers(GLFWwindow *w) {
     if (w == NULL) return;
-    uint64_t frame_start_ns = perf_now_ns();
     EGLBoolean swapped = eglSwapBuffers(g_dpy, w->surf);
     if (!swapped) log_egl_error("eglSwapBuffers");
-    record_frame_metrics(frame_start_ns);
+    /* Timestamp completed swaps, so each interval is measured at buffer swap. */
+    uint64_t frame_swap_ns = perf_now_ns();
+    record_frame_metrics(frame_swap_ns);
 }
 
 GLFW_EXPORT void glfwSwapInterval(int interval) {
