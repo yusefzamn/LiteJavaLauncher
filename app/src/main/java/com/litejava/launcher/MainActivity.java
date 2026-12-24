@@ -2500,34 +2500,35 @@ public class MainActivity extends Activity {
         card.setOrientation(LinearLayout.HORIZONTAL);
         card.setGravity(Gravity.CENTER_VERTICAL);
         card.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);
-        card.setPadding(uiDp(12), uiDp(10), uiDp(12), uiDp(10));
+        card.setPadding(uiDp(10), uiDp(10), uiDp(10), uiDp(10));
         card.setBackgroundResource(R.drawable.bg_picker_card);
-        card.setClickable(true);
-        card.setFocusable(true);
         card.setAlpha(busy ? 0.55f : 1.0f);
 
-        ImageView preview = new ImageView(this);
-        preview.setScaleType(ImageView.ScaleType.FIT_CENTER);
-        preview.setBackgroundResource(R.drawable.bg_input_minecraft);
-        preview.setImageBitmap(decodeCosmeticPreview(item, 128));
-        LinearLayout.LayoutParams imageParams = new LinearLayout.LayoutParams(uiDp(62), uiDp(62));
-        imageParams.setMargins(0, 0, uiDp(12), 0);
-        card.addView(preview, imageParams);
+        String filename = item.getName();
+        int suffix = filename.lastIndexOf('-');
+        String displayName = suffix > 0 ? filename.substring(0, suffix) : filename;
+        boolean cape = CosmeticLibraryManager.CAPES.equals(type);
+
+        Button delete = createScreenButton("حذف", false, v -> confirmCosmeticDelete(type, item));
+        delete.setTextColor(0xFFFFB5B5);
+        LinearLayout.LayoutParams deleteParams = new LinearLayout.LayoutParams(uiDp(58), uiDp(42));
+        deleteParams.setMargins(0, 0, uiDp(6), 0);
+        card.addView(delete, deleteParams);
+
+        Button previewButton = createScreenButton("معاينة", true, v -> previewCosmetic(item, type));
+        LinearLayout.LayoutParams actionParams = new LinearLayout.LayoutParams(uiDp(70), uiDp(42));
+        actionParams.setMargins(0, 0, uiDp(7), 0);
+        card.addView(previewButton, actionParams);
 
         LinearLayout labels = new LinearLayout(this);
         labels.setOrientation(LinearLayout.VERTICAL);
+        labels.setGravity(Gravity.CENTER_VERTICAL);
         TextView name = new TextView(this);
-        String filename = item.getName();
-        card.setContentDescription(
-                (CosmeticLibraryManager.SKINS.equals(type) ? "سكن " : "كاب ")
-                        + filename + "، " + readableFileSize(item.length())
-                        + "، اضغط لعرض المعاينة أو الحذف");
-        int suffix = filename.lastIndexOf('-');
-        name.setText(suffix > 0 ? filename.substring(0, suffix) : filename);
+        name.setText(displayName);
         name.setTextColor(0xFFF1F8F2);
         name.setTextSize(13);
         name.setTypeface(android.graphics.Typeface.DEFAULT, android.graphics.Typeface.BOLD);
-        name.setMaxLines(1);
+        name.setMaxLines(2);
         name.setEllipsize(android.text.TextUtils.TruncateAt.END);
         TextView details = new TextView(this);
         details.setText(readableFileSize(item.length()) + " • PNG");
@@ -2541,47 +2542,74 @@ public class MainActivity extends Activity {
         card.addView(labels, new LinearLayout.LayoutParams(0,
                 LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
 
-        TextView more = new TextView(this);
-        more.setText("⋮");
-        more.setTextColor(0xFFBDEBC9);
-        more.setTextSize(24);
-        more.setGravity(Gravity.CENTER);
-        card.addView(more, new LinearLayout.LayoutParams(uiDp(34), uiDp(48)));
-
-        card.setOnClickListener(v -> {
-            if (busy) return;
-            showCosmeticItemActions(type, item);
-        });
+        Bitmap texture = decodeCosmeticPreview(item, 256);
+        Cosmetic3DPreviewView model = new Cosmetic3DPreviewView(this, texture, cape);
+        model.setContentDescription(cape ? "معاينة كاب ثلاثية الأبعاد، اسحب للتدوير" :
+                "معاينة سكن ثلاثية الأبعاد، اسحب للتدوير");
+        LinearLayout.LayoutParams modelParams = new LinearLayout.LayoutParams(uiDp(92), uiDp(108));
+        modelParams.setMargins(uiDp(10), 0, 0, 0);
+        card.addView(model, modelParams);
+        card.setContentDescription(displayName + " • " + (cape ? "كاب" : "سكن"));
         LinearLayout.LayoutParams cardParams = new LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
         cardParams.bottomMargin = uiDp(8);
         libraryScreenContent.addView(card, cardParams);
     }
 
-    private void showCosmeticItemActions(String type, File item) {
-        String title = item.getName();
-        int suffix = title.lastIndexOf('-');
-        if (suffix > 0) title = title.substring(0, suffix);
+    private void confirmCosmeticDelete(String type, File item) {
         new AlertDialog.Builder(this)
+                .setTitle("حذف العنصر؟")
+                .setMessage("هيتم حذف " + item.getName() + " من مكتبة اللانشر.")
+                .setNegativeButton("إلغاء", null)
+                .setPositiveButton("حذف", (dialog, which) -> {
+                    try {
+                        cosmeticLibraryManager.delete(type, item);
+                        showCosmeticLibrary(type);
+                        Toast.makeText(this, "تم حذف العنصر.", Toast.LENGTH_SHORT).show();
+                    } catch (Exception error) {
+                        Toast.makeText(this, "تعذر الحذف: " + error.getMessage(),
+                                Toast.LENGTH_LONG).show();
+                    }
+                }).show();
+    }
+
+    private void previewCosmetic(File item, String type) {
+        Bitmap texture = decodeCosmeticPreview(item, 512);
+        if (texture == null) {
+            Toast.makeText(this, "تعذر قراءة صورة المظهر.", Toast.LENGTH_LONG).show();
+            return;
+        }
+        showCosmetic3DPreview(item.getName(), texture,
+                CosmeticLibraryManager.CAPES.equals(type), type, item);
+    }
+
+    private void showCosmetic3DPreview(String title, Bitmap texture, boolean cape,
+                                       String localType, File localFile) {
+        LinearLayout panel = new LinearLayout(this);
+        panel.setOrientation(LinearLayout.VERTICAL);
+        panel.setPadding(uiDp(10), uiDp(8), uiDp(10), uiDp(8));
+        Cosmetic3DPreviewView preview = new Cosmetic3DPreviewView(this, texture, cape);
+        panel.addView(preview, new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, uiDp(300)));
+        TextView hint = new TextView(this);
+        hint.setText("اسحب يمين وشمال وفوق وتحت للتدوير • قرّب وبعّد بإصبعين");
+        hint.setTextColor(0xFF9FB5A4);
+        hint.setTextSize(11);
+        hint.setGravity(Gravity.CENTER);
+        hint.setPadding(0, uiDp(8), 0, uiDp(4));
+        panel.addView(hint);
+        final AlertDialog dialog = new AlertDialog.Builder(this)
                 .setTitle(title)
-                .setMessage("العنصر محفوظ في مكتبة اللانشر.")
-                .setPositiveButton("معاينة", (dialog, which) -> previewCosmetic(item))
-                .setNegativeButton("إغلاق", null)
-                .setNeutralButton("حذف", (dialog, which) -> new AlertDialog.Builder(this)
-                        .setTitle("حذف العنصر؟")
-                        .setMessage("هيتم حذف الصورة من المكتبة نهائيًا.")
-                        .setNegativeButton("إلغاء", null)
-                        .setPositiveButton("حذف", (d, w) -> {
-                            try {
-                                cosmeticLibraryManager.delete(type, item);
-                                showCosmeticLibrary(type);
-                                Toast.makeText(this, "تم حذف العنصر.", Toast.LENGTH_SHORT).show();
-                            } catch (Exception error) {
-                                Toast.makeText(this, "تعذر الحذف: " + error.getMessage(),
-                                        Toast.LENGTH_LONG).show();
-                            }
-                        }).show())
-                .show();
+                .setView(panel)
+                .setPositiveButton("إغلاق", null)
+                .create();
+        dialog.setOnDismissListener(d -> preview.onPause());
+        dialog.show();
+        preview.onResume();
+    }
+
+    private void showCosmeticItemActions(String type, File item) {
+        previewCosmetic(item, type);
     }
 
     private android.graphics.Bitmap decodeCosmeticPreview(File item, int maxEdge) {
@@ -2605,13 +2633,7 @@ public class MainActivity extends Activity {
     }
 
     private void previewCosmetic(File item) {
-        ImageView image = new ImageView(this);
-        image.setAdjustViewBounds(true);
-        image.setScaleType(ImageView.ScaleType.FIT_CENTER);
-        image.setPadding(uiDp(12), uiDp(12), uiDp(12), uiDp(12));
-        image.setImageBitmap(decodeCosmeticPreview(item, 512));
-        new AlertDialog.Builder(this).setTitle("معاينة الصورة").setView(image)
-                .setPositiveButton("تمام", null).show();
+        previewCosmetic(item, CosmeticLibraryManager.SKINS);
     }
 
     private void openCosmeticPicker(String type) {
