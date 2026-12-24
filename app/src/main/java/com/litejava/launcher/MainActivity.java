@@ -31,6 +31,7 @@ import android.widget.CheckBox;
 import android.widget.EditText;
 import android.widget.LinearLayout;
 import android.widget.ImageView;
+import android.widget.FrameLayout;
 import android.widget.ProgressBar;
 import android.widget.ScrollView;
 import android.widget.SeekBar;
@@ -174,6 +175,14 @@ public class MainActivity extends Activity {
     private ScrollView mainScroll;
     private TextView navHome, navContent, navSettings, navAccounts;
     private LinearLayout profileDock;
+    private FrameLayout lobbyPlayerContainer;
+    private LinearLayout lobbyMissingFilesBanner;
+    private ImageView ivLobbyLoader;
+    private TextView tvLobbyPlayerName, tvLobbyGreeting, tvLobbyVersion, tvLobbyBuild;
+    private Button btnLobbyPlay, btnLobbyDownload, btnLobbyProfile, btnLobbyVersionPicker;
+    private Cosmetic3DPreviewView lobbyPlayerPreview;
+    private boolean activityForeground;
+    private boolean lobbyPlayerPreviewResumed;
     private TextView tvDockProfile, tvDockAccount;
     private Button btnAddProfile, btnDockProfilePicker, btnDockProfileDetails;
     private Spinner javaVersionPicker;
@@ -261,6 +270,7 @@ public class MainActivity extends Activity {
         setupPresets();
         setupAccount();
         setupActions();
+        setupLobbyPlayerPreview();
         setupJavaManager();
         applySelectedProfileSettingsToUi();
 
@@ -436,6 +446,17 @@ public class MainActivity extends Activity {
         pageContent = findViewById(R.id.pageContent);
         pageSettings = findViewById(R.id.pageSettings);
         pageLibrary = findViewById(R.id.pageLibrary);
+        lobbyPlayerContainer = findViewById(R.id.lobbyPlayerContainer);
+        lobbyMissingFilesBanner = findViewById(R.id.lobbyMissingFilesBanner);
+        ivLobbyLoader = findViewById(R.id.ivLobbyLoader);
+        tvLobbyPlayerName = findViewById(R.id.tvLobbyPlayerName);
+        tvLobbyGreeting = findViewById(R.id.tvLobbyGreeting);
+        tvLobbyVersion = findViewById(R.id.tvLobbyVersion);
+        tvLobbyBuild = findViewById(R.id.tvLobbyBuild);
+        btnLobbyPlay = findViewById(R.id.btnLobbyPlay);
+        btnLobbyDownload = findViewById(R.id.btnLobbyDownload);
+        btnLobbyProfile = findViewById(R.id.btnLobbyProfile);
+        btnLobbyVersionPicker = findViewById(R.id.btnLobbyVersionPicker);
         profileScreenContent = findViewById(R.id.profileScreenContent);
         contentScreenContent = findViewById(R.id.contentScreenContent);
         libraryScreenContent = findViewById(R.id.libraryScreenContent);
@@ -445,6 +466,122 @@ public class MainActivity extends Activity {
         tvContentPageSubtitle = findViewById(R.id.tvContentPageSubtitle);
         tvLibraryPageTitle = findViewById(R.id.tvLibraryPageTitle);
         tvLibraryPageSubtitle = findViewById(R.id.tvLibraryPageSubtitle);
+    }
+
+
+    private void setupLobbyPlayerPreview() {
+        if (lobbyPlayerContainer == null || lobbyPlayerPreview != null) return;
+        Bitmap texture = createLobbyPreviewSkin();
+        lobbyPlayerPreview = new Cosmetic3DPreviewView(this, texture, false);
+        lobbyPlayerContainer.removeAllViews();
+        lobbyPlayerContainer.addView(lobbyPlayerPreview, new FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.MATCH_PARENT,
+                FrameLayout.LayoutParams.MATCH_PARENT,
+                Gravity.CENTER));
+        if (tvLobbyBuild != null) tvLobbyBuild.setText("LiteJava Launcher • V" + BuildConfig.VERSION_NAME);
+        String player = prefs == null ? "Player" : prefs.getString(PREF_SELECTED_OFFLINE_ACCOUNT, "Player");
+        if (tvLobbyPlayerName != null) tvLobbyPlayerName.setText(player);
+        if (tvLobbyGreeting != null) tvLobbyGreeting.setText("أهلاً يا " + player);
+        updateLobbyPreviewLifecycle();
+    }
+
+    private Bitmap createLobbyPreviewSkin() {
+        Bitmap bitmap = Bitmap.createBitmap(64, 64, Bitmap.Config.ARGB_8888);
+        android.graphics.Canvas canvas = new android.graphics.Canvas(bitmap);
+        android.graphics.Paint paint = new android.graphics.Paint();
+        paint.setAntiAlias(false);
+        skinRect(canvas, paint, 8, 0, 16, 8, 0xFF39291F);
+        skinRect(canvas, paint, 8, 8, 16, 16, 0xFFE5B58B);
+        skinRect(canvas, paint, 0, 8, 8, 16, 0xFF63422F);
+        skinRect(canvas, paint, 16, 8, 24, 16, 0xFFC98E69);
+        skinRect(canvas, paint, 24, 8, 32, 16, 0xFF39291F);
+        skinRect(canvas, paint, 16, 0, 24, 8, 0xFFB87B58);
+        skinRect(canvas, paint, 40, 8, 48, 16, 0xFF241D19);
+        skinRect(canvas, paint, 48, 8, 56, 16, 0xFF39291F);
+        skinRect(canvas, paint, 32, 8, 40, 16, 0xFF39291F);
+        skinRect(canvas, paint, 56, 8, 64, 16, 0xFF241D19);
+        skinRect(canvas, paint, 40, 0, 48, 8, 0xFF39291F);
+        skinRect(canvas, paint, 48, 0, 56, 8, 0xFF39291F);
+        skinRect(canvas, paint, 20, 20, 28, 32, 0xFF286347);
+        skinRect(canvas, paint, 16, 20, 20, 32, 0xFF17432F);
+        skinRect(canvas, paint, 28, 20, 32, 32, 0xFF397B55);
+        skinRect(canvas, paint, 32, 20, 40, 32, 0xFF1D513A);
+        skinRect(canvas, paint, 20, 16, 28, 20, 0xFFB88A5C);
+        skinRect(canvas, paint, 28, 16, 36, 20, 0xFF286347);
+        skinRect(canvas, paint, 16, 36, 20, 48, 0xFF17432F);
+        skinRect(canvas, paint, 20, 36, 28, 48, 0xFF397B55);
+        skinRect(canvas, paint, 28, 36, 32, 48, 0xFF17432F);
+        skinRect(canvas, paint, 32, 36, 40, 48, 0xFF1D513A);
+        skinRect(canvas, paint, 40, 20, 44, 32, 0xFF17432F);
+        skinRect(canvas, paint, 44, 20, 48, 32, 0xFF286347);
+        skinRect(canvas, paint, 48, 20, 52, 32, 0xFF397B55);
+        skinRect(canvas, paint, 52, 20, 56, 32, 0xFF17432F);
+        skinRect(canvas, paint, 36, 52, 40, 64, 0xFF17432F);
+        skinRect(canvas, paint, 40, 52, 44, 64, 0xFF286347);
+        skinRect(canvas, paint, 44, 52, 48, 64, 0xFF397B55);
+        skinRect(canvas, paint, 48, 52, 52, 64, 0xFF17432F);
+        skinRect(canvas, paint, 4, 20, 8, 32, 0xFF354638);
+        skinRect(canvas, paint, 8, 20, 12, 32, 0xFF485A43);
+        skinRect(canvas, paint, 12, 20, 16, 32, 0xFF263A30);
+        skinRect(canvas, paint, 0, 20, 4, 32, 0xFF263A30);
+        skinRect(canvas, paint, 20, 52, 24, 64, 0xFF354638);
+        skinRect(canvas, paint, 24, 52, 28, 64, 0xFF485A43);
+        skinRect(canvas, paint, 28, 52, 32, 64, 0xFF263A30);
+        skinRect(canvas, paint, 16, 52, 20, 64, 0xFF263A30);
+        skinRect(canvas, paint, 21, 23, 22, 28, 0xFFD5B56D);
+        skinRect(canvas, paint, 25, 23, 26, 28, 0xFF8AA86A);
+        skinRect(canvas, paint, 45, 22, 46, 28, 0xFFD5B56D);
+        skinRect(canvas, paint, 49, 22, 50, 28, 0xFF8AA86A);
+        skinRect(canvas, paint, 10, 11, 11, 12, 0xFF352820);
+        skinRect(canvas, paint, 13, 11, 14, 12, 0xFF352820);
+        return bitmap;
+    }
+
+    private void skinRect(android.graphics.Canvas canvas, android.graphics.Paint paint,
+                          int left, int top, int right, int bottom, int color) {
+        paint.setColor(color);
+        canvas.drawRect(left, top, right, bottom, paint);
+    }
+
+    private void updateLobbyPreviewLifecycle() {
+        if (lobbyPlayerPreview == null) return;
+        boolean shouldRun = activityForeground && currentPage == PAGE_HOME
+                && lobbyPlayerContainer != null
+                && lobbyPlayerContainer.getVisibility() == View.VISIBLE;
+        if (shouldRun && !lobbyPlayerPreviewResumed) {
+            try {
+                lobbyPlayerPreview.onResume();
+                lobbyPlayerPreview.requestRender();
+                lobbyPlayerPreviewResumed = true;
+            } catch (Exception ignored) { }
+        } else if (!shouldRun && lobbyPlayerPreviewResumed) {
+            try { lobbyPlayerPreview.onPause(); } catch (Exception ignored) { }
+            lobbyPlayerPreviewResumed = false;
+        }
+    }
+
+    private boolean hasSelectedGameFiles(MinecraftInstaller.VersionInfo choice) {
+        if (choice == null || choice.id == null || choice.id.trim().isEmpty()) return false;
+        try {
+            String gameVersion = choice.id;
+            JSONObject metadata = readSharedVersionMetadata(choice.id);
+            String inherited = metadata.optString("inheritsFrom", "").trim();
+            if (inherited.matches("[A-Za-z0-9._+-]{1,128}")) gameVersion = inherited;
+            File versionJson = safeSharedVersionFile(gameVersion, ".json");
+            File clientJar = safeSharedVersionFile(gameVersion, ".jar");
+            return versionJson.isFile() && versionJson.length() > 0L
+                    && clientJar.isFile() && clientJar.length() > 0L;
+        } catch (Exception ignored) {
+            return false;
+        }
+    }
+
+    private void refreshLobbyMissingFilesBanner() {
+        if (lobbyMissingFilesBanner == null) return;
+        MinecraftInstaller.VersionInfo choice = selectedVersion();
+        boolean show = !busy && choice != null && !hasSelectedGameFiles(choice);
+        lobbyMissingFilesBanner.setVisibility(show ? View.VISIBLE : View.GONE);
+        if (btnLobbyDownload != null) btnLobbyDownload.setEnabled(show);
     }
 
     // ---------- Performance ----------
@@ -986,14 +1123,20 @@ public class MainActivity extends Activity {
             showContentHub();
         });
         navSettings.setOnClickListener(v -> showLauncherPage(PAGE_SETTINGS));
-        if (navAccounts != null) navAccounts.setOnClickListener(v -> showOfflineAccountsDialog());
+        if (navAccounts != null) navAccounts.setOnClickListener(v -> {
+            selectNavigation(navAccounts);
+            showOfflineAccountsDialog();
+        });
         if (tvDockProfile != null) tvDockProfile.setOnClickListener(v -> showProfileQuickPicker());
         if (btnDockProfilePicker != null) btnDockProfilePicker.setOnClickListener(v -> showVersionManagerDialog());
         if (btnDockProfileDetails != null) {
-            btnDockProfileDetails.setContentDescription("تعديل إعدادات البروفايل الحالي");
-            btnDockProfileDetails.setOnClickListener(v ->
-                    editProfileMetadata(prefs.getString(PREF_INSTANCE_ID, "default")));
+            btnDockProfileDetails.setContentDescription("فتح واختيار بروفايل اللعب");
+            btnDockProfileDetails.setOnClickListener(v -> showProfileQuickPicker());
         }
+        if (btnLobbyPlay != null) btnLobbyPlay.setOnClickListener(v -> playSelected());
+        if (btnLobbyDownload != null) btnLobbyDownload.setOnClickListener(v -> playSelected());
+        if (btnLobbyProfile != null) btnLobbyProfile.setOnClickListener(v -> showProfileQuickPicker());
+        if (btnLobbyVersionPicker != null) btnLobbyVersionPicker.setOnClickListener(v -> showVersionManagerDialog());
         navAccounts.setContentDescription("فتح حسابات Offline والتبديل بينها");
         btnContentHub.setOnClickListener(v -> {
             showLauncherPage(PAGE_CONTENT);
@@ -1038,6 +1181,8 @@ public class MainActivity extends Activity {
         String account = prefs.getString(PREF_SELECTED_OFFLINE_ACCOUNT, "Player");
         tvDockAccount.setText("Offline: " + account + "  •  حسابك الحالي");
         tvDockAccount.setTextColor(profileAccentColor());
+        if (tvLobbyPlayerName != null) tvLobbyPlayerName.setText(account);
+        if (tvLobbyGreeting != null) tvLobbyGreeting.setText("أهلاً يا " + account);
     }
 
     private void applyLoaderAccent() {
@@ -1055,6 +1200,7 @@ public class MainActivity extends Activity {
         }
         if (btnDockProfilePicker != null) btnDockProfilePicker.setTextColor(accent);
         if (btnDockProfileDetails != null) btnDockProfileDetails.setTextColor(accent);
+        if (ivLobbyLoader != null) ivLobbyLoader.setImageResource(loaderIconResource(currentProfileLoader()));
         if (tvDockAccount != null) tvDockAccount.setTextColor(accent);
         TextView activeTab = currentPage == PAGE_SETTINGS ? navSettings
                 : currentPage == PAGE_CONTENT || currentPage == PAGE_LIBRARY ? navContent : navHome;
@@ -1880,11 +2026,16 @@ public class MainActivity extends Activity {
         pageContent.setVisibility(page == PAGE_CONTENT ? View.VISIBLE : View.GONE);
         pageSettings.setVisibility(page == PAGE_SETTINGS ? View.VISIBLE : View.GONE);
         pageLibrary.setVisibility(page == PAGE_LIBRARY ? View.VISIBLE : View.GONE);
-        if (profileDock != null) profileDock.setVisibility(page == PAGE_HOME ? View.VISIBLE : View.GONE);
+        if (profileDock != null) profileDock.setVisibility(View.GONE);
         TextView selected = page == PAGE_HOME || page == PAGE_PROFILES ? navHome
                 : page == PAGE_CONTENT || page == PAGE_LIBRARY ? navContent : navSettings;
         selectNavigation(selected);
-        mainScroll.smoothScrollTo(0, 0);
+        if (mainScroll != null) {
+            mainScroll.setVerticalScrollBarEnabled(page != PAGE_HOME);
+            mainScroll.setBackgroundColor(page == PAGE_HOME ? 0x00000000 : 0xFF080E0B);
+            mainScroll.smoothScrollTo(0, 0);
+        }
+        updateLobbyPreviewLifecycle();
     }
 
     private void addScreenIntro(LinearLayout parent, String title, String subtitle) {
@@ -1923,7 +2074,7 @@ public class MainActivity extends Activity {
 
     private void selectNavigation(TextView selected) {
         int accent = profileAccentColor();
-        TextView[] tabs = {navHome, navContent, navSettings};
+        TextView[] tabs = {navHome, navContent, navAccounts, navSettings};
         for (TextView tab : tabs) {
             if (tab == null) continue;
             boolean active = tab == selected;
@@ -4916,6 +5067,10 @@ public class MainActivity extends Activity {
     private void setBusy(boolean value) {
         busy = value;
         setControlEnabled(btnPlay, !value);
+        setControlEnabled(btnLobbyPlay, !value);
+        setControlEnabled(btnLobbyDownload, !value);
+        setControlEnabled(btnLobbyProfile, !value);
+        setControlEnabled(btnLobbyVersionPicker, !value);
         setControlEnabled(btnRefresh, !value && !versionsLoading);
         setControlEnabled(btnInstallJava, !value);
         setControlEnabled(btnCheckJava, !value);
@@ -5657,6 +5812,16 @@ public class MainActivity extends Activity {
         tvDashboardJava.setText("auto".equals(javaRuntime) ? "تلقائي" : "Java " + javaRuntime);
         updateProfileDockSummary();
         updateSelectedLoaderIcon();
+        if (tvLobbyVersion != null) {
+            String display = selectedVersionDisplay();
+            tvLobbyVersion.setText(display.isEmpty() ? selectedVersion : display);
+        }
+        if (ivLobbyLoader != null) {
+            String loader = currentProfileLoader();
+            if ("unknown".equals(loader)) loader = declaredProfileLoader();
+            ivLobbyLoader.setImageResource(loaderIconResource(loader));
+        }
+        refreshLobbyMissingFilesBanner();
         applyLoaderAccent();
     }
 
@@ -6690,6 +6855,8 @@ public class MainActivity extends Activity {
     }
 
     @Override protected void onPause() {
+        activityForeground = false;
+        updateLobbyPreviewLifecycle();
         pauseCosmetic3DViews();
         saveOfflinePlayerName();
         super.onPause();
@@ -6701,6 +6868,12 @@ public class MainActivity extends Activity {
         executor.shutdown();
         versionExecutor.shutdown();
         imageExecutor.shutdownNow();
+        if (lobbyPlayerPreview != null) {
+            try { lobbyPlayerPreview.onPause(); } catch (Exception ignored) { }
+            if (lobbyPlayerContainer != null) lobbyPlayerContainer.removeView(lobbyPlayerPreview);
+            lobbyPlayerPreview = null;
+            lobbyPlayerPreviewResumed = false;
+        }
         super.onDestroy();
     }
     private void pauseCosmetic3DViews() {
@@ -6711,6 +6884,8 @@ public class MainActivity extends Activity {
 
     @Override protected void onResume() {
         super.onResume();
+        activityForeground = true;
+        updateLobbyPreviewLifecycle();
         for (Cosmetic3DPreviewView view : new ArrayList<>(cosmetic3DViews)) {
             try { view.onResume(); } catch (Exception ignored) { }
         }
