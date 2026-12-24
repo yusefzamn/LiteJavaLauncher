@@ -178,7 +178,7 @@ public class MainActivity extends Activity {
     private FrameLayout lobbyPlayerContainer;
     private LinearLayout lobbyMissingFilesBanner;
     private ImageView ivLobbyLoader;
-    private TextView tvLobbyPlayerName, tvLobbyGreeting, tvLobbyVersion, tvLobbyBuild;
+    private TextView tvLobbyPlayerName, tvLobbyGreeting, tvLobbyVersion, tvLobbyRuntimeInfo, tvLobbyBuild;
     private Button btnLobbyPlay, btnLobbyDownload, btnLobbyProfile, btnLobbyVersionPicker;
     private Cosmetic3DPreviewView lobbyPlayerPreview;
     private Bitmap lobbyPreviewSkin;
@@ -460,6 +460,7 @@ public class MainActivity extends Activity {
         tvLobbyPlayerName = findViewById(R.id.tvLobbyPlayerName);
         tvLobbyGreeting = findViewById(R.id.tvLobbyGreeting);
         tvLobbyVersion = findViewById(R.id.tvLobbyVersion);
+        tvLobbyRuntimeInfo = findViewById(R.id.tvLobbyRuntimeInfo);
         tvLobbyBuild = findViewById(R.id.tvLobbyBuild);
         btnLobbyPlay = findViewById(R.id.btnLobbyPlay);
         btnLobbyDownload = findViewById(R.id.btnLobbyDownload);
@@ -5887,6 +5888,11 @@ public class MainActivity extends Activity {
         if (tvLobbyVersion != null) {
             String display = selectedVersionDisplay();
             tvLobbyVersion.setText(display.isEmpty() ? selectedVersion : display);
+        }
+        if (tvLobbyRuntimeInfo != null) {
+            String runtime = profileString("javaRuntime", "auto");
+            String javaLabel = "auto".equalsIgnoreCase(runtime) ? "Java تلقائي" : "Java " + runtime;
+            tvLobbyRuntimeInfo.setText(javaLabel + "  •  " + selectedProfileRamMb() + " MB RAM");
         }
         if (ivLobbyLoader != null) {
             String loader = currentProfileLoader();

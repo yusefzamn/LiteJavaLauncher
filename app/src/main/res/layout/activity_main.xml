@@ -273,6 +273,16 @@
                                 android:textStyle="bold"
                                 android:maxLines="1"
                                 android:ellipsize="end" />
+                            <TextView
+                                android:id="@+id/tvLobbyRuntimeInfo"
+                                android:layout_width="match_parent"
+                                android:layout_height="wrap_content"
+                                android:layout_marginTop="3dp"
+                                android:text="Java تلقائي  •  1024 MB RAM"
+                                android:textColor="#94B09B"
+                                android:textSize="8sp"
+                                android:maxLines="1"
+                                android:ellipsize="end" />
                         </LinearLayout>
                         <Button
                             android:id="@+id/btnLobbyVersionPicker"
