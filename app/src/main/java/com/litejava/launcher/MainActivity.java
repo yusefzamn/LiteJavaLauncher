@@ -221,7 +221,7 @@ public class MainActivity extends Activity {
     private boolean versionsLoading;
     private final ExecutorService executor = Executors.newSingleThreadExecutor();
     private final ExecutorService versionExecutor = Executors.newSingleThreadExecutor();
-    private final ExecutorService imageExecutor = Executors.newFixedThreadPool(2);
+    private ExecutorService imageExecutor = Executors.newFixedThreadPool(2);
     private final List<MinecraftInstaller.VersionInfo> versions = new ArrayList<>();
     private volatile boolean activityDestroyed;
 
@@ -585,6 +585,17 @@ public class MainActivity extends Activity {
                           int left, int top, int right, int bottom, int color) {
         paint.setColor(color);
         canvas.drawRect(left, top, right, bottom, paint);
+    }
+
+    private void pauseImageLoading() {
+        ExecutorService worker = imageExecutor;
+        if (worker != null && !worker.isShutdown()) worker.shutdownNow();
+    }
+
+    private void resumeImageLoading() {
+        if (imageExecutor == null || imageExecutor.isShutdown()) {
+            imageExecutor = Executors.newFixedThreadPool(2);
+        }
     }
 
     private void logLauncherMemory(String phase, String profileId) {
@@ -6960,6 +6971,7 @@ public class MainActivity extends Activity {
     @Override protected void onPause() {
         activityForeground = false;
         downloadBarGeneration++;
+        pauseImageLoading();
         updateLobbyPreviewLifecycle();
         pauseCosmetic3DViews();
         saveOfflinePlayerName();
@@ -6971,7 +6983,7 @@ public class MainActivity extends Activity {
         activityDestroyed = true;
         executor.shutdown();
         versionExecutor.shutdown();
-        imageExecutor.shutdownNow();
+        if (imageExecutor != null) imageExecutor.shutdownNow();
         if (lobbyPlayerPreview != null) {
             try { lobbyPlayerPreview.onPause(); } catch (Exception ignored) { }
             if (lobbyPlayerContainer != null) lobbyPlayerContainer.removeView(lobbyPlayerPreview);
@@ -6993,6 +7005,7 @@ public class MainActivity extends Activity {
     @Override protected void onResume() {
         super.onResume();
         activityForeground = true;
+        resumeImageLoading();
         updateLobbyPreviewLifecycle();
         if (awaitingGameReturn) {
             awaitingGameReturn = false;
