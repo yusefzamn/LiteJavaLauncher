@@ -97,6 +97,7 @@ public class MainActivity extends Activity {
     private String cosmeticCatalogNextUrl = "";
     private boolean cosmeticCatalogHasMore = false;
     private boolean cosmeticCatalogLoading = false;
+    private boolean versionManagerLoading = false;
     private LinearLayout cosmeticCatalogResults;
     private TextView cosmeticCatalogStatus;
     private String modrinthSearchType = "";
@@ -1170,8 +1171,6 @@ public class MainActivity extends Activity {
         if (value.contains("fabric")) return R.drawable.ic_loader_fabric;
         return R.drawable.ic_loader_vanilla;
     }
-
-    private boolean versionManagerLoading = false;
 
     private void showVersionManagerDialog() {
         if (versionManagerLoading) return;
