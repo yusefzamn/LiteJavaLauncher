@@ -603,6 +603,40 @@ static int load_pojavexec_for_game_vm(JNIEnv *env) {
         return -1;
     }
 
+    /* Fabric Knot must expose both LWJGL's loader and GLFW from the same
+     * system class loader. A split here makes LWJGL try to load PojavExec a
+     * second time from another loader and produces "already loaded" errors. */
+    jclass lwjgl_library_class = (*env)->FindClass(env, "org/lwjgl/system/Library");
+    if (lwjgl_library_class != NULL && !(*env)->ExceptionCheck(env)) {
+        jclass class_class = (*env)->FindClass(env, "java/lang/Class");
+        jmethodID get_class_loader = class_class == NULL ? NULL :
+                (*env)->GetMethodID(env, class_class, "getClassLoader",
+                                    "()Ljava/lang/ClassLoader;");
+        if (get_class_loader != NULL && !(*env)->ExceptionCheck(env)) {
+            jobject glfw_loader = (*env)->CallObjectMethod(env, glfw_class, get_class_loader);
+            jobject lwjgl_loader = (*env)->CallObjectMethod(env, lwjgl_library_class,
+                                                              get_class_loader);
+            if (!(*env)->ExceptionCheck(env) && glfw_loader != NULL && lwjgl_loader != NULL) {
+                report((*env)->IsSameObject(env, glfw_loader, lwjgl_loader)
+                        ? "PojavExec class-loader check: GLFW and LWJGL Library share one loader."
+                        : "PojavExec class-loader warning: GLFW and LWJGL Library use different loaders.");
+            } else {
+                clear_exception(env);
+                report("PojavExec class-loader check: unable to compare loader identities.");
+            }
+            if (glfw_loader != NULL) (*env)->DeleteLocalRef(env, glfw_loader);
+            if (lwjgl_loader != NULL) (*env)->DeleteLocalRef(env, lwjgl_loader);
+        } else {
+            clear_exception(env);
+            report("PojavExec class-loader check: Class.getClassLoader unavailable.");
+        }
+        if (class_class != NULL) (*env)->DeleteLocalRef(env, class_class);
+        (*env)->DeleteLocalRef(env, lwjgl_library_class);
+    } else {
+        clear_exception(env);
+        report("PojavExec class-loader check: org.lwjgl.system.Library not found.");
+    }
+
     jclass runtime_class = (*env)->FindClass(env, "java/lang/Runtime");
     if (runtime_class == NULL || (*env)->ExceptionCheck(env)) {
         report("PojavExec: cannot resolve java.lang.Runtime");
@@ -970,6 +1004,7 @@ static void *jvm_thread(void *unused) {
     char dir_server[1100], dir_lib[1100], dir_arch[1100];
     char home_opt[1100], cp_opt[16500], lib_opt[3200];
     char tmp_opt[1100], user_opt[1100], jna_opt[1200];
+    char fabric_system_libraries_opt[16384];
     snprintf(dir_server, sizeof dir_server, "%s/lib/aarch64/server", g_home);
     snprintf(dir_lib, sizeof dir_lib, "%s/lib", g_home);
     snprintf(dir_arch, sizeof dir_arch, "%s/lib/aarch64", g_home);
@@ -1019,7 +1054,7 @@ static void *jvm_thread(void *unused) {
     if (xms_mb < 128) xms_mb = 128;
     if (xms_mb > 512) xms_mb = 512;
 
-    JavaVMOption opts[25];
+    JavaVMOption opts[26];
     opts[0].optionString = home_opt;
     opts[0].extraInfo = NULL;
     opts[1].optionString = cp_opt;
@@ -1098,12 +1133,43 @@ static void *jvm_thread(void *unused) {
 
     /* Fabric Loader's standard client profile supplies this JVM property. */
     char fabric_emu_opt[] = "-DFabricMcEmu= net.minecraft.client.main.Main ";
+    int option_count;
     if (sdl3_mode) {
+        /* Preserve the established SDL3 option order and count exactly. */
         opts[24].optionString = fabric_emu_opt;
         opts[24].extraInfo = NULL;
+        option_count = 25;
     } else {
         opts[19].optionString = fabric_emu_opt;
         opts[19].extraInfo = NULL;
+
+        /* The old non-SDL3 count was 20, which silently excluded all three
+         * LWJGL debug properties at indices 21-23. Compact them after the
+         * common options so diagnostics are active on the GLFW path too. */
+        opts[20].optionString = "-Dorg.lwjgl.util.Debug=true";
+        opts[20].extraInfo = NULL;
+        opts[21].optionString = "-Dorg.lwjgl.util.DebugLoader=true";
+        opts[21].extraInfo = NULL;
+        opts[22].optionString = "-Dorg.lwjgl.util.DebugFunctions=true";
+        opts[22].extraInfo = NULL;
+
+        const char *fabric_libraries = getenv("LITEJAVA_FABRIC_SYSTEM_LIBRARIES");
+        if (fabric_libraries != NULL && fabric_libraries[0] != '\0') {
+            int written = snprintf(fabric_system_libraries_opt,
+                                   sizeof fabric_system_libraries_opt,
+                                   "-Dfabric.systemLibraries=%s", fabric_libraries);
+            if (written < 0 || (size_t)written >= sizeof fabric_system_libraries_opt) {
+                report("Fabric system library property exceeded the JVM option buffer; skipping it.");
+                option_count = 23;
+            } else {
+                opts[23].optionString = fabric_system_libraries_opt;
+                opts[23].extraInfo = NULL;
+                option_count = 24;
+                report("Fabric system library property enabled for bundled Android LWJGL jars.");
+            }
+        } else {
+            option_count = 23;
+        }
     }
 
     char tuning_msg[240];
@@ -1119,7 +1185,7 @@ static void *jvm_thread(void *unused) {
 
     JavaVMInitArgs vm_args;
     vm_args.version = JNI_VERSION_1_6;
-    vm_args.nOptions = sdl3_mode ? 25 : 20;
+    vm_args.nOptions = option_count;
     vm_args.options = opts;
     vm_args.ignoreUnrecognized = JNI_TRUE;
 
