@@ -367,7 +367,7 @@ static void record_frame_metrics(uint64_t frame_swap_ns) {
         double worst_frame_ms = (double) perf_worst_frame_ns / 1000000.0;
 
         fprintf(stdout,
-                "[PERF] LWJGL3 10s stats: avgFPS=%.1f avgFrameMs=%.2f worstFrameMs=%.2f frames=%llu windowMs=%.0f\\n",
+                "[PERF] LWJGL3 10s stats: avgFPS=%.1f avgFrameMs=%.2f worstFrameMs=%.2f frames=%llu windowMs=%.0f\n",
                 avg_fps, avg_frame_ms, worst_frame_ms,
                 (unsigned long long) perf_frame_count,
                 (double) elapsed_ns / 1000000.0);
