@@ -159,7 +159,7 @@ public final class Cosmetic3DPreviewView extends GLSurfaceView {
 
         @Override public void onSurfaceChanged(GL10 gl,int width,int height) {
             GLES20.glViewport(0,0,width,height);
-            Matrix.perspectiveM(projection,0,37f,width/(float)Math.max(1,height),0.1f,24f);
+            Matrix.perspectiveM(projection,0,34.5f,width/(float)Math.max(1,height),0.1f,24f);
             // Wider, slightly elevated camera: avatar occupies about 55% of a 16:10 landscape view
             // and the complete platform remains visible beneath the feet.
             Matrix.setLookAtM(view,0,0f,1.45f,5.2f,0f,-0.08f,0f,0f,1f,0f);
