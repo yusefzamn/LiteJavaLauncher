@@ -20,6 +20,7 @@ on:
       - perf/input-queue-latency
       - fix/fabric-arm64-lwjgl-classloader
       - feat/versioned-mods-download-progress
+      - feat/litejava-voxel-lobby
   workflow_dispatch:
 
 jobs:
