@@ -6,97 +6,14 @@
     android:layoutDirection="ltr"
     android:background="#080E0B">
 
-    <LinearLayout android:id="@+id/mainColumn" android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="1" android:orientation="vertical" android:background="#080E0B">
+    <FrameLayout android:id="@+id/mainColumn" android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="1" android:background="#080E0B">
 
     <LinearLayout
-        android:id="@+id/lobbyTopBar"
+        android:id="@+id/mainColumnContent"
         android:layout_width="match_parent"
-        android:layout_height="62dp"
-        android:orientation="horizontal"
-        android:gravity="center_vertical"
-        android:layoutDirection="rtl"
-        android:paddingLeft="18dp"
-        android:paddingRight="18dp"
-        android:background="#C908160F"
-        android:elevation="8dp">
-        <TextView
-            android:id="@+id/navHome"
-            android:layout_width="82dp"
-            android:layout_height="42dp"
-            android:gravity="center"
-            android:text="اللعب"
-            android:textColor="#E8FFF0"
-            android:textSize="13sp"
-            android:textStyle="bold"
-            android:background="@drawable/bg_nav_selected"
-            android:clickable="true"
-            android:focusable="true"
-            android:contentDescription="العودة لشاشة اللعب" />
-        <TextView
-            android:id="@+id/navContent"
-            android:layout_width="92dp"
-            android:layout_height="42dp"
-            android:layout_marginRight="7dp"
-            android:gravity="center"
-            android:text="المكتبة"
-            android:textColor="#B5C9BA"
-            android:textSize="13sp"
-            android:background="@drawable/bg_nav_idle"
-            android:clickable="true"
-            android:focusable="true"
-            android:contentDescription="فتح مكتبة المودات والملفات والسكنات" />
-        <TextView
-            android:id="@+id/navAccounts"
-            android:layout_width="92dp"
-            android:layout_height="42dp"
-            android:layout_marginRight="7dp"
-            android:gravity="center"
-            android:text="الحسابات"
-            android:textColor="#B5C9BA"
-            android:textSize="13sp"
-            android:background="@drawable/bg_nav_idle"
-            android:clickable="true"
-            android:focusable="true"
-            android:contentDescription="إدارة حسابات Offline والتبديل بينها" />
-        <TextView
-            android:id="@+id/navSettings"
-            android:layout_width="46dp"
-            android:layout_height="42dp"
-            android:layout_marginRight="7dp"
-            android:gravity="center"
-            android:text="⚙"
-            android:textColor="#B5C9BA"
-            android:textSize="19sp"
-            android:background="@drawable/bg_nav_idle"
-            android:clickable="true"
-            android:focusable="true"
-            android:contentDescription="الإعدادات" />
-        <View
-            android:layout_width="0dp"
-            android:layout_height="1dp"
-            android:layout_weight="1" />
-        <LinearLayout
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:orientation="vertical"
-            android:gravity="end">
-            <TextView
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:text="LITEJAVA"
-                android:textColor="#E6F5E9"
-                android:textSize="17sp"
-                android:textStyle="bold"
-                android:letterSpacing="0.08" />
-            <TextView
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:text="JAVA EDITION"
-                android:textColor="#84A58E"
-                android:textSize="8sp"
-                android:letterSpacing="0.18" />
-        </LinearLayout>
-    </LinearLayout>
+        android:layout_height="match_parent"
+        android:orientation="vertical"
+        android:background="#080E0B">
 
     <ScrollView
         android:id="@+id/mainScroll"
@@ -127,48 +44,26 @@
                 android:layout_width="match_parent"
                 android:layout_height="match_parent"
                 android:layoutDirection="ltr">
-                <ImageView
-                    android:id="@+id/ivLobbyLandscape"
+                <!-- Full-bleed OpenGL scene: the actual 3D world is the home background. -->
+                <FrameLayout
+                    android:id="@+id/lobbyPlayerContainer"
                     android:layout_width="match_parent"
-                    android:layout_height="match_parent"
-                    android:scaleType="centerCrop"
-                    android:src="@drawable/litejava_forest"
-                    android:contentDescription="@null"
-                    android:importantForAccessibility="no" />
-                <View
-                    android:layout_width="match_parent"
-                    android:layout_height="match_parent"
-                    android:background="#30040C07" />
-                <LinearLayout
-                    android:id="@+id/lobbyPlayerStage"
-                    android:layout_width="300dp"
-                    android:layout_height="match_parent"
-                    android:layout_gravity="left|center_vertical"
-                    android:layout_marginLeft="16dp"
-                    android:orientation="vertical"
-                    android:gravity="center_horizontal"
-                    android:paddingTop="10dp">
-                    <TextView
-                        android:id="@+id/tvLobbyPlayerName"
-                        android:layout_width="match_parent"
-                        android:layout_height="wrap_content"
-                        android:gravity="center"
-                        android:text="Player"
-                        android:textColor="#F0FFF2"
-                        android:textSize="18sp"
-                        android:textStyle="bold"
-                        android:shadowColor="#D9000000"
-                        android:shadowRadius="9"
-                        android:shadowDx="0"
-                        android:shadowDy="2"
-                        android:layout_marginBottom="2dp" />
-                    <FrameLayout
-                        android:id="@+id/lobbyPlayerContainer"
-                        android:layout_width="match_parent"
-                        android:layout_height="0dp"
-                        android:layout_weight="1"
-                        android:layout_gravity="center_horizontal" />
-                </LinearLayout>
+                    android:layout_height="match_parent" />
+
+                <TextView
+                    android:id="@+id/tvLobbyPlayerName"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_gravity="top|center_horizontal"
+                    android:layout_marginTop="76dp"
+                    android:text="Player"
+                    android:textColor="#F0FFF2"
+                    android:textSize="16sp"
+                    android:textStyle="bold"
+                    android:shadowColor="#D9000000"
+                    android:shadowRadius="9"
+                    android:shadowDx="0"
+                    android:shadowDy="2" />
                 <LinearLayout
                     android:id="@+id/lobbyWelcomeBlock"
                     android:layout_width="wrap_content"
@@ -826,6 +721,7 @@
             android:layout_height="wrap_content"
             android:orientation="vertical"
             android:layoutDirection="rtl"
+            android:paddingTop="70dp"
             android:paddingBottom="28dp"
             android:visibility="gone">
             <TextView
@@ -858,6 +754,7 @@
             android:layout_height="wrap_content"
             android:orientation="vertical"
             android:layoutDirection="rtl"
+            android:paddingTop="70dp"
             android:paddingBottom="28dp"
             android:visibility="gone">
             <TextView
@@ -891,6 +788,7 @@
             android:layout_height="wrap_content"
             android:orientation="vertical"
             android:layoutDirection="rtl"
+            android:paddingTop="70dp"
             android:paddingBottom="28dp"
             android:visibility="gone">
             <TextView
@@ -924,6 +822,7 @@
             android:layout_height="wrap_content"
             android:orientation="vertical"
             android:layoutDirection="rtl"
+            android:paddingTop="70dp"
             android:paddingBottom="28dp"
             android:visibility="gone">
             <TextView
@@ -1548,6 +1447,98 @@
 
 </LinearLayout>
     </LinearLayout>
+
+    <LinearLayout
+        android:id="@+id/lobbyTopBar"
+        android:layout_width="match_parent"
+        android:layout_height="62dp"
+        android:orientation="horizontal"
+        android:gravity="center_vertical"
+        android:layoutDirection="rtl"
+        android:paddingLeft="18dp"
+        android:paddingRight="18dp"
+        android:background="#C908160F"
+        android:elevation="20dp"
+        android:layout_gravity="top">
+        <TextView
+            android:id="@+id/navHome"
+            android:layout_width="82dp"
+            android:layout_height="42dp"
+            android:gravity="center"
+            android:text="اللعب"
+            android:textColor="#E8FFF0"
+            android:textSize="13sp"
+            android:textStyle="bold"
+            android:background="@drawable/bg_nav_selected"
+            android:clickable="true"
+            android:focusable="true"
+            android:contentDescription="العودة لشاشة اللعب" />
+        <TextView
+            android:id="@+id/navContent"
+            android:layout_width="92dp"
+            android:layout_height="42dp"
+            android:layout_marginRight="7dp"
+            android:gravity="center"
+            android:text="المكتبة"
+            android:textColor="#B5C9BA"
+            android:textSize="13sp"
+            android:background="@drawable/bg_nav_idle"
+            android:clickable="true"
+            android:focusable="true"
+            android:contentDescription="فتح مكتبة المودات والملفات والسكنات" />
+        <TextView
+            android:id="@+id/navAccounts"
+            android:layout_width="92dp"
+            android:layout_height="42dp"
+            android:layout_marginRight="7dp"
+            android:gravity="center"
+            android:text="الحسابات"
+            android:textColor="#B5C9BA"
+            android:textSize="13sp"
+            android:background="@drawable/bg_nav_idle"
+            android:clickable="true"
+            android:focusable="true"
+            android:contentDescription="إدارة حسابات Offline والتبديل بينها" />
+        <TextView
+            android:id="@+id/navSettings"
+            android:layout_width="46dp"
+            android:layout_height="42dp"
+            android:layout_marginRight="7dp"
+            android:gravity="center"
+            android:text="⚙"
+            android:textColor="#B5C9BA"
+            android:textSize="19sp"
+            android:background="@drawable/bg_nav_idle"
+            android:clickable="true"
+            android:focusable="true"
+            android:contentDescription="الإعدادات" />
+        <View
+            android:layout_width="0dp"
+            android:layout_height="1dp"
+            android:layout_weight="1" />
+        <LinearLayout
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:orientation="vertical"
+            android:gravity="end">
+            <TextView
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:text="LITEJAVA"
+                android:textColor="#E6F5E9"
+                android:textSize="17sp"
+                android:textStyle="bold"
+                android:letterSpacing="0.08" />
+            <TextView
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:text="JAVA EDITION"
+                android:textColor="#84A58E"
+                android:textSize="8sp"
+                android:letterSpacing="0.18" />
+        </LinearLayout>
+    </LinearLayout>
+</FrameLayout>
 
 
     <LinearLayout
