@@ -180,8 +180,8 @@ public final class Cosmetic3DPreviewView extends GLSurfaceView {
             if (Math.abs(inertiaYaw) < 0.35f) inertiaYaw = 0f;
             Matrix.setIdentityM(worldModel,0);
             Matrix.rotateM(worldModel,0,yaw,0f,1f,0f);
-            Matrix.multiplyMM(worldMvp,0,projection,0,view,0);
-            Matrix.multiplyMM(worldMvp,0,worldMvp,0,worldModel,0);
+            Matrix.multiplyMM(vp,0,projection,0,view,0);
+            Matrix.multiplyMM(worldMvp,0,vp,0,worldModel,0);
             drawWorld();
             Matrix.setIdentityM(model,0);
             Matrix.translateM(model,0,0f,0.025f*(float)Math.sin(idleTime*1.2f),0f);
