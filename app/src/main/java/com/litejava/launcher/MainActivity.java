@@ -177,6 +177,9 @@ public class MainActivity extends Activity {
     private TextView navHome, navContent, navSettings, navAccounts;
     private LinearLayout profileDock;
     private FrameLayout lobbyPlayerContainer;
+    private View lobbySceneLoadingOverlay;
+    private TextView tvLobbySceneLoadingDetail, tvLobbySceneLoadingPercent;
+    private ProgressBar lobbySceneLoadingProgress;
     private LinearLayout lobbyMissingFilesBanner;
     private ImageView ivLobbyLoader;
     private TextView tvLobbyPlayerName, tvLobbyGreeting, tvLobbyVersion, tvLobbyRuntimeInfo, tvLobbyBuild, tvLobbyRam;
@@ -496,6 +499,9 @@ public class MainActivity extends Activity {
         lobbyPlayerContainer.addView(lobbyPlayerPreview,new FrameLayout.LayoutParams(
                 FrameLayout.LayoutParams.MATCH_PARENT,FrameLayout.LayoutParams.MATCH_PARENT,
                 Gravity.CENTER));
+        showLobbySceneLoadingOverlay();
+        lobbyPlayerPreview.setSceneLoadListener((progress, detail) -> runOnUiThread(
+                () -> updateLobbySceneLoading(progress, detail)));
         if(tvLobbyBuild!=null)tvLobbyBuild.setText("LiteJava Launcher • V"+launcherVersionName());
         String player=prefs==null?"":prefs.getString(PREF_SELECTED_OFFLINE_ACCOUNT,"").trim();
         boolean hasRealPlayerName=!player.isEmpty()&&!"Player".equalsIgnoreCase(player);
@@ -512,6 +518,116 @@ public class MainActivity extends Activity {
         lobbyPlayerPreview.setShadowsEnabled(prefs.getBoolean(PREF_LOBBY_SHADOWS,true));
         refreshLobbyStationData();
         updateLobbyPreviewLifecycle();
+    }
+
+    private void showLobbySceneLoadingOverlay() {
+        FrameLayout scene = findViewById(R.id.lobbyScene);
+        if (scene == null || lobbySceneLoadingOverlay != null) return;
+
+        FrameLayout overlay = new FrameLayout(this);
+        overlay.setBackgroundColor(0xD9080C18);
+        overlay.setClickable(true);
+        overlay.setFocusable(true);
+
+        LinearLayout panel = new LinearLayout(this);
+        panel.setOrientation(LinearLayout.VERTICAL);
+        panel.setGravity(Gravity.CENTER_HORIZONTAL);
+        panel.setPadding(uiDp(24), uiDp(22), uiDp(24), uiDp(20));
+        android.graphics.drawable.GradientDrawable glass =
+                new android.graphics.drawable.GradientDrawable();
+        glass.setColor(0xED171E32);
+        glass.setCornerRadius(uiDp(22));
+        glass.setStroke(uiDp(1), 0x997BE1D0);
+        panel.setBackground(glass);
+        panel.setElevation(uiDp(18));
+
+        TextView mark = new TextView(this);
+        mark.setText("L");
+        mark.setTextColor(0xFFB8F4FF);
+        mark.setTextSize(30);
+        mark.setTypeface(android.graphics.Typeface.DEFAULT, android.graphics.Typeface.BOLD);
+        mark.setGravity(Gravity.CENTER);
+        panel.addView(mark, new LinearLayout.LayoutParams(uiDp(56), uiDp(56)));
+
+        TextView title = new TextView(this);
+        title.setText("بنجهّز عالم LiteJava");
+        title.setTextColor(0xFFFFFFFF);
+        title.setTextSize(19);
+        title.setTypeface(android.graphics.Typeface.DEFAULT, android.graphics.Typeface.BOLD);
+        title.setGravity(Gravity.CENTER);
+        LinearLayout.LayoutParams titleParams = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        titleParams.topMargin = uiDp(8);
+        panel.addView(title, titleParams);
+
+        tvLobbySceneLoadingDetail = new TextView(this);
+        tvLobbySceneLoadingDetail.setText("بنجهّز الإضاءة والجبال والتفاصيل...");
+        tvLobbySceneLoadingDetail.setTextColor(0xFFC8D2F2);
+        tvLobbySceneLoadingDetail.setTextSize(12);
+        tvLobbySceneLoadingDetail.setGravity(Gravity.CENTER);
+        LinearLayout.LayoutParams detailParams = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        detailParams.topMargin = uiDp(7);
+        panel.addView(tvLobbySceneLoadingDetail, detailParams);
+
+        lobbySceneLoadingProgress = new ProgressBar(this, null,
+                android.R.attr.progressBarStyleHorizontal);
+        lobbySceneLoadingProgress.setMax(100);
+        lobbySceneLoadingProgress.setProgress(2);
+        lobbySceneLoadingProgress.setProgressTintList(
+                android.content.res.ColorStateList.valueOf(0xFF72E5AA));
+        lobbySceneLoadingProgress.setProgressBackgroundTintList(
+                android.content.res.ColorStateList.valueOf(0x553E4965));
+        LinearLayout.LayoutParams progressParams = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, uiDp(7));
+        progressParams.topMargin = uiDp(18);
+        panel.addView(lobbySceneLoadingProgress, progressParams);
+
+        tvLobbySceneLoadingPercent = new TextView(this);
+        tvLobbySceneLoadingPercent.setText("2%");
+        tvLobbySceneLoadingPercent.setTextColor(0xFF8DEBC0);
+        tvLobbySceneLoadingPercent.setTextSize(11);
+        tvLobbySceneLoadingPercent.setGravity(Gravity.CENTER);
+        LinearLayout.LayoutParams percentParams = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        percentParams.topMargin = uiDp(8);
+        panel.addView(tvLobbySceneLoadingPercent, percentParams);
+
+        int width = Math.min(uiDp(360),
+                Math.max(uiDp(250), getResources().getDisplayMetrics().widthPixels - uiDp(40)));
+        FrameLayout.LayoutParams panelParams = new FrameLayout.LayoutParams(
+                width, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.CENTER);
+        overlay.addView(panel, panelParams);
+        scene.addView(overlay, new FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT));
+        lobbySceneLoadingOverlay = overlay;
+    }
+
+    private void updateLobbySceneLoading(int progress, String detail) {
+        View overlay = lobbySceneLoadingOverlay;
+        if (overlay == null) return;
+        int value = Math.max(0, Math.min(100, progress));
+        if (lobbySceneLoadingProgress != null) lobbySceneLoadingProgress.setProgress(value);
+        if (tvLobbySceneLoadingDetail != null && detail != null) {
+            tvLobbySceneLoadingDetail.setText(detail);
+        }
+        if (tvLobbySceneLoadingPercent != null) {
+            tvLobbySceneLoadingPercent.setText(value + "%");
+        }
+        if (value >= 100 && !Boolean.TRUE.equals(overlay.getTag())) {
+            overlay.setTag(Boolean.TRUE);
+            overlay.animate().alpha(0f).setDuration(520L).withEndAction(() -> {
+                if (overlay.getParent() instanceof ViewGroup) {
+                    ((ViewGroup) overlay.getParent()).removeView(overlay);
+                }
+                if (lobbySceneLoadingOverlay == overlay) {
+                    lobbySceneLoadingOverlay = null;
+                    lobbySceneLoadingProgress = null;
+                    tvLobbySceneLoadingDetail = null;
+                    tvLobbySceneLoadingPercent = null;
+                }
+            }).start();
+        }
     }
 
     private void setupLobbyVisualSettings() {
