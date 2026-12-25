@@ -190,7 +190,7 @@ public class MainActivity extends Activity {
     private String lobbyStationProfileId = "";
     private String lobbyStationSignature = "";
     private static final String PREF_LOBBY_EFFECTS = "lobby_effects_enabled";
-    private static final String PREF_LOBBY_SHADOWS = "lobby_shadows_enabled";
+    private static final String PREF_LOBBY_SHADOWS = "lobby_shadows_enabled_v2";
     private LinearLayout lobbyBannerProgress;
     private TextView tvLobbyBannerProgressName, tvLobbyBannerProgressDetail;
     private ProgressBar lobbyBannerProgressBar;
@@ -510,13 +510,8 @@ public class MainActivity extends Activity {
             tvLobbyPlayerName.setVisibility(hasRealPlayerName?View.VISIBLE:View.GONE);
         }
         if(tvLobbyGreeting!=null)tvLobbyGreeting.setText("LiteJavaLauncher");
-        lobbyPlayerPreview.setOnStationClickListener(index->{
-            String[] types={"mods","shaderpacks","resourcepacks","saves"};
-            if(index>=0&&index<types.length)showContentCategory(types[index]);
-        });
         lobbyPlayerPreview.setEffectsEnabled(prefs.getBoolean(PREF_LOBBY_EFFECTS,true));
         lobbyPlayerPreview.setShadowsEnabled(prefs.getBoolean(PREF_LOBBY_SHADOWS,true));
-        refreshLobbyStationData();
         updateLobbyPreviewLifecycle();
     }
 
