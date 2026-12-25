@@ -506,10 +506,6 @@ public final class Cosmetic3DPreviewView extends GLSurfaceView {
             drawWorld();
             if (effectsEnabled) drawEffects();
             if (shadowsEnabled) drawShadows();
-            if (!sceneReady) {
-                sceneReady = true;
-                reportSceneProgress(100, "العالم جاهز، استمتع باللعب!");
-            }
             Bitmap image = bitmap;
             if (image == null || image.isRecycled()) return;
             if (uploaded != image) {
@@ -541,6 +537,10 @@ public final class Cosmetic3DPreviewView extends GLSurfaceView {
             GLES20.glDrawArrays(GLES20.GL_TRIANGLES, 0, vertices);
             GLES20.glDisableVertexAttribArray(posHandle);
             GLES20.glDisableVertexAttribArray(uvHandle);
+            if (!sceneReady) {
+                sceneReady = true;
+                reportSceneProgress(100, "العالم جاهز، استمتع باللعب!");
+            }
         }
 
         private void build(int tw,int th,boolean isCape) {
@@ -666,7 +666,9 @@ public final class Cosmetic3DPreviewView extends GLSurfaceView {
             GLES20.glDisable(GLES20.GL_DEPTH_TEST);
             GLES20.glDepthMask(false);
             GLES20.glDisable(GLES20.GL_CULL_FACE);
-            drawColorBufferRaw(skyBuffer, skyVertices, 0f);
+            float[] identity = new float[16];
+            Matrix.setIdentityM(identity, 0);
+            drawColorBufferRaw(skyBuffer, skyVertices, 0f, identity);
             GLES20.glDepthMask(true);
             GLES20.glEnable(GLES20.GL_DEPTH_TEST);
             GLES20.glEnable(GLES20.GL_CULL_FACE);
@@ -954,9 +956,9 @@ public final class Cosmetic3DPreviewView extends GLSurfaceView {
                 float x0=cx+(float)Math.cos(a0)*rx,z0=cz+(float)Math.sin(a0)*rz;
                 float x1=cx+(float)Math.cos(a1)*rx,z1=cz+(float)Math.sin(a1)*rz;
                 colorTriangle(out,cx,y,cz,x0,y,z0,x1,y,z1,
-                        0.025f,0.030f,0.050f,0.23f,0f,1f,0f,
-                        0.025f,0.030f,0.050f,0f,0f,1f,0f,
-                        0.025f,0.030f,0.050f,0f,0f,1f,0f);
+                        0.025f,0.030f,0.050f,0.23f,
+                        0.025f,0.030f,0.050f,0f,
+                        0.025f,0.030f,0.050f,0f);
             }
         }
 
@@ -1129,9 +1131,13 @@ public final class Cosmetic3DPreviewView extends GLSurfaceView {
             GLES20.glDepthMask(true);
         }
         private void drawColorBufferRaw(FloatBuffer source,int count,float lightEnabled){
+            drawColorBufferRaw(source,count,lightEnabled,worldMvp);
+        }
+
+        private void drawColorBufferRaw(FloatBuffer source,int count,float lightEnabled,float[] transform){
             if(source==null||count<=0)return;
             GLES20.glUseProgram(colorProgram);
-            GLES20.glUniformMatrix4fv(colorMvpHandle,1,false,worldMvp,0);
+            GLES20.glUniformMatrix4fv(colorMvpHandle,1,false,transform,0);
             GLES20.glUniform1f(colorLightHandle,lightEnabled);
             source.position(0);
             GLES20.glEnableVertexAttribArray(colorPosHandle);
