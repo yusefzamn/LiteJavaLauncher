@@ -489,6 +489,30 @@ public class MainActivity extends Activity {
 
     private Bitmap loadLobbyArtwork() {
         try {
+            StringBuilder encoded = new StringBuilder(31000);
+            byte[] buffer = new byte[4096];
+            for (int part = 0; part < 6; part++) {
+                String asset = String.format(java.util.Locale.ROOT,
+                        "lobby-artwork/part-%02d.b64", part);
+                try (java.io.InputStream input = getAssets().open(asset)) {
+                    int count;
+                    while ((count = input.read(buffer)) != -1) {
+                        encoded.append(new String(buffer, 0, count,
+                                java.nio.charset.StandardCharsets.US_ASCII));
+                    }
+                }
+            }
+            byte[] imageBytes = android.util.Base64.decode(encoded.toString(),
+                    android.util.Base64.NO_WRAP);
+            Bitmap artwork = android.graphics.BitmapFactory.decodeByteArray(
+                    imageBytes, 0, imageBytes.length);
+            if (artwork != null) return artwork;
+            throw new IOException("Bundled lobby image could not be decoded");
+        } catch (Exception imageError) {
+            android.util.Log.e("LiteJavaLauncher",
+                    "Could not load bundled lobby image; using vector fallback", imageError);
+        }
+        try {
             android.graphics.drawable.Drawable drawable =
                     getDrawable(R.drawable.lobby_artwork);
             if (drawable == null) return null;
@@ -499,7 +523,7 @@ public class MainActivity extends Activity {
             drawable.draw(canvas);
             return artwork;
         } catch (RuntimeException error) {
-            android.util.Log.e("LiteJavaLauncher", "Could not draw bundled lobby artwork", error);
+            android.util.Log.e("LiteJavaLauncher", "Could not draw lobby vector fallback", error);
             return null;
         }
     }
