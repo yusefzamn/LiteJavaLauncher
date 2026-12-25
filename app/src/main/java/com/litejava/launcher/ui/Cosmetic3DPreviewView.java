@@ -212,8 +212,8 @@ public final class Cosmetic3DPreviewView extends GLSurfaceView {
         private volatile Bitmap bitmap;
         private volatile boolean cape;
         // The GL thread owns the rendered camera; touch input only updates these targets.
-        private float cameraAzimuth = 0f, cameraElevation = 0.16f, cameraZoom = 1f;
-        private volatile float targetCameraAzimuth = 0f, targetCameraElevation = 0.16f;
+        private float cameraAzimuth = 0f, cameraElevation = 0.12f, cameraZoom = 1f;
+        private volatile float targetCameraAzimuth = 0f, targetCameraElevation = 0.12f;
         private volatile float targetCameraZoom = 1f;
         private float baseCameraDistance = 15f;
         private volatile float playerYaw = 0f, pitch = 0f;
@@ -235,7 +235,7 @@ public final class Cosmetic3DPreviewView extends GLSurfaceView {
         private float playerInertiaYaw;
         private static final float CAMERA_DRAG_X = 0.0048f;
         private static final float CAMERA_DRAG_Y = 0.0036f;
-        private static final float CAMERA_MIN_ELEVATION = 0.10f;
+        private static final float CAMERA_MIN_ELEVATION = 0.06f;
         private static final float CAMERA_MAX_ELEVATION = 0.48f;
         private static final float CAMERA_MIN_AZIMUTH = -0.82f;
         private static final float CAMERA_MAX_AZIMUTH = 0.82f;
@@ -326,11 +326,11 @@ public final class Cosmetic3DPreviewView extends GLSurfaceView {
             float distance = baseCameraDistance / cameraZoom;
             float horizontal = (float) Math.cos(cameraElevation) * distance;
             float cameraX = horizontal * (float) Math.sin(cameraAzimuth);
-            float cameraY = 2.00f + distance * (float) Math.sin(cameraElevation);
+            float cameraY = 3.00f + distance * (float) Math.sin(cameraElevation);
             float cameraZ = horizontal * (float) Math.cos(cameraAzimuth);
             Matrix.setLookAtM(view, 0,
                     cameraX, cameraY, cameraZ,
-                    0f, 2.00f, 0f,
+                    0f, 3.00f, 0f,
                     0f, 1f, 0f);
         }
 
