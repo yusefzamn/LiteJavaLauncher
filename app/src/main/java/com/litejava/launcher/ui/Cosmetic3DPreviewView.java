@@ -157,10 +157,11 @@ public final class Cosmetic3DPreviewView extends GLSurfaceView {
                 model=new float[16], panelModel=new float[16], vp=new float[16], mvp=new float[16];
         // Stations are staged to either side of the player, never in front of the pedestal.
         private static final float[][] STATION_POSITIONS = {
-            {-3.42f, -0.30f, -1.18f}, {-2.48f, -0.34f, -2.08f},
-            { 2.48f, -0.34f, -2.08f}, { 3.42f, -0.30f, -1.18f}
+            {-3.55f, 1.18f, -0.45f}, {-2.05f, 1.18f, -2.25f},
+            { 2.05f, 1.18f, -2.25f}, { 3.55f, 1.18f, -0.45f}
         };
-        private static final float[] STATION_YAWS = {0f, 0f, 0f, 0f};
+        private static final float[] STATION_YAWS = {16f, 8f, -8f, -16f};
+        private static final float STATION_PITCH = -14f;
 
         PreviewRenderer(Bitmap image, boolean isCape) { bitmap=image; cape=isCape; }
         void setTexture(Bitmap image, boolean isCape) {
@@ -209,10 +210,10 @@ public final class Cosmetic3DPreviewView extends GLSurfaceView {
                 if (clip[3] <= 0.01f) continue;
                 float sx = (clip[0] / clip[3] + 1f) * 0.5f * width;
                 float sy = (1f - clip[1] / clip[3]) * 0.5f * height;
-                float dx = (x - sx) / (width * 0.09f);
-                float dy = (y - sy) / (height * 0.13f);
+                float dx = (x - sx) / (width * 0.12f);
+                float dy = (y - sy) / (height * 0.18f);
                 float distance = dx * dx + dy * dy;
-                if (distance < bestDistance && distance <= 1.8f) {
+                if (distance < bestDistance && distance <= 2.0f) {
                     bestDistance = distance;
                     best = i;
                 }
@@ -274,9 +275,18 @@ public final class Cosmetic3DPreviewView extends GLSurfaceView {
 
         @Override public void onSurfaceChanged(GL10 gl,int width,int height) {
             GLES20.glViewport(0,0,width,height);
-            Matrix.perspectiveM(projection,0,46f,width/(float)Math.max(1,height),0.1f,40f);
-            // Pull the camera back and raise it so the complete plaza and mountain skyline fit.
-            Matrix.setLookAtM(view,0,0f,2.35f,9.2f,0f,-0.10f,-2.2f,0f,1f,0f);
+            float aspect = width / (float) Math.max(1, height);
+            Matrix.perspectiveM(projection, 0, 42f, aspect, 0.1f, 100f);
+            // Match the reference lobby's responsive camera: wide on tablets, farther back on phones.
+            float distance = Math.max(13.5f, 23.5f / Math.max(0.45f, aspect));
+            float targetY = 1.15f;
+            float targetZ = -1.55f;
+            float cameraPitch = 0.20f;
+            Matrix.setLookAtM(view, 0,
+                    0f,
+                    targetY + (float) Math.sin(cameraPitch) * distance,
+                    targetZ + (float) Math.cos(cameraPitch) * distance,
+                    0f, targetY, targetZ, 0f, 1f, 0f);
         }
 
         @Override public void onDrawFrame(GL10 gl) {
@@ -291,7 +301,6 @@ public final class Cosmetic3DPreviewView extends GLSurfaceView {
             else slowFrameCount = Math.max(0, slowFrameCount - 1);
             worldYaw += worldInertiaYaw * dt;
             playerYaw += playerInertiaYaw * dt;
-            if (Math.abs(playerInertiaYaw) < 8f) playerYaw += 4.5f * dt;
             worldInertiaYaw *= (float) Math.pow(0.10f, dt);
             playerInertiaYaw *= (float) Math.pow(0.10f, dt);
             if (Math.abs(worldInertiaYaw) < 0.35f) worldInertiaYaw = 0f;
@@ -497,8 +506,18 @@ public final class Cosmetic3DPreviewView extends GLSurfaceView {
             cube(data,0.65f,2.10f,-11.35f,1.02f,1.02f,0.09f,1.00f,0.60f,0.42f);
             cube(data,0.65f,2.10f,-11.28f,0.80f,0.80f,0.06f,1.00f,0.78f,0.53f);
 
-            // Keep the grass in the foreground. The old 14x14 block hid the mountain bases.
+            // Keep a backing ground plane, then tile the visible plaza with individual voxel blocks.
             cube(data,0f,-1.18f,0.95f,14.0f,0.22f,8.2f,0.13f,0.34f,0.17f);
+            for (int gx=-7; gx<=7; gx++) {
+                for (int gz=-4; gz<=4; gz++) {
+                    boolean stonePath = Math.abs(gx)<=1 || (gz>=-1 && gz<=0);
+                    int shade = Math.abs(gx*13 + gz*7) % 3;
+                    float gr = stonePath ? 0.39f + shade*0.025f : 0.12f + shade*0.025f;
+                    float gg = stonePath ? 0.38f + shade*0.025f : 0.32f + shade*0.035f;
+                    float gb = stonePath ? 0.43f + shade*0.025f : 0.16f + shade*0.025f;
+                    cube(data,gx,-1.145f,gz,0.98f,0.16f,0.98f,gr,gg,gb);
+                }
+            }
             cube(data,-3.8f,-0.96f,-1.85f,2.7f,0.28f,2.6f,0.17f,0.39f,0.19f);
             cube(data,3.9f,-0.98f,-2.15f,2.7f,0.28f,2.8f,0.16f,0.38f,0.18f);
             cube(data,2.25f,-0.82f,-2.65f,3.8f,0.12f,2.5f,0.16f,0.53f,0.73f);
@@ -515,19 +534,19 @@ public final class Cosmetic3DPreviewView extends GLSurfaceView {
             cube(data,0f,-0.74f,0.12f,1.72f,0.07f,1.72f,0.53f,0.63f,0.64f);
             cube(data,0f,-0.69f,0.12f,1.42f,0.04f,1.42f,0.73f,0.76f,0.62f);
 
-            // Violet portal on the left terrace.
-            cube(data,-3.38f,-0.05f,-0.68f,0.24f,1.82f,0.24f,0.29f,0.24f,0.38f);
-            cube(data,-2.52f,-0.05f,-0.68f,0.24f,1.82f,0.24f,0.29f,0.24f,0.38f);
-            cube(data,-2.95f,0.82f,-0.68f,1.08f,0.24f,0.24f,0.43f,0.36f,0.56f);
-            cube(data,-2.95f,0.02f,-0.53f,0.61f,1.48f,0.045f,0.59f,0.28f,0.87f);
+            // Glowing violet portal at the right edge of the distant plaza.
+            cube(data,3.82f,0.05f,-5.05f,0.24f,1.82f,0.24f,0.29f,0.24f,0.38f);
+            cube(data,4.62f,0.05f,-5.05f,0.24f,1.82f,0.24f,0.29f,0.24f,0.38f);
+            cube(data,4.22f,0.92f,-5.05f,1.04f,0.24f,0.24f,0.43f,0.36f,0.56f);
+            cube(data,4.22f,0.02f,-4.90f,0.61f,1.48f,0.045f,0.68f,0.35f,0.96f);
 
-            // Lime-green voxel trees are expanded once into a shared VBO (single scenery draw).
-            limeTree(data,-4.25f,-0.98f,-0.95f,1.05f);
-            limeTree(data,4.35f,-0.98f,-0.95f,1.10f);
-            limeTree(data,-4.65f,-0.98f,-3.05f,0.88f);
-            limeTree(data,4.55f,-0.98f,-3.40f,0.92f);
-            limeTree(data,-1.95f,-0.98f,-4.45f,0.78f);
-            limeTree(data,1.85f,-0.98f,-4.65f,0.86f);
+            // Layered voxel trees alternate natural green and blossom-pink foliage like the reference.
+            voxelTree(data,-4.25f,-0.98f,-0.95f,1.05f,0.16f,0.43f,0.20f);
+            voxelTree(data,4.35f,-0.98f,-0.95f,1.10f,0.16f,0.43f,0.20f);
+            voxelTree(data,-4.65f,-0.98f,-3.05f,0.88f,0.62f,0.27f,0.47f);
+            voxelTree(data,4.55f,-0.98f,-3.40f,0.92f,0.62f,0.27f,0.47f);
+            voxelTree(data,-1.95f,-0.98f,-4.45f,0.78f,0.20f,0.49f,0.23f);
+            voxelTree(data,1.85f,-0.98f,-4.65f,0.86f,0.20f,0.49f,0.23f);
 
             // Weathered stone pillars, flowers and path stones.
             pillar(data,-4.85f,-0.98f,0.50f,0.80f);
@@ -541,12 +560,8 @@ public final class Cosmetic3DPreviewView extends GLSurfaceView {
             flower(data,-1.95f,-1.03f,-2.25f,0.98f,0.80f,0.38f);
             flower(data,1.85f,-1.03f,-2.02f,0.94f,0.54f,0.76f);
 
-            // Raised two-sided sign frames for the four actual profile categories.
-            for (int i=0;i<4;i++) {
-                float x=STATION_POSITIONS[i][0], y=STATION_POSITIONS[i][1], z=STATION_POSITIONS[i][2];
-                cube(data,x,y,z,0.86f,0.62f,0.13f,0.29f,0.34f,0.48f);
-                cube(data,x,y-0.50f,z,0.14f,0.42f,0.14f,0.42f,0.42f,0.52f);
-            }
+            // Four physical, tilted stone lecterns; the textured face is drawn separately on top.
+            for (int i=0;i<4;i++) buildMenuBoard(data,i);
 
             lantern(data,-4.15f,-0.96f,1.95f);
             lantern(data,4.18f,-0.96f,1.85f);
@@ -555,6 +570,62 @@ public final class Cosmetic3DPreviewView extends GLSurfaceView {
 
             worldBuffer=toBuffer(data);
             worldVertices=data.size()/6;
+        }
+
+        private void buildMenuBoard(List<Float> out,int index) {
+            float x=STATION_POSITIONS[index][0];
+            float y=STATION_POSITIONS[index][1];
+            float z=STATION_POSITIONS[index][2];
+            float yaw=STATION_YAWS[index];
+            float[] accentsR={0.95f,0.70f,0.36f,0.22f};
+            float[] accentsG={0.57f,0.36f,0.86f,0.66f};
+            float[] accentsB={0.18f,0.98f,0.32f,0.96f};
+
+            // Heavy stone foot, two stepped tiers and rear braces.
+            boardCube(out,x,-0.96f,z,0f,0f,0f,1.78f,0.20f,1.02f,yaw,0f,0.28f,0.27f,0.35f);
+            boardCube(out,x,-0.81f,z,0f,0f,0f,1.52f,0.12f,0.82f,yaw,0f,0.43f,0.40f,0.48f);
+            boardCube(out,x,-0.38f,z,-0.50f,0f,-0.30f,0.13f,1.08f,0.13f,yaw,0f,0.25f,0.24f,0.32f);
+            boardCube(out,x,-0.38f,z, 0.50f,0f,-0.30f,0.13f,1.08f,0.13f,yaw,0f,0.25f,0.24f,0.32f);
+
+            // Thick slab, side pillars and caps make the menu a real 3D object, not a floating card.
+            boardCube(out,x,y,z,0f,0f,0f,1.52f,2.12f,0.27f,yaw,STATION_PITCH,0.22f,0.23f,0.34f);
+            boardCube(out,x,y,z,-0.69f,0f,0.02f,0.16f,2.13f,0.35f,yaw,STATION_PITCH,0.43f,0.42f,0.51f);
+            boardCube(out,x,y,z, 0.69f,0f,0.02f,0.16f,2.13f,0.35f,yaw,STATION_PITCH,0.43f,0.42f,0.51f);
+            boardCube(out,x,y,z,0f,1.00f,0.02f,1.48f,0.16f,0.35f,yaw,STATION_PITCH,0.52f,0.49f,0.60f);
+            boardCube(out,x,y,z,0f,-1.00f,0.02f,1.48f,0.16f,0.35f,yaw,STATION_PITCH,0.37f,0.35f,0.45f);
+
+            // Small colored edge inlays identify each station while keeping the stone body dominant.
+            boardCube(out,x,y,z,0f,0.83f,0.205f,1.18f,0.045f,0.035f,yaw,STATION_PITCH,
+                    accentsR[index],accentsG[index],accentsB[index]);
+            for (int side=-1; side<=1; side+=2) {
+                boardCube(out,x,y,z,side*0.65f,0.91f,0.22f,0.055f,0.055f,0.045f,
+                        yaw,STATION_PITCH,0.78f,0.76f,0.88f);
+                boardCube(out,x,y,z,side*0.65f,-0.91f,0.22f,0.055f,0.055f,0.045f,
+                        yaw,STATION_PITCH,0.78f,0.76f,0.88f);
+            }
+        }
+
+        /** Adds a cube in a tilted board's local coordinate system into the shared world VBO. */
+        private void boardCube(List<Float> out,float anchorX,float anchorY,float anchorZ,
+                               float localX,float localY,float localZ,float w,float h,float d,
+                               float yawDegrees,float pitchDegrees,float r,float g,float b) {
+            int start=out.size();
+            cube(out,0f,0f,0f,w,h,d,r,g,b);
+            double yaw=Math.toRadians(yawDegrees), pitch=Math.toRadians(pitchDegrees);
+            float cy=(float)Math.cos(yaw), sy=(float)Math.sin(yaw);
+            float cp=(float)Math.cos(pitch), sp=(float)Math.sin(pitch);
+            for(int i=start;i<out.size();i+=6) {
+                float lx=out.get(i)+localX;
+                float ly=out.get(i+1)+localY;
+                float lz=out.get(i+2)+localZ;
+                float ry=ly*cp-lz*sp;
+                float rz=ly*sp+lz*cp;
+                float wx=lx*cy+rz*sy;
+                float wz=-lx*sy+rz*cy;
+                out.set(i,anchorX+wx);
+                out.set(i+1,anchorY+ry);
+                out.set(i+2,anchorZ+wz);
+            }
         }
 
         private void buildEffects() {
@@ -579,12 +650,12 @@ public final class Cosmetic3DPreviewView extends GLSurfaceView {
 
         private void buildPanelBuffer() {
             float[] v={
-                -0.43f,-0.31f,0.035f,0f,1f, 0.43f,-0.31f,0.035f,1f,1f,
-                 0.43f, 0.31f,0.035f,1f,0f,-0.43f,-0.31f,0.035f,0f,1f,
-                 0.43f, 0.31f,0.035f,1f,0f,-0.43f, 0.31f,0.035f,0f,0f,
-                 0.43f,-0.31f,-0.035f,0f,1f,-0.43f,-0.31f,-0.035f,1f,1f,
-                -0.43f, 0.31f,-0.035f,1f,0f, 0.43f,-0.31f,-0.035f,0f,1f,
-                -0.43f, 0.31f,-0.035f,1f,0f, 0.43f, 0.31f,-0.035f,0f,0f
+                -0.62f,-0.88f,0.035f,0f,1f, 0.62f,-0.88f,0.035f,1f,1f,
+                 0.62f, 0.88f,0.035f,1f,0f,-0.62f,-0.88f,0.035f,0f,1f,
+                 0.62f, 0.88f,0.035f,1f,0f,-0.62f, 0.88f,0.035f,0f,0f,
+                 0.62f,-0.88f,-0.035f,0f,1f,-0.62f,-0.88f,-0.035f,1f,1f,
+                -0.62f, 0.88f,-0.035f,1f,0f, 0.62f,-0.88f,-0.035f,0f,1f,
+                -0.62f, 0.88f,-0.035f,1f,0f, 0.62f, 0.88f,-0.035f,0f,0f
             };
             ByteBuffer bytes=ByteBuffer.allocateDirect(v.length*4).order(ByteOrder.nativeOrder());
             panelBuffer=bytes.asFloatBuffer();
@@ -601,11 +672,17 @@ public final class Cosmetic3DPreviewView extends GLSurfaceView {
             return result;
         }
 
-        private void limeTree(List<Float> out,float x,float y,float z,float s) {
-            cube(out,x,y+0.45f*s,z,0.20f*s,0.92f*s,0.20f*s,0.32f,0.22f,0.10f);
-            cube(out,x,y+0.78f*s,z,0.96f*s,0.42f*s,0.90f*s,0.36f,0.70f,0.16f);
-            cube(out,x-0.10f*s,y+1.05f*s,z,0.72f*s,0.40f*s,0.72f*s,0.55f,0.83f,0.20f);
-            cube(out,x+0.12f*s,y+1.28f*s,z,0.42f*s,0.32f*s,0.42f*s,0.70f,0.92f,0.28f);
+        private void voxelTree(List<Float> out,float x,float y,float z,float s,
+                               float leafR,float leafG,float leafB) {
+            cube(out,x,y+0.43f*s,z,0.19f*s,0.88f*s,0.19f*s,0.34f,0.22f,0.13f);
+            cube(out,x,y+0.78f*s,z,0.92f*s,0.42f*s,0.88f*s,
+                    leafR*0.78f,leafG*0.78f,leafB*0.78f);
+            cube(out,x-0.24f*s,y+0.98f*s,z+0.04f*s,0.62f*s,0.42f*s,0.64f*s,
+                    leafR,leafG,leafB);
+            cube(out,x+0.20f*s,y+1.08f*s,z-0.04f*s,0.60f*s,0.48f*s,0.60f*s,
+                    Math.min(1f,leafR*1.18f),Math.min(1f,leafG*1.12f),Math.min(1f,leafB*1.15f));
+            cube(out,x+0.03f*s,y+1.36f*s,z,0.42f*s,0.30f*s,0.42f,
+                    Math.min(1f,leafR*1.30f),Math.min(1f,leafG*1.22f),Math.min(1f,leafB*1.28f));
         }
 
         private void pillar(List<Float> out,float x,float y,float z,float s) {
@@ -718,6 +795,8 @@ public final class Cosmetic3DPreviewView extends GLSurfaceView {
                 Matrix.translateM(model, 0, STATION_POSITIONS[i][0],
                         STATION_POSITIONS[i][1], STATION_POSITIONS[i][2]);
                 Matrix.rotateM(model, 0, STATION_YAWS[i], 0f, 1f, 0f);
+                Matrix.rotateM(model, 0, STATION_PITCH, 1f, 0f, 0f);
+                Matrix.translateM(model, 0, 0f, 0f, 0.145f);
                 Matrix.multiplyMM(panelModel, 0, worldModel, 0, model, 0);
                 Matrix.multiplyMM(mvp, 0, vp, 0, panelModel, 0);
                 GLES20.glUseProgram(program);
