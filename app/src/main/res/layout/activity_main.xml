@@ -63,7 +63,7 @@
                     android:paddingRight="18dp"
                     android:paddingTop="9dp"
                     android:paddingBottom="9dp"
-                    android:background="@drawable/bg_lobby_identity">
+                    android:background="#99202A3E">
                     <TextView
                         android:id="@+id/tvLobbyPlayerName"
                         android:layout_width="wrap_content"
