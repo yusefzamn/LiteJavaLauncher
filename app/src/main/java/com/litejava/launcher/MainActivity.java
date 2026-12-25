@@ -176,6 +176,9 @@ public class MainActivity extends Activity {
     private TextView navHome, navContent, navSettings, navAccounts;
     private LinearLayout profileDock;
     private FrameLayout lobbyPlayerContainer;
+    private View lobbySceneLoadingOverlay;
+    private TextView tvLobbySceneLoadingDetail, tvLobbySceneLoadingPercent;
+    private ProgressBar lobbySceneLoadingProgress;
     private LinearLayout lobbyMissingFilesBanner;
     private ImageView ivLobbyLoader;
     private TextView tvLobbyPlayerName, tvLobbyGreeting, tvLobbyVersion, tvLobbyRuntimeInfo, tvLobbyBuild, tvLobbyRam;
@@ -499,6 +502,9 @@ public class MainActivity extends Activity {
         lobbyPlayerContainer.addView(lobbyPlayerPreview,new FrameLayout.LayoutParams(
                 FrameLayout.LayoutParams.MATCH_PARENT,FrameLayout.LayoutParams.MATCH_PARENT,
                 Gravity.CENTER));
+        showLobbySceneLoadingOverlay();
+        lobbyPlayerPreview.setSceneLoadListener((progress, detail) -> postToUi(() ->
+                updateLobbySceneLoading(progress, detail)));
         if(tvLobbyBuild!=null)tvLobbyBuild.setText("LiteJava Launcher • V"+launcherVersionName());
         String player=prefs==null?"":prefs.getString(PREF_SELECTED_OFFLINE_ACCOUNT,"").trim();
         boolean hasRealPlayerName=!player.isEmpty()&&!"Player".equalsIgnoreCase(player);
@@ -512,9 +518,116 @@ public class MainActivity extends Activity {
             if(index>=0&&index<types.length)showContentCategory(types[index]);
         });
         lobbyPlayerPreview.setEffectsEnabled(prefs.getBoolean(PREF_LOBBY_EFFECTS,true));
-        lobbyPlayerPreview.setShadowsEnabled(prefs.getBoolean(PREF_LOBBY_SHADOWS,false));
+        lobbyPlayerPreview.setShadowsEnabled(prefs.getBoolean(PREF_LOBBY_SHADOWS,true));
         refreshLobbyStationData();
         updateLobbyPreviewLifecycle();
+    }
+
+    private void showLobbySceneLoadingOverlay() {
+        FrameLayout scene = findViewById(R.id.lobbyScene);
+        if (scene == null || lobbySceneLoadingOverlay != null) return;
+
+        FrameLayout overlay = new FrameLayout(this);
+        overlay.setBackgroundColor(0xB9060A16);
+        overlay.setClickable(true);
+        overlay.setFocusable(true);
+        overlay.setAlpha(1f);
+
+        LinearLayout panel = new LinearLayout(this);
+        panel.setOrientation(LinearLayout.VERTICAL);
+        panel.setGravity(Gravity.CENTER_HORIZONTAL);
+        panel.setPadding(uiDp(24), uiDp(22), uiDp(24), uiDp(20));
+        android.graphics.drawable.GradientDrawable glass = new android.graphics.drawable.GradientDrawable();
+        glass.setColor(0xE91A2036);
+        glass.setCornerRadius(uiDp(22));
+        glass.setStroke(uiDp(1), 0x997D91D8);
+        panel.setBackground(glass);
+        panel.setElevation(uiDp(18));
+
+        TextView mark = new TextView(this);
+        mark.setText("L");
+        mark.setTextColor(0xFFB8F4FF);
+        mark.setTextSize(28);
+        mark.setTypeface(android.graphics.Typeface.DEFAULT, android.graphics.Typeface.BOLD);
+        mark.setGravity(Gravity.CENTER);
+        panel.addView(mark, new LinearLayout.LayoutParams(uiDp(54), uiDp(54)));
+
+        TextView title = new TextView(this);
+        title.setText("بنجهّز عالم LiteJava");
+        title.setTextColor(0xFFFFFFFF);
+        title.setTextSize(19);
+        title.setTypeface(android.graphics.Typeface.DEFAULT, android.graphics.Typeface.BOLD);
+        title.setGravity(Gravity.CENTER);
+        LinearLayout.LayoutParams titleParams = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        titleParams.topMargin = uiDp(8);
+        panel.addView(title, titleParams);
+
+        tvLobbySceneLoadingDetail = new TextView(this);
+        tvLobbySceneLoadingDetail.setText("بنجهّز الإضاءة والجبال والتفاصيل...");
+        tvLobbySceneLoadingDetail.setTextColor(0xFFC8D2F2);
+        tvLobbySceneLoadingDetail.setTextSize(12);
+        tvLobbySceneLoadingDetail.setGravity(Gravity.CENTER);
+        LinearLayout.LayoutParams detailParams = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        detailParams.topMargin = uiDp(7);
+        panel.addView(tvLobbySceneLoadingDetail, detailParams);
+
+        lobbySceneLoadingProgress = new ProgressBar(this, null,
+                android.R.attr.progressBarStyleHorizontal);
+        lobbySceneLoadingProgress.setMax(100);
+        lobbySceneLoadingProgress.setProgress(2);
+        lobbySceneLoadingProgress.setProgressTintList(
+                android.content.res.ColorStateList.valueOf(0xFF72E5AA));
+        lobbySceneLoadingProgress.setProgressBackgroundTintList(
+                android.content.res.ColorStateList.valueOf(0x553E4965));
+        LinearLayout.LayoutParams progressParams = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, uiDp(7));
+        progressParams.topMargin = uiDp(18);
+        panel.addView(lobbySceneLoadingProgress, progressParams);
+
+        tvLobbySceneLoadingPercent = new TextView(this);
+        tvLobbySceneLoadingPercent.setText("2%");
+        tvLobbySceneLoadingPercent.setTextColor(0xFF8DEBC0);
+        tvLobbySceneLoadingPercent.setTextSize(11);
+        tvLobbySceneLoadingPercent.setGravity(Gravity.CENTER);
+        LinearLayout.LayoutParams percentParams = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        percentParams.topMargin = uiDp(8);
+        panel.addView(tvLobbySceneLoadingPercent, percentParams);
+
+        FrameLayout.LayoutParams panelParams = new FrameLayout.LayoutParams(
+                Math.min(uiDp(360), getResources().getDisplayMetrics().widthPixels - uiDp(40)),
+                ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.CENTER);
+        overlay.addView(panel, panelParams);
+        scene.addView(overlay, Math.min(1, scene.getChildCount()), new FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT));
+        lobbySceneLoadingOverlay = overlay;
+    }
+
+    private void updateLobbySceneLoading(int progress, String detail) {
+        View overlay = lobbySceneLoadingOverlay;
+        if (overlay == null) return;
+        int value = Math.max(0, Math.min(100, progress));
+        if (lobbySceneLoadingProgress != null) lobbySceneLoadingProgress.setProgress(value);
+        if (tvLobbySceneLoadingDetail != null && detail != null) {
+            tvLobbySceneLoadingDetail.setText(detail);
+        }
+        if (tvLobbySceneLoadingPercent != null) tvLobbySceneLoadingPercent.setText(value + "%");
+        if (value >= 100 && !Boolean.TRUE.equals(overlay.getTag())) {
+            overlay.setTag(Boolean.TRUE);
+            overlay.animate().alpha(0f).setDuration(520L).withEndAction(() -> {
+                if (overlay.getParent() instanceof ViewGroup) {
+                    ((ViewGroup) overlay.getParent()).removeView(overlay);
+                }
+                if (lobbySceneLoadingOverlay == overlay) {
+                    lobbySceneLoadingOverlay = null;
+                    lobbySceneLoadingProgress = null;
+                    tvLobbySceneLoadingDetail = null;
+                    tvLobbySceneLoadingPercent = null;
+                }
+            }).start();
+        }
     }
 
     private void resetLobbyPreviewSkin() {
@@ -564,10 +677,10 @@ public class MainActivity extends Activity {
         });
 
         CheckBox shadows = new CheckBox(this);
-        shadows.setText("ظل المنصة (قد يقلل الأداء)");
+        shadows.setText("ظلال الشخصية والأشجار");
         shadows.setTextColor(0xFFE5F2E9);
         shadows.setButtonTintList(android.content.res.ColorStateList.valueOf(0xFF8AE9AD));
-        shadows.setChecked(prefs.getBoolean(PREF_LOBBY_SHADOWS, false));
+        shadows.setChecked(prefs.getBoolean(PREF_LOBBY_SHADOWS, true));
         card.addView(shadows);
         shadows.setOnCheckedChangeListener((button, checked) -> {
             prefs.edit().putBoolean(PREF_LOBBY_SHADOWS, checked).apply();
@@ -575,7 +688,7 @@ public class MainActivity extends Activity {
         });
 
         TextView note = new TextView(this);
-        note.setText("المشهد بيتزامن مع تحديث الشاشة، ويخفّف التفاصيل المتحركة تلقائيًا لو الجهاز بطّأ.");
+        note.setText("إضاءة شمسية واتجاه ظلال ناعمة وتفاصيل عالم ثلاثي الأبعاد.");
         note.setTextColor(0xFF91AA99);
         note.setTextSize(10);
         card.addView(note);
