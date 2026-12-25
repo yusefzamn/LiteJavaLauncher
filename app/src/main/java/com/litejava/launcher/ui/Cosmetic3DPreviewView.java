@@ -319,11 +319,11 @@ public final class Cosmetic3DPreviewView extends GLSurfaceView {
             float distance = baseCameraDistance / cameraZoom;
             float horizontal = (float) Math.cos(cameraElevation) * distance;
             float cameraX = horizontal * (float) Math.sin(cameraAzimuth);
-            float cameraY = 2.80f + distance * (float) Math.sin(cameraElevation);
+            float cameraY = 2.00f + distance * (float) Math.sin(cameraElevation);
             float cameraZ = horizontal * (float) Math.cos(cameraAzimuth);
             Matrix.setLookAtM(view, 0,
                     cameraX, cameraY, cameraZ,
-                    0f, 2.80f, 0f,
+                    0f, 2.00f, 0f,
                     0f, 1f, 0f);
         }
 
@@ -335,10 +335,10 @@ public final class Cosmetic3DPreviewView extends GLSurfaceView {
 
             // Match the avatar's exact model transform so its visible bounds receive the drag.
             Matrix.setIdentityM(avatarModel, 0);
-            Matrix.translateM(avatarModel, 0, 0f, 0.55f, 0f);
+            Matrix.translateM(avatarModel, 0, 0f, 0.74f, 0f);
             Matrix.rotateM(avatarModel, 0, pitch, 1f, 0f, 0f);
             Matrix.rotateM(avatarModel, 0, playerYaw, 0f, 1f, 0f);
-            Matrix.scaleM(avatarModel, 0, 1.72f, 1.72f, 1.72f);
+            Matrix.scaleM(avatarModel, 0, 1.90f, 1.90f, 1.90f);
             Matrix.multiplyMM(wvp, 0, vpLocal, 0, avatarModel, 0);
 
             float minX = Float.MAX_VALUE, minY = Float.MAX_VALUE;
@@ -469,8 +469,8 @@ public final class Cosmetic3DPreviewView extends GLSurfaceView {
             GLES20.glViewport(0,0,width,height);
             float aspect = width / (float) Math.max(1, height);
             Matrix.perspectiveM(projection, 0, 42f, aspect, 0.1f, 120f);
-            // Same perspective framing as the reference: wider devices keep the four outer boards visible.
-            baseCameraDistance = Math.max(17f, 27f / Math.max(0.45f, aspect));
+            // Closer cinematic framing makes the player a clear focal point while retaining the valley.
+            baseCameraDistance = Math.max(11.5f, 21f / Math.max(0.8f, aspect));
             updateCameraView();
         }
 
@@ -518,10 +518,10 @@ public final class Cosmetic3DPreviewView extends GLSurfaceView {
             GLES20.glUseProgram(program);
             Matrix.setIdentityM(model, 0);
             // Keep the avatar rigid and still while the camera moves around it.
-            Matrix.translateM(model, 0, 0f, 0.55f, 0f);
+            Matrix.translateM(model, 0, 0f, 0.74f, 0f);
             Matrix.rotateM(model, 0, pitch, 1f, 0f, 0f);
             Matrix.rotateM(model, 0, playerYaw, 0f, 1f, 0f);
-            Matrix.scaleM(model, 0, 1.72f, 1.72f, 1.72f);
+            Matrix.scaleM(model, 0, 1.90f, 1.90f, 1.90f);
             Matrix.multiplyMM(panelModel, 0, worldModel, 0, model, 0);
             Matrix.multiplyMM(mvp, 0, vp, 0, panelModel, 0);
             GLES20.glUniformMatrix4fv(mvpHandle, 1, false, mvp, 0);
@@ -806,7 +806,7 @@ public final class Cosmetic3DPreviewView extends GLSurfaceView {
 
         private void buildSun() {
             List<Float> data=new ArrayList<>();
-            float cx=-5f,cy=4.2f,cz=-39.2f,radius=5.8f;
+            float cx=-9.0f,cy=4.2f,cz=-39.2f,radius=5.8f;
             final int segments=64;
             for(int i=0;i<segments;i++){
                 float a0=(float)(Math.PI*2.0*i/segments),a1=(float)(Math.PI*2.0*(i+1)/segments);
