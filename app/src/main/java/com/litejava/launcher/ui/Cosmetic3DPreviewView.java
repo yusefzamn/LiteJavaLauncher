@@ -19,7 +19,9 @@ import javax.microedition.khronos.opengles.GL10;
 /** Touch-rotatable OpenGL ES 2.0 preview for Minecraft skin and cape textures. */
 public final class Cosmetic3DPreviewView extends GLSurfaceView {
     public interface OnStationClickListener { void onStationClick(int stationIndex); }
+    public interface OnSceneLoadListener { void onSceneProgress(int progress, String detail); }
     private OnStationClickListener stationClickListener;
+    private OnSceneLoadListener sceneLoadListener;
     private float touchDownX, touchDownY;
     private boolean touchStartedOnCharacter;
     private final PreviewRenderer renderer;
@@ -68,6 +70,11 @@ public final class Cosmetic3DPreviewView extends GLSurfaceView {
 
     public void setOnStationClickListener(OnStationClickListener listener) {
         stationClickListener = listener;
+    }
+
+    public void setSceneLoadListener(OnSceneLoadListener listener) {
+        sceneLoadListener = listener;
+        renderer.setSceneLoadListener(listener);
     }
 
     public void setEffectsEnabled(boolean enabled) { renderer.setEffectsEnabled(enabled); requestRender(); }
@@ -183,11 +190,18 @@ public final class Cosmetic3DPreviewView extends GLSurfaceView {
                 "precision mediump float; uniform sampler2D uTexture; varying vec2 vUv; "
                 + "void main(){gl_FragColor=texture2D(uTexture,vUv);}";
         private static final String COLOR_VS =
-                "uniform mat4 uMvp; attribute vec3 aPosition; attribute vec3 aColor; "
-                + "varying vec3 vColor; void main(){vColor=aColor;gl_Position=uMvp*vec4(aPosition,1.0);}";
+                "uniform mat4 uMvp; attribute vec3 aPosition; attribute vec4 aColor; "
+                + "attribute vec3 aNormal; varying vec4 vColor; varying vec3 vNormal; "
+                + "void main(){vColor=aColor;vNormal=aNormal;gl_Position=uMvp*vec4(aPosition,1.0);}";
         private static final String COLOR_FS =
-                "precision mediump float; varying vec3 vColor; "
-                + "void main(){gl_FragColor=vec4(vColor,1.0);}";
+                "precision mediump float; uniform float uLightEnabled; "
+                + "varying vec4 vColor; varying vec3 vNormal; "
+                + "void main(){vec3 n=normalize(vNormal); "
+                + "vec3 sun=normalize(vec3(-0.48,0.82,0.31)); "
+                + "float diffuse=max(dot(n,sun),0.0); "
+                + "float hemi=0.5+0.5*max(n.y,0.0); "
+                + "float light=mix(1.0,0.34+0.72*diffuse+0.12*hemi,uLightEnabled); "
+                + "gl_FragColor=vec4(vColor.rgb*light,vColor.a);}";
         private volatile Bitmap bitmap;
         private volatile boolean cape;
         // The GL thread owns the rendered camera; touch input only updates these targets.
@@ -202,9 +216,14 @@ public final class Cosmetic3DPreviewView extends GLSurfaceView {
         private Bitmap uploaded;
         private int texture, program, posHandle, uvHandle, mvpHandle, samplerHandle, vertices;
         private final int[] stationTextureIds = new int[4];
-        private int colorProgram, colorPosHandle, colorHandle, colorMvpHandle;
-        private FloatBuffer buffer, worldBuffer, skyBuffer, panelBuffer, effectsBuffer, shadowBuffer;
-        private int worldVertices, skyVertices, panelVertices, effectsVertices, shadowVertices;
+        private int colorProgram, colorPosHandle, colorHandle, colorNormalHandle;
+        private int colorMvpHandle, colorLightHandle;
+        private FloatBuffer buffer, worldBuffer, skyBuffer, sunBuffer, panelBuffer, effectsBuffer, shadowBuffer;
+        private int worldVertices, skyVertices, sunVertices, panelVertices, effectsVertices, shadowVertices;
+        private volatile OnSceneLoadListener sceneLoadListener;
+        private volatile int sceneLoadProgress;
+        private volatile String sceneLoadDetail = "بنجهّز عالم LiteJava...";
+        private volatile boolean sceneReady;
         private long lastFrameNs;
         private float playerInertiaYaw;
         private static final float CAMERA_DRAG_X = 0.0048f;
@@ -229,6 +248,19 @@ public final class Cosmetic3DPreviewView extends GLSurfaceView {
         private static final float STATION_PITCH = -7f;
 
         PreviewRenderer(Bitmap image, boolean isCape) { bitmap=image; cape=isCape; }
+
+        void setSceneLoadListener(OnSceneLoadListener listener) {
+            sceneLoadListener = listener;
+            if (listener != null) listener.onSceneProgress(sceneReady ? 100 : sceneLoadProgress,
+                    sceneReady ? "العالم جاهز" : sceneLoadDetail);
+        }
+
+        private void reportSceneProgress(int progress, String detail) {
+            sceneLoadProgress = Math.max(0, Math.min(100, progress));
+            sceneLoadDetail = detail;
+            OnSceneLoadListener listener = sceneLoadListener;
+            if (listener != null) listener.onSceneProgress(sceneLoadProgress, sceneLoadDetail);
+        }
         void setTexture(Bitmap image, boolean isCape) {
             bitmap=image; cape=isCape; uploaded=null;
         }
@@ -303,7 +335,7 @@ public final class Cosmetic3DPreviewView extends GLSurfaceView {
 
             // Match the avatar's exact model transform so its visible bounds receive the drag.
             Matrix.setIdentityM(avatarModel, 0);
-            Matrix.translateM(avatarModel, 0, 0f, 1.02f, 0f);
+            Matrix.translateM(avatarModel, 0, 0f, 0.55f, 0f);
             Matrix.rotateM(avatarModel, 0, pitch, 1f, 0f, 0f);
             Matrix.rotateM(avatarModel, 0, playerYaw, 0f, 1f, 0f);
             Matrix.scaleM(avatarModel, 0, 1.72f, 1.72f, 1.72f);
@@ -383,7 +415,7 @@ public final class Cosmetic3DPreviewView extends GLSurfaceView {
             }
             if (program != 0) { GLES20.glDeleteProgram(program); program = 0; }
             if (colorProgram != 0) { GLES20.glDeleteProgram(colorProgram); colorProgram = 0; }
-            buffer = null; worldBuffer = null; skyBuffer = null; panelBuffer = null;
+            buffer = null; worldBuffer = null; skyBuffer = null; sunBuffer = null; panelBuffer = null;
             effectsBuffer = null; shadowBuffer = null; uploaded = null;
             stationTexturesDirty = true;
         }
@@ -399,12 +431,18 @@ public final class Cosmetic3DPreviewView extends GLSurfaceView {
             colorProgram=program(COLOR_VS,COLOR_FS);
             colorPosHandle=GLES20.glGetAttribLocation(colorProgram,"aPosition");
             colorHandle=GLES20.glGetAttribLocation(colorProgram,"aColor");
+            colorNormalHandle=GLES20.glGetAttribLocation(colorProgram,"aNormal");
             colorMvpHandle=GLES20.glGetUniformLocation(colorProgram,"uMvp");
-            buildWorld();
+            colorLightHandle=GLES20.glGetUniformLocation(colorProgram,"uLightEnabled");
+            reportSceneProgress(8, "بنجهّز الإضاءة والخامات...");
             buildSky();
+            buildSun();
+            reportSceneProgress(18, "بنرسم الجبال والسماء...");
+            buildWorld();
+            reportSceneProgress(70, "بنضيف تفاصيل الطبيعة والمياه...");
             buildEffects();
             buildShadows();
-            buildPanelBuffer();
+            reportSceneProgress(94, "بنجهّز آخر تفاصيل المشهد...");
             posHandle=GLES20.glGetAttribLocation(program,"aPosition");
             uvHandle=GLES20.glGetAttribLocation(program,"aUv");
             mvpHandle=GLES20.glGetUniformLocation(program,"uMvp");
@@ -464,10 +502,14 @@ public final class Cosmetic3DPreviewView extends GLSurfaceView {
             Matrix.multiplyMM(vp, 0, projection, 0, view, 0);
             Matrix.multiplyMM(worldMvp, 0, vp, 0, worldModel, 0);
             drawSky();
+            drawSun();
             drawWorld();
-            if (effectsEnabled && slowFrameCount < 4) drawEffects();
-            if (shadowsEnabled && slowFrameCount < 6) drawShadows();
-            drawPanels();
+            if (effectsEnabled) drawEffects();
+            if (shadowsEnabled) drawShadows();
+            if (!sceneReady) {
+                sceneReady = true;
+                reportSceneProgress(100, "العالم جاهز، استمتع باللعب!");
+            }
             Bitmap image = bitmap;
             if (image == null || image.isRecycled()) return;
             if (uploaded != image) {
@@ -480,7 +522,7 @@ public final class Cosmetic3DPreviewView extends GLSurfaceView {
             GLES20.glUseProgram(program);
             Matrix.setIdentityM(model, 0);
             // Keep the avatar rigid and still while the camera moves around it.
-            Matrix.translateM(model, 0, 0f, 1.02f, 0f);
+            Matrix.translateM(model, 0, 0f, 0.55f, 0f);
             Matrix.rotateM(model, 0, pitch, 1f, 0f, 0f);
             Matrix.rotateM(model, 0, playerYaw, 0f, 1f, 0f);
             Matrix.scaleM(model, 0, 1.72f, 1.72f, 1.72f);
@@ -597,7 +639,7 @@ public final class Cosmetic3DPreviewView extends GLSurfaceView {
                 colorVertex(data, -1f, y1, 0f, top[0], top[1], top[2]);
             }
             skyBuffer = toBuffer(data);
-            skyVertices = data.size() / 6;
+            skyVertices = data.size() / 10;
         }
 
         private float[] sunsetColor(float t) {
@@ -624,147 +666,156 @@ public final class Cosmetic3DPreviewView extends GLSurfaceView {
             GLES20.glDisable(GLES20.GL_DEPTH_TEST);
             GLES20.glDepthMask(false);
             GLES20.glDisable(GLES20.GL_CULL_FACE);
-            GLES20.glUseProgram(colorProgram);
-            float[] identity = new float[16];
-            Matrix.setIdentityM(identity, 0);
-            GLES20.glUniformMatrix4fv(colorMvpHandle, 1, false, identity, 0);
-            skyBuffer.position(0);
-            GLES20.glEnableVertexAttribArray(colorPosHandle);
-            GLES20.glEnableVertexAttribArray(colorHandle);
-            GLES20.glVertexAttribPointer(colorPosHandle, 3, GLES20.GL_FLOAT, false, 24, skyBuffer);
-            skyBuffer.position(3);
-            GLES20.glVertexAttribPointer(colorHandle, 3, GLES20.GL_FLOAT, false, 24, skyBuffer);
-            GLES20.glDrawArrays(GLES20.GL_TRIANGLES, 0, skyVertices);
-            GLES20.glDisableVertexAttribArray(colorPosHandle);
-            GLES20.glDisableVertexAttribArray(colorHandle);
+            drawColorBufferRaw(skyBuffer, skyVertices, 0f);
             GLES20.glDepthMask(true);
             GLES20.glEnable(GLES20.GL_DEPTH_TEST);
             GLES20.glEnable(GLES20.GL_CULL_FACE);
         }
 
+        private void drawSun() {
+            if (sunBuffer == null || sunVertices <= 0) return;
+            GLES20.glDepthMask(false);
+            GLES20.glDisable(GLES20.GL_CULL_FACE);
+            drawColorBufferRaw(sunBuffer, sunVertices, 0f);
+            GLES20.glEnable(GLES20.GL_CULL_FACE);
+            GLES20.glDepthMask(true);
+        }
+
         private void buildWorld() {
             List<Float> data = new ArrayList<>();
+            mountain(data,-25f,-1.13f,-35f,19f,11f,11f,13);
+            mountain(data,-13f,-1.13f,-39f,18f,10f,15f,29);
+            mountain(data,0f,-1.13f,-42f,22f,11f,18f,43);
+            mountain(data,14f,-1.13f,-39f,19f,10f,15f,57);
+            mountain(data,27f,-1.13f,-35f,18f,11f,11f,71);
+            mountain(data,-34f,-1.13f,-28f,15f,10f,9f,83);
+            mountain(data,35f,-1.13f,-29f,16f,10f,9f,97);
+            mountain(data,-19f,-1.13f,-22f,17f,9f,6.5f,109);
+            mountain(data,20f,-1.13f,-23f,18f,9f,6.8f,127);
 
-            // Snow-capped mountain walls are deliberately kept to the sides to open a valley
-            // behind the player instead of creating one solid wall across the horizon.
-            voxelMountain(data,-9.0f,-1.05f,-10.8f,8.8f,10,0.27f,0.18f,0.45f,0.93f,0.94f,1.00f);
-            voxelMountain(data, 9.0f,-1.05f,-10.8f,8.8f,10,0.26f,0.17f,0.43f,0.93f,0.94f,1.00f);
-            voxelMountain(data,-14.0f,-1.05f,-16.0f,7.6f,11,0.31f,0.20f,0.48f,0.98f,0.94f,1.00f);
-            voxelMountain(data, 14.0f,-1.05f,-16.0f,7.6f,11,0.30f,0.19f,0.47f,0.98f,0.95f,1.00f);
-            voxelMountain(data,-17.2f,-1.05f,-9.0f,5.0f,8,0.25f,0.17f,0.42f,0.91f,0.92f,1.00f);
-            voxelMountain(data, 17.2f,-1.05f,-9.0f,5.0f,8,0.24f,0.16f,0.41f,0.91f,0.92f,1.00f);
-
-            // Layered block clouds catch the pink light above the valley.
-            for(int cloud=0;cloud<6;cloud++) {
-                float cx=-13.0f+cloud*5.2f;
-                float cy=7.1f+(cloud%2)*0.65f;
-                float cz=-17.5f-(cloud%3)*1.8f;
-                cube(data,cx,cy,cz,2.7f,0.34f,0.88f,0.88f,0.40f,0.70f);
-                cube(data,cx-0.72f,cy+0.20f,cz,1.15f,0.30f,0.82f,0.96f,0.55f,0.75f);
-                cube(data,cx+0.72f,cy+0.12f,cz,1.45f,0.26f,0.84f,0.81f,0.34f,0.68f);
+            for(int cloud=0;cloud<8;cloud++) {
+                float x=-20f+cloud*5.5f, y=8f+(cloud%3)*0.48f, z=-31f-(cloud%4)*1.4f;
+                cube(data,x,y,z,2.8f,0.32f,0.95f,0.79f,0.60f,0.82f);
+                cube(data,x-0.72f,y+0.18f,z,1.25f,0.28f,0.82f,0.91f,0.77f,0.92f);
+                cube(data,x+0.82f,y+0.12f,z,1.35f,0.26f,0.84f,0.82f,0.61f,0.83f);
             }
+            buildTerrain(data);
 
-            // Square orange sun, kept clear of the central mountain peaks.
-            cube(data,0.65f,2.10f,-13.35f,1.25f,1.25f,0.10f,1.00f,0.60f,0.42f);
-            cube(data,0.65f,2.10f,-13.28f,0.96f,0.96f,0.06f,1.00f,0.78f,0.53f);
-
-            // Keep a backing ground plane, then tile the visible plaza with individual voxel blocks.
-            cube(data,0f,-1.18f,-4.2f,38.0f,0.22f,30.0f,0.13f,0.34f,0.17f);
-            for (int gx=-14; gx<=14; gx++) {
-                for (int gz=-7; gz<=10; gz++) {
-                    boolean stonePath = Math.abs(gx)<=2
-                            || (gz>-2 && gz<2 && Math.abs(gx)<9);
-                    int shade = Math.abs(gx*13 + gz*7) % 3;
-                    float gr = stonePath ? 0.39f + shade*0.025f : 0.12f + shade*0.025f;
-                    float gg = stonePath ? 0.38f + shade*0.025f : 0.32f + shade*0.035f;
-                    float gb = stonePath ? 0.43f + shade*0.025f : 0.16f + shade*0.025f;
-                    cube(data,gx,-1.145f,gz,0.98f,0.16f,0.98f,gr,gg,gb);
-                }
-            }
-            cube(data,-3.8f,-1.065f,-1.85f,2.7f,0.28f,2.6f,0.17f,0.39f,0.19f);
-            cube(data,3.9f,-1.065f,-2.15f,2.7f,0.28f,2.8f,0.16f,0.38f,0.18f);
-            cube(data,2.35f,-0.82f,-3.25f,6.6f,0.12f,3.5f,0.10f,0.43f,0.68f);
-            cube(data,2.35f,-0.74f,-3.25f,5.9f,0.035f,2.95f,0.24f,0.70f,0.83f);
-            // A narrow river bends away behind the central podium.
-            cube(data,-2.7f,-0.91f,-5.2f,3.2f,0.09f,1.5f,0.12f,0.48f,0.72f);
-            cube(data,5.0f,-0.91f,-4.6f,2.6f,0.09f,1.6f,0.12f,0.48f,0.72f);
-
-            // Paired waterfalls pour from the side cliffs into the valley pool.
+            cube(data,2.8f,-1.005f,-5.8f,6.4f,0.10f,2.9f,0.07f,0.31f,0.55f);
+            cube(data,2.8f,-0.945f,-5.8f,5.8f,0.025f,2.5f,0.16f,0.59f,0.78f);
+            cube(data,-4.7f,-1.01f,-7.1f,3.9f,0.10f,1.7f,0.07f,0.31f,0.52f);
             for(int side=-1;side<=1;side+=2) {
-                float fx=side*7.35f;
-                cube(data,fx,0.40f,-8.55f,0.34f,3.20f,0.20f,0.34f,0.78f,0.91f);
-                cube(data,fx+side*0.30f,-0.28f,-8.50f,0.20f,1.70f,0.18f,0.52f,0.88f,0.98f);
-                cube(data,fx,-0.82f,-8.25f,1.60f,0.12f,1.25f,0.14f,0.52f,0.75f);
-                cube(data,fx+side*0.75f,-0.89f,-8.12f,1.15f,0.10f,0.90f,0.28f,0.58f,0.66f);
-                cube(data,fx-side*0.58f,-0.70f,-8.75f,0.92f,0.48f,0.84f,0.32f,0.31f,0.40f);
+                float x=side*8.7f;
+                cube(data,x,1f,-14.5f,0.25f,4.7f,0.16f,0.39f,0.74f,0.87f);
+                cube(data,x+side*0.20f,0.7f,-14.43f,0.10f,3.7f,0.10f,0.68f,0.88f,0.97f);
+                cube(data,x,-1.01f,-14f,1.55f,0.11f,1.25f,0.13f,0.46f,0.68f);
             }
 
-            // Central luminous pedestal; avatar is raised so feet rest on its surface.
-            // Two broad stone steps bring the podium top to 0.6 units above the plaza.
-            cube(data,0f,-0.915f,0.12f,4.0f,0.30f,3.0f,0.19f,0.25f,0.34f);
-            cube(data,0f,-0.615f,0.12f,3.3f,0.30f,2.45f,0.38f,0.48f,0.56f);
-            cube(data,0f,-0.485f,0.12f,2.55f,0.04f,1.90f,0.73f,0.76f,0.62f);
-
-            // Glowing violet portal at the right edge of the distant plaza.
-            // Portal posts and energy field begin at the same level as the tiled ground.
-            cube(data,9.0f,1.935f,-8.05f,1.0f,6.0f,0.56f,0.29f,0.24f,0.38f);
-            cube(data,13.0f,1.935f,-8.05f,1.0f,6.0f,0.56f,0.29f,0.24f,0.38f);
-            cube(data,11.0f,4.435f,-8.05f,5.0f,1.0f,0.56f,0.43f,0.36f,0.56f);
-            cube(data,11.0f,1.685f,-7.72f,3.0f,5.5f,0.06f,0.68f,0.35f,0.96f);
-            cube(data,11.0f,1.685f,-7.65f,2.45f,4.9f,0.035f,0.33f,0.09f,0.66f);
-            // Small illuminated castle towers sit behind the portal, with warm window blocks.
+            cube(data,12f,1.25f,-18.2f,0.70f,4.2f,0.42f,0.29f,0.24f,0.40f);
+            cube(data,15.2f,1.25f,-18.2f,0.70f,4.2f,0.42f,0.29f,0.24f,0.40f);
+            cube(data,13.6f,3.22f,-18.2f,3.8f,0.68f,0.42f,0.41f,0.34f,0.53f);
+            cube(data,13.6f,1.24f,-17.98f,2.45f,3.85f,0.035f,0.57f,0.28f,0.88f);
             for(int tower=0;tower<3;tower++) {
-                float tx=14.4f+tower*1.55f;
-                float th=4.4f+(tower%2)*1.5f;
-                cube(data,tx,-1.07f+th*0.5f,-11.4f,1.28f,th,1.35f,0.31f,0.29f,0.42f);
-                cube(data,tx,-1.07f+th,-11.4f,1.50f,0.30f,1.55f,0.44f,0.40f,0.53f);
-                cube(data,tx,-0.05f,-10.68f,0.25f,0.86f,0.08f,1.00f,0.62f,0.29f);
-                cube(data,tx,0.92f,-10.68f,0.25f,0.78f,0.08f,1.00f,0.62f,0.29f);
+                float x=19f+tower*1.55f,h=3.5f+(tower%2)*1.1f;
+                cube(data,x,-1f+h*0.5f,-24.5f,1.12f,h,1.15f,0.30f,0.28f,0.42f);
+                cube(data,x,-1f+h,-24.5f,1.35f,0.26f,1.40f,0.42f,0.39f,0.53f);
             }
 
-            // Layered voxel trees alternate natural green and blossom-pink foliage like the reference.
-            voxelTree(data,-4.25f,-1.065f,-0.95f,1.05f,0.16f,0.43f,0.20f);
-            voxelTree(data,4.35f,-1.065f,-0.95f,1.10f,0.16f,0.43f,0.20f);
-            voxelTree(data,-4.65f,-1.065f,-3.05f,0.88f,0.62f,0.27f,0.47f);
-            voxelTree(data,4.55f,-1.065f,-3.40f,0.92f,0.62f,0.27f,0.47f);
-            voxelTree(data,-1.95f,-1.065f,-4.45f,0.78f,0.20f,0.49f,0.23f);
-            voxelTree(data,1.85f,-1.065f,-4.65f,0.86f,0.20f,0.49f,0.23f);
-            voxelTree(data,-12.0f,-1.065f,-3.0f,1.35f,0.16f,0.43f,0.20f);
-            voxelTree(data,-9.0f,-1.065f,-7.0f,1.05f,0.62f,0.27f,0.47f);
-            voxelTree(data,13.0f,-1.065f,4.0f,1.05f,0.62f,0.27f,0.47f);
-            voxelTree(data,14.0f,-1.065f,-6.0f,1.15f,0.16f,0.43f,0.20f);
-            voxelTree(data,-13.0f,-1.065f,5.0f,1.10f,0.62f,0.27f,0.47f);
-            voxelTree(data,-16.0f,-1.065f,-7.0f,1.35f,0.20f,0.49f,0.23f);
-            // Distant tree line adds depth around the edges without hiding the menu kiosks.
-            voxelTree(data,-15.0f,-1.065f,-12.0f,1.40f,0.15f,0.40f,0.18f);
-            voxelTree(data,-11.0f,-1.065f,-14.0f,1.18f,0.58f,0.25f,0.45f);
-            voxelTree(data,-7.5f,-1.065f,-12.5f,1.00f,0.17f,0.42f,0.20f);
-            voxelTree(data,7.5f,-1.065f,-12.2f,1.12f,0.58f,0.25f,0.45f);
-            voxelTree(data,11.0f,-1.065f,-14.0f,1.30f,0.17f,0.42f,0.20f);
-            voxelTree(data,15.2f,-1.065f,-12.0f,1.25f,0.18f,0.44f,0.21f);
-
-            // Weathered stone pillars, flowers and path stones.
-            pillar(data,-4.85f,-1.065f,0.50f,0.80f);
-            pillar(data,4.88f,-1.065f,0.28f,0.92f);
-            pillar(data,-4.15f,-1.065f,-4.05f,0.66f);
-            pillar(data,4.18f,-1.065f,-4.20f,0.72f);
-            flower(data,-2.65f,-1.065f,0.96f,0.95f,0.34f,0.68f);
-            flower(data,2.55f,-1.065f,1.20f,1.00f,0.84f,0.32f);
-            flower(data,-4.15f,-1.065f,-1.10f,1.00f,0.88f,0.56f);
-            flower(data,4.10f,-1.065f,-1.46f,0.96f,0.46f,0.58f);
-            flower(data,-1.95f,-1.065f,-2.25f,0.98f,0.80f,0.38f);
-            flower(data,1.85f,-1.065f,-2.02f,0.94f,0.54f,0.76f);
-
-            // Four physical, tilted stone lecterns; the textured face is drawn separately on top.
-            for (int i=0;i<4;i++) buildMenuBoard(data,i);
-
-            lantern(data,-4.15f,-1.065f,1.95f);
-            lantern(data,4.18f,-1.065f,1.85f);
-            lantern(data,-1.05f,-0.94f,-2.05f);
-            lantern(data,1.05f,-0.94f,-2.10f);
-
+            voxelTree(data,-5.7f,-1.08f,-1.3f,1.05f,0.13f,0.38f,0.19f);
+            voxelTree(data,5.1f,-1.08f,-2f,1.12f,0.13f,0.40f,0.19f);
+            voxelTree(data,-8.8f,-1.08f,-5.5f,1.18f,0.54f,0.25f,0.45f);
+            voxelTree(data,9f,-1.08f,-6f,1.14f,0.54f,0.25f,0.45f);
+            voxelTree(data,-14f,-1.08f,2.2f,1.26f,0.12f,0.40f,0.18f);
+            voxelTree(data,14.5f,-1.08f,2.8f,1.20f,0.60f,0.28f,0.47f);
+            voxelTree(data,-16.5f,-1.08f,-9f,1.35f,0.16f,0.42f,0.20f);
+            voxelTree(data,16.5f,-1.08f,-10f,1.38f,0.16f,0.42f,0.20f);
+            voxelTree(data,-12f,-1.08f,-17f,1.18f,0.60f,0.27f,0.47f);
+            voxelTree(data,11.5f,-1.08f,-18f,1.20f,0.60f,0.27f,0.47f);
+            voxelTree(data,-22f,-1.08f,-15f,1.55f,0.14f,0.42f,0.20f);
+            voxelTree(data,23f,-1.08f,-14f,1.55f,0.14f,0.42f,0.20f);
+            for(int i=0;i<42;i++) {
+                int x=((i*17)%31)-15,z=((i*11)%18)-7,variant=i%3;
+                if(Math.abs(x)<3&&z>-1&&z<3)continue;
+                flower(data,x,terrainHeight(x,z)+0.02f,z,
+                        variant==0?0.96f:(variant==1?0.55f:0.98f),
+                        variant==1?0.88f:0.72f,variant==1?0.36f:0.82f);
+            }
+            pillar(data,-5.6f,-1.08f,1f,0.72f);
+            pillar(data,5.8f,-1.08f,0.8f,0.78f);
             worldBuffer=toBuffer(data);
-            worldVertices=data.size()/6;
+            worldVertices=data.size()/10;
+        }
+
+        private float terrainHeight(float x,float z) {
+            return -1.12f+(float)Math.sin(x*0.31f+z*0.18f)*0.055f
+                    +(float)Math.cos(z*0.37f-x*0.13f)*0.035f;
+        }
+
+        private void buildTerrain(List<Float> out) {
+            for(int x=-18;x<18;x++)for(int z=-10;z<12;z++){
+                float x0=x,x1=x+1f,z0=z,z1=z+1f;
+                float y00=terrainHeight(x0,z0),y10=terrainHeight(x1,z0);
+                float y11=terrainHeight(x1,z1),y01=terrainHeight(x0,z1);
+                boolean path=Math.abs(x-(float)Math.sin(z*0.17f)*1.3f)<2.2f
+                        ||(z>-2&&z<1&&Math.abs(x)<8);
+                int hash=(x*73856093)^(z*19349663);
+                float variation=((hash&255)/255f-0.5f)*0.05f;
+                float red=path?0.34f+variation:0.10f+variation;
+                float green=path?0.35f+variation:0.34f+variation*1.4f;
+                float blue=path?0.42f+variation:0.15f+variation;
+                colorTriangle(out,x0,y00,z0,x1,y10,z0,x1,y11,z1,red,green,blue);
+                colorTriangle(out,x0,y00,z0,x1,y11,z1,x0,y01,z1,red+0.01f,green+0.015f,blue+0.01f);
+            }
+        }
+
+        private void mountain(List<Float> out,float x,float baseY,float z,
+                              float width,float depth,float height,int seed) {
+            final int sides=9,rings=4;
+            float[][] px=new float[rings][sides],py=new float[rings][sides],pz=new float[rings][sides];
+            float[] radius={1f,0.78f,0.53f,0.25f},rise={0f,0.27f,0.57f,0.84f};
+            for(int ring=0;ring<rings;ring++)for(int i=0;i<sides;i++){
+                float angle=(float)(Math.PI*2.0*i/sides);
+                float jag=(float)Math.sin((seed+i*19+ring*7)*0.73f)*0.085f;
+                px[ring][i]=x+(float)Math.cos(angle)*width*0.5f*radius[ring]*(1f+jag);
+                pz[ring][i]=z+(float)Math.sin(angle)*depth*0.5f*radius[ring]*(1f-jag*0.72f);
+                py[ring][i]=baseY+height*rise[ring]+(float)Math.sin(angle*2f+seed)*0.18f*rise[ring];
+            }
+            for(int ring=0;ring<rings-1;ring++)for(int i=0;i<sides;i++){
+                int j=(i+1)%sides;
+                float[][] q={{px[ring][i],py[ring][i],pz[ring][i]},
+                        {px[ring][j],py[ring][j],pz[ring][j]},
+                        {px[ring+1][j],py[ring+1][j],pz[ring+1][j]},
+                        {px[ring+1][i],py[ring+1][i],pz[ring+1][i]}};
+                float shade=0.84f+((i+seed)%5)*0.045f;
+                float red=ring>=2?0.75f:0.23f+ring*0.055f;
+                float green=ring>=2?0.78f:0.20f+ring*0.055f;
+                float blue=ring>=2?0.89f:0.36f+ring*0.06f;
+                colorTriangle(out,q[0][0],q[0][1],q[0][2],q[1][0],q[1][1],q[1][2],q[2][0],q[2][1],q[2][2],red*shade,green*shade,blue*shade);
+                colorTriangle(out,q[0][0],q[0][1],q[0][2],q[2][0],q[2][1],q[2][2],q[3][0],q[3][1],q[3][2],red*shade*0.96f,green*shade*0.97f,blue*shade*1.02f);
+            }
+            float ax=x+(float)Math.sin(seed*0.37f)*width*0.025f;
+            float az=z+(float)Math.cos(seed*0.29f)*depth*0.025f;
+            for(int i=0;i<sides;i++){
+                int j=(i+1)%sides;
+                colorTriangle(out,px[rings-1][i],py[rings-1][i],pz[rings-1][i],
+                        px[rings-1][j],py[rings-1][j],pz[rings-1][j],ax,baseY+height,az,0.90f,0.92f,0.98f);
+            }
+        }
+
+        private void buildSun() {
+            List<Float> data=new ArrayList<>();
+            float cx=-5f,cy=4.2f,cz=-39.2f,radius=5.8f;
+            final int segments=64;
+            for(int i=0;i<segments;i++){
+                float a0=(float)(Math.PI*2.0*i/segments),a1=(float)(Math.PI*2.0*(i+1)/segments);
+                float x0=cx+(float)Math.cos(a0)*radius,y0=cy+(float)Math.sin(a0)*radius;
+                float x1=cx+(float)Math.cos(a1)*radius,y1=cy+(float)Math.sin(a1)*radius;
+                colorTriangle(data,cx,cy,cz,x0,y0,cz,x1,y1,cz,
+                        1f,0.52f,0.30f,0f,1f,0.57f,0.32f,0.16f,1f,0.72f,0.43f,0f);
+            }
+            cube(data,cx,cy,cz+0.06f,2.25f,2.25f,0.10f,1f,0.78f,0.54f);
+            sunBuffer=toBuffer(data);
+            sunVertices=data.size()/10;
         }
 
         private void buildMenuBoard(List<Float> out,int index) {
@@ -872,22 +923,41 @@ public final class Cosmetic3DPreviewView extends GLSurfaceView {
 
         private void buildEffects() {
             List<Float> data=new ArrayList<>();
-            for(int i=0;i<14;i++) {
-                float x=(float)Math.sin(i*8.17f)*4.1f;
-                float y=-0.12f+(i%5)*0.31f;
-                float z=-3.9f+(i%4)*0.78f;
-                float size=0.045f+(i%3)*0.012f;
-                cube(data,x,y,z,size,size,size,0.78f,1.00f,0.34f);
+            for(int i=0;i<64;i++) {
+                float x=(float)Math.sin(i*8.17f)*6.8f;
+                float y=-0.08f+(i%9)*0.24f;
+                float z=-6.5f+(i%11)*0.62f;
+                float size=0.035f+(i%4)*0.016f;
+                cube(data,x,y,z,size,size,size,0.88f,0.97f,0.50f);
             }
             effectsBuffer=toBuffer(data);
-            effectsVertices=data.size()/6;
+            effectsVertices=data.size()/10;
         }
 
         private void buildShadows() {
             List<Float> data=new ArrayList<>();
-            cube(data,0f,-0.675f,0.12f,1.35f,0.012f,1.35f,0.075f,0.085f,0.12f);
+            softShadow(data,0f,-1.105f,0.08f,0.88f,0.62f);
+            softShadow(data,0f,-1.108f,1.15f,0.72f,1.65f);
+            float[][] trees={{-5.7f,-1.09f,-1.3f},{5.1f,-1.09f,-2f},
+                    {-8.8f,-1.09f,-5.5f},{9f,-1.09f,-6f},
+                    {-14f,-1.09f,2.2f},{14.5f,-1.09f,2.8f},
+                    {-16.5f,-1.09f,-9f},{16.5f,-1.09f,-10f}};
+            for(float[] tree:trees)softShadow(data,tree[0],tree[1],tree[2],1.3f,0.9f);
             shadowBuffer=toBuffer(data);
-            shadowVertices=data.size()/6;
+            shadowVertices=data.size()/10;
+        }
+
+        private void softShadow(List<Float> out,float cx,float y,float cz,float rx,float rz) {
+            final int segments=40;
+            for(int i=0;i<segments;i++){
+                float a0=(float)(Math.PI*2.0*i/segments),a1=(float)(Math.PI*2.0*(i+1)/segments);
+                float x0=cx+(float)Math.cos(a0)*rx,z0=cz+(float)Math.sin(a0)*rz;
+                float x1=cx+(float)Math.cos(a1)*rx,z1=cz+(float)Math.sin(a1)*rz;
+                colorTriangle(out,cx,y,cz,x0,y,z0,x1,y,z1,
+                        0.025f,0.030f,0.050f,0.23f,0f,1f,0f,
+                        0.025f,0.030f,0.050f,0f,0f,1f,0f,
+                        0.025f,0.030f,0.050f,0f,0f,1f,0f);
+            }
         }
 
         private void buildPanelBuffer() {
@@ -993,9 +1063,22 @@ public final class Cosmetic3DPreviewView extends GLSurfaceView {
         private void colorTriangle(List<Float> out,float x0,float y0,float z0,
                                    float x1,float y1,float z1,float x2,float y2,float z2,
                                    float r,float g,float b) {
-            colorVertex(out,x0,y0,z0,r,g,b);
-            colorVertex(out,x1,y1,z1,r,g,b);
-            colorVertex(out,x2,y2,z2,r,g,b);
+            colorTriangle(out,x0,y0,z0,x1,y1,z1,x2,y2,z2,
+                    r,g,b,1f,r,g,b,1f,r,g,b,1f);
+        }
+
+        private void colorTriangle(List<Float> out,float x0,float y0,float z0,
+                                   float x1,float y1,float z1,float x2,float y2,float z2,
+                                   float r0,float g0,float b0,float a0,
+                                   float r1,float g1,float b1,float a1,
+                                   float r2,float g2,float b2,float a2) {
+            float ux=x1-x0,uy=y1-y0,uz=z1-z0,vx=x2-x0,vy=y2-y0,vz=z2-z0;
+            float nx=uy*vz-uz*vy,ny=uz*vx-ux*vz,nz=ux*vy-uy*vx;
+            float length=(float)Math.sqrt(nx*nx+ny*ny+nz*nz);
+            if(length>0.00001f){nx/=length;ny/=length;nz/=length;}else{nx=0f;ny=1f;nz=0f;}
+            colorVertex(out,x0,y0,z0,r0,g0,b0,a0,nx,ny,nz);
+            colorVertex(out,x1,y1,z1,r1,g1,b1,a1,nx,ny,nz);
+            colorVertex(out,x2,y2,z2,r2,g2,b2,a2,nx,ny,nz);
         }
 
         private void cube(List<Float> out,float cx,float cy,float cz,float w,float h,float d,
@@ -1012,38 +1095,57 @@ public final class Cosmetic3DPreviewView extends GLSurfaceView {
         private void colorQuad(List<Float> out,float x0,float y0,float z0,float x1,float y1,float z1,
                                float x2,float y2,float z2,float x3,float y3,float z3,
                                float r,float g,float b) {
-            colorVertex(out,x0,y0,z0,r,g,b); colorVertex(out,x1,y1,z1,r,g,b);
-            colorVertex(out,x2,y2,z2,r,g,b); colorVertex(out,x0,y0,z0,r,g,b);
-            colorVertex(out,x2,y2,z2,r,g,b); colorVertex(out,x3,y3,z3,r,g,b);
+            colorTriangle(out,x0,y0,z0,x1,y1,z1,x2,y2,z2,r,g,b);
+            colorTriangle(out,x0,y0,z0,x2,y2,z2,x3,y3,z3,r,g,b);
         }
 
         private void colorVertex(List<Float> out,float x,float y,float z,float r,float g,float b) {
-            out.add(x);out.add(y);out.add(z);out.add(Math.min(1f,r));out.add(Math.min(1f,g));out.add(Math.min(1f,b));
+            colorVertex(out,x,y,z,r,g,b,1f,0f,1f,0f);
+        }
+
+        private void colorVertex(List<Float> out,float x,float y,float z,
+                                 float r,float g,float b,float alpha,float nx,float ny,float nz) {
+            out.add(x);out.add(y);out.add(z);
+            out.add(Math.max(0f,Math.min(1f,r)));
+            out.add(Math.max(0f,Math.min(1f,g)));
+            out.add(Math.max(0f,Math.min(1f,b)));
+            out.add(Math.max(0f,Math.min(1f,alpha)));
+            out.add(nx);out.add(ny);out.add(nz);
         }
 
         private void drawWorld() {
-            if (worldBuffer == null || worldVertices <= 0) return;
+            if(worldBuffer==null||worldVertices<=0)return;
             GLES20.glDisable(GLES20.GL_CULL_FACE);
-            drawColorBufferRaw(worldBuffer, worldVertices);
+            drawColorBufferRaw(worldBuffer,worldVertices,1f);
             GLES20.glEnable(GLES20.GL_CULL_FACE);
         }
-
-        private void drawEffects() { drawColorBufferRaw(effectsBuffer, effectsVertices); }
-        private void drawShadows() { drawColorBufferRaw(shadowBuffer, shadowVertices); }
-
-        private void drawColorBufferRaw(FloatBuffer source, int count) {
-            if (source == null || count <= 0) return;
+        private void drawEffects(){drawColorBufferRaw(effectsBuffer,effectsVertices,0f);}
+        private void drawShadows(){
+            if(shadowBuffer==null||shadowVertices<=0)return;
+            GLES20.glDepthMask(false);
+            GLES20.glDisable(GLES20.GL_CULL_FACE);
+            drawColorBufferRaw(shadowBuffer,shadowVertices,0f);
+            GLES20.glEnable(GLES20.GL_CULL_FACE);
+            GLES20.glDepthMask(true);
+        }
+        private void drawColorBufferRaw(FloatBuffer source,int count,float lightEnabled){
+            if(source==null||count<=0)return;
             GLES20.glUseProgram(colorProgram);
-            GLES20.glUniformMatrix4fv(colorMvpHandle, 1, false, worldMvp, 0);
+            GLES20.glUniformMatrix4fv(colorMvpHandle,1,false,worldMvp,0);
+            GLES20.glUniform1f(colorLightHandle,lightEnabled);
             source.position(0);
             GLES20.glEnableVertexAttribArray(colorPosHandle);
             GLES20.glEnableVertexAttribArray(colorHandle);
-            GLES20.glVertexAttribPointer(colorPosHandle, 3, GLES20.GL_FLOAT, false, 24, source);
+            GLES20.glEnableVertexAttribArray(colorNormalHandle);
+            GLES20.glVertexAttribPointer(colorPosHandle,3,GLES20.GL_FLOAT,false,40,source);
             source.position(3);
-            GLES20.glVertexAttribPointer(colorHandle, 3, GLES20.GL_FLOAT, false, 24, source);
-            GLES20.glDrawArrays(GLES20.GL_TRIANGLES, 0, count);
+            GLES20.glVertexAttribPointer(colorHandle,4,GLES20.GL_FLOAT,false,40,source);
+            source.position(7);
+            GLES20.glVertexAttribPointer(colorNormalHandle,3,GLES20.GL_FLOAT,false,40,source);
+            GLES20.glDrawArrays(GLES20.GL_TRIANGLES,0,count);
             GLES20.glDisableVertexAttribArray(colorPosHandle);
             GLES20.glDisableVertexAttribArray(colorHandle);
+            GLES20.glDisableVertexAttribArray(colorNormalHandle);
         }
 
         private void drawPanels() {
