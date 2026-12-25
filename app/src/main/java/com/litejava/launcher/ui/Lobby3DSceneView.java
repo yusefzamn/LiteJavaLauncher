@@ -750,7 +750,7 @@ public final class Lobby3DSceneView extends GLSurfaceView {
                 + "  gl_FragColor = vec4(uColor.rgb, alpha);"
                 + "}";
 
-        // Pedestal top surface is exactly Y = PEDESTAL_TOP_Y
+        // Height datum for the procedural valley floor.
         private static final float GROUND_Y = -1.00f;
         private static final float HERO_X = -2.55f;
         private static final float HERO_Z = 0.82f;
@@ -778,6 +778,8 @@ public final class Lobby3DSceneView extends GLSurfaceView {
         private volatile boolean shadowsEnabled = true;
         private volatile OnSceneLoadListener sceneLoadListener;
         private volatile boolean firstSceneFrame = false;
+        private volatile int sceneLoadProgress = 0;
+        private volatile String sceneLoadDetail = "بنجهّز عالم Minecraft...";
         private volatile Bitmap[] stationBitmaps = new Bitmap[4];
         private volatile boolean stationTexturesDirty = true;
         private final float[] stationPulse = new float[4];
@@ -860,11 +862,18 @@ public final class Lobby3DSceneView extends GLSurfaceView {
         void setShadowsEnabled(boolean enabled) { shadowsEnabled = enabled; }
         void setSceneLoadListener(OnSceneLoadListener listener) {
             sceneLoadListener = listener;
-            if (firstSceneFrame && listener != null) listener.onSceneLoad(100, "العالم جاهز، استمتع بالمغامرة!");
+            if (listener != null) {
+                int progress = firstSceneFrame ? 100 : sceneLoadProgress;
+                String detail = firstSceneFrame
+                        ? "العالم جاهز، استمتع بالمغامرة!" : sceneLoadDetail;
+                listener.onSceneLoad(progress, detail);
+            }
         }
         private void reportSceneLoad(int progress, String detail) {
+            sceneLoadProgress = Math.max(0, Math.min(100, progress));
+            sceneLoadDetail = detail == null ? "" : detail;
             OnSceneLoadListener listener = sceneLoadListener;
-            if (listener != null) listener.onSceneLoad(progress, detail);
+            if (listener != null) listener.onSceneLoad(sceneLoadProgress, sceneLoadDetail);
         }
 
         void rotate(float dx, float dy, boolean player) {
@@ -1004,13 +1013,13 @@ public final class Lobby3DSceneView extends GLSurfaceView {
             // 4. Cross-quad flowers & grass tufts (culling off)
             drawWorldMesh(foliageCrossMesh, worldModel, worldMvp, 0f, 0f, 0f, 1f, false);
 
-            // 5. Soft contact shadow right beneath hero's boots on top of pedestal
+            // 5. Soft contact and cast shadows over the natural valley floor
             if (shadowsEnabled) {
                 drawEnvironmentShadows();
                 drawHeroShadow();
             }
 
-            // 6. Hero character standing firmly on PEDESTAL_TOP_Y
+            // 6. Grounded articulated player, positioned clear of the glass launch card
             drawHeroCharacter();
 
             // 7. Translucent animated river and waterfall ribbons
@@ -1553,7 +1562,7 @@ public final class Lobby3DSceneView extends GLSurfaceView {
             }
             if (torsoPart == null) return;
 
-            // Heroic stance base anchored solidly so feet sit EXACTLY on PEDESTAL_TOP_Y
+            // Hero root is placed at the sampled natural ground height; local feet begin at Y=0
             // Model local feet bottom is Y = 0.0f; head top is Y = 1.92f (Minecraft 32px scaled by 0.06)
             Matrix.setIdentityM(tempModel, 0);
             Matrix.translateM(tempModel, 0, HERO_X, valleyHeight(HERO_X,HERO_Z), HERO_Z);
