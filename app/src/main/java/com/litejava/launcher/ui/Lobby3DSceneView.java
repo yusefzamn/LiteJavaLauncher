@@ -752,7 +752,7 @@ public final class Lobby3DSceneView extends GLSurfaceView {
 
         // Height datum for the procedural valley floor.
         private static final float GROUND_Y = -1.00f;
-        private static final float HERO_X = -2.55f;
+        private static final float HERO_X = -1.35f;
         private static final float HERO_Z = 0.82f;
         private static final float[] SUN_DIR = {-0.34f, 0.58f, 0.74f};
         private static final float[] FOG_COLOR = {0.92f, 0.57f, 0.43f};
