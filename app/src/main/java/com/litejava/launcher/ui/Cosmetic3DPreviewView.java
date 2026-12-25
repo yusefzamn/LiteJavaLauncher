@@ -138,8 +138,8 @@ public final class Cosmetic3DPreviewView extends GLSurfaceView {
                 + "void main(){gl_FragColor=vec4(vColor,1.0);}";
         private volatile Bitmap bitmap;
         private volatile boolean cape;
-        private volatile float worldYaw = -10f, playerYaw = 0f, worldPitch = 0f;
-        private volatile float pitch = -7f, zoom = 1f;
+        private volatile float worldYaw = -4f, playerYaw = 0f, worldPitch = 0f;
+        private volatile float pitch = 0f, zoom = 1f;
         private volatile boolean effectsEnabled = true, shadowsEnabled = false;
         private volatile Bitmap[] stationBitmaps = new Bitmap[4];
         private volatile boolean stationTexturesDirty = true;
@@ -177,10 +177,10 @@ public final class Cosmetic3DPreviewView extends GLSurfaceView {
         void rotate(float dx, float dy, boolean player) {
             if (player) {
                 playerYaw += dx;
-                pitch = Math.max(-22f, Math.min(22f, pitch + dy * 0.25f));
+                pitch = Math.max(-10f, Math.min(10f, pitch + dy * 0.18f));
             } else {
                 worldYaw += dx;
-                worldPitch = Math.max(-6f, Math.min(6f, worldPitch + dy * 0.12f));
+                worldPitch = Math.max(-2.5f, Math.min(2.5f, worldPitch + dy * 0.07f));
             }
         }
         void setInertia(float velocity, boolean player) {
@@ -274,9 +274,9 @@ public final class Cosmetic3DPreviewView extends GLSurfaceView {
 
         @Override public void onSurfaceChanged(GL10 gl,int width,int height) {
             GLES20.glViewport(0,0,width,height);
-            Matrix.perspectiveM(projection,0,34f,width/(float)Math.max(1,height),0.1f,30f);
-            // Low horizon-level camera with a slight downward look into the plaza.
-            Matrix.setLookAtM(view,0,0f,0.52f,5.45f,0f,0.20f,0f,0f,1f,0f);
+            Matrix.perspectiveM(projection,0,46f,width/(float)Math.max(1,height),0.1f,40f);
+            // Pull the camera back and raise it so the complete plaza and mountain skyline fit.
+            Matrix.setLookAtM(view,0,0f,2.35f,9.2f,0f,-0.10f,-2.2f,0f,1f,0f);
         }
 
         @Override public void onDrawFrame(GL10 gl) {
@@ -318,10 +318,10 @@ public final class Cosmetic3DPreviewView extends GLSurfaceView {
             GLES20.glUseProgram(program);
             Matrix.setIdentityM(model, 0);
             Matrix.translateM(model, 0, 0f,
-                    0.29f + 0.018f * (float) Math.sin(idleTime * 1.15f), 0f);
+                    0.15f + 0.012f * (float) Math.sin(idleTime * 1.15f), 0f);
             Matrix.rotateM(model, 0, pitch, 1f, 0f, 0f);
             Matrix.rotateM(model, 0, playerYaw, 0f, 1f, 0f);
-            Matrix.scaleM(model, 0, zoom, zoom, zoom);
+            Matrix.scaleM(model, 0, 0.72f * zoom, 0.72f * zoom, 0.72f * zoom);
             Matrix.multiplyMM(panelModel, 0, worldModel, 0, model, 0);
             Matrix.multiplyMM(mvp, 0, vp, 0, panelModel, 0);
             GLES20.glUniformMatrix4fv(mvpHandle, 1, false, mvp, 0);
@@ -440,11 +440,11 @@ public final class Cosmetic3DPreviewView extends GLSurfaceView {
 
         private float[] sunsetColor(float t) {
             final float[][] stops = {
-                {0.96f, 0.47f, 0.53f}, // lower peach-pink
-                {0.91f, 0.39f, 0.61f}, // rose
-                {0.62f, 0.31f, 0.70f}, // pink-purple
-                {0.38f, 0.23f, 0.61f}, // violet
-                {0.19f, 0.14f, 0.43f}  // deep purple zenith
+                {0.88f, 0.43f, 0.30f}, // warm horizon
+                {0.61f, 0.31f, 0.40f}, // muted rose
+                {0.36f, 0.24f, 0.48f}, // dusk violet
+                {0.18f, 0.19f, 0.37f}, // deep blue-violet
+                {0.07f, 0.10f, 0.20f}  // midnight zenith
             };
             float scaled = Math.max(0f, Math.min(0.9999f, t)) * (stops.length - 1);
             int index = (int) scaled;
@@ -498,9 +498,9 @@ public final class Cosmetic3DPreviewView extends GLSurfaceView {
             cube(data,0.65f,2.10f,-11.28f,0.80f,0.80f,0.06f,1.00f,0.78f,0.53f);
 
             // Keep the grass in the foreground. The old 14x14 block hid the mountain bases.
-            cube(data,0f,-1.18f,0.95f,14.0f,0.22f,8.2f,0.20f,0.52f,0.13f);
-            cube(data,-3.8f,-0.96f,-1.85f,2.7f,0.28f,2.6f,0.25f,0.55f,0.17f);
-            cube(data,3.9f,-0.98f,-2.15f,2.7f,0.28f,2.8f,0.24f,0.54f,0.15f);
+            cube(data,0f,-1.18f,0.95f,14.0f,0.22f,8.2f,0.13f,0.34f,0.17f);
+            cube(data,-3.8f,-0.96f,-1.85f,2.7f,0.28f,2.6f,0.17f,0.39f,0.19f);
+            cube(data,3.9f,-0.98f,-2.15f,2.7f,0.28f,2.8f,0.16f,0.38f,0.18f);
             cube(data,2.25f,-0.82f,-2.65f,3.8f,0.12f,2.5f,0.16f,0.53f,0.73f);
             cube(data,2.25f,-0.75f,-2.65f,3.15f,0.035f,2.1f,0.27f,0.72f,0.83f);
 
@@ -510,10 +510,10 @@ public final class Cosmetic3DPreviewView extends GLSurfaceView {
             cube(data,3.75f,-0.22f,-2.96f,0.95f,0.62f,0.68f,0.31f,0.31f,0.40f);
 
             // Central luminous pedestal; avatar is raised so feet rest on its surface.
-            cube(data,0f,-0.99f,0.12f,2.35f,0.28f,2.35f,0.25f,0.30f,0.39f);
-            cube(data,0f,-0.82f,0.12f,2.08f,0.10f,2.08f,0.53f,0.72f,0.41f);
-            cube(data,0f,-0.74f,0.12f,1.72f,0.07f,1.72f,0.70f,0.93f,0.46f);
-            cube(data,0f,-0.69f,0.12f,1.42f,0.04f,1.42f,0.89f,1.00f,0.55f);
+            cube(data,0f,-0.99f,0.12f,2.35f,0.28f,2.35f,0.19f,0.25f,0.34f);
+            cube(data,0f,-0.82f,0.12f,2.08f,0.10f,2.08f,0.38f,0.48f,0.56f);
+            cube(data,0f,-0.74f,0.12f,1.72f,0.07f,1.72f,0.53f,0.63f,0.64f);
+            cube(data,0f,-0.69f,0.12f,1.42f,0.04f,1.42f,0.73f,0.76f,0.62f);
 
             // Violet portal on the left terrace.
             cube(data,-3.38f,-0.05f,-0.68f,0.24f,1.82f,0.24f,0.29f,0.24f,0.38f);
