@@ -680,7 +680,7 @@ public final class Lobby3DSceneView extends GLSurfaceView {
                 + "  vec3 groundFill = vec3(0.32, 0.22, 0.26);"
                 + "  vec3 ambient = mix(groundFill, skyFill, hemi) * 0.85;"
                 + "  vec3 sunColor = vec3(1.00, 0.78, 0.56) * ndl * 0.85;"
-                + "  vec3 rimDir = normalize(vec3(0.0, 0.35, -1.0));"
+                + "  vec3 rimDir = normalize(vec3(-0.34, 0.42, 0.84));"
                 + "  float rim = pow(max(dot(n, rimDir), 0.0), 3.0) * 0.30;"
                 + "  vec3 light = ambient + sunColor + vec3(1.0, 0.65, 0.42) * rim;"
                 + "  light = mix(light, vec3(1.25, 1.18, 1.12), uEmissive);"
@@ -721,7 +721,7 @@ public final class Lobby3DSceneView extends GLSurfaceView {
                 + "  float hemi = n.y * 0.5 + 0.5;"
                 + "  vec3 ambient = mix(vec3(0.46, 0.36, 0.42), vec3(0.62, 0.58, 0.78), hemi);"
                 + "  vec3 sun = vec3(1.00, 0.84, 0.68) * ndl * 0.58;"
-                + "  float rim = pow(max(dot(n, normalize(vec3(0.2, 0.4, -0.9))), 0.0), 2.5) * 0.28;"
+                + "  float rim = pow(max(dot(n, normalize(vec3(-0.30, 0.42, 0.86))), 0.0), 2.5) * 0.28;"
                 + "  vec3 lit = tex.rgb * (ambient + sun + vec3(1.0, 0.68, 0.45) * rim);"
                 + "  vec3 outColor = mix(lit, tex.rgb, uUnlit);"
                 + "  gl_FragColor = vec4(outColor, tex.a);"
@@ -754,7 +754,7 @@ public final class Lobby3DSceneView extends GLSurfaceView {
         private static final float GROUND_Y = -1.00f;
         private static final float HERO_X = -2.55f;
         private static final float HERO_Z = 0.82f;
-        private static final float[] SUN_DIR = {-0.34f, 0.62f, -0.72f};
+        private static final float[] SUN_DIR = {-0.34f, 0.58f, 0.74f};
         private static final float[] FOG_COLOR = {0.92f, 0.57f, 0.43f};
 
         // Curved amphitheater stations flanking the hero, angled cleanly toward the camera.
@@ -1521,7 +1521,17 @@ public final class Lobby3DSceneView extends GLSurfaceView {
             Matrix.scaleM(tempModel, 0, 1.34f * zoom * pulse, 0.92f * zoom * pulse, 1f);
             Matrix.multiplyMM(combinedModel, 0, worldModel, 0, tempModel, 0);
             Matrix.multiplyMM(mvp, 0, vp, 0, combinedModel, 0);
-            drawSoftQuad(mvp, 0.035f, 0.028f, 0.045f, 0.80f);
+            drawSoftQuad(mvp, 0.035f, 0.028f, 0.045f, 0.82f);
+            // A stretched secondary lobe gives the grounded contact shadow a visible
+            // direction, following the same low sunset angle as the tree shadows.
+            float castX = HERO_X + 0.42f, castZ = HERO_Z - 1.05f;
+            Matrix.setIdentityM(tempModel, 0);
+            Matrix.translateM(tempModel, 0, castX, valleyHeight(castX,castZ) + 0.020f, castZ);
+            Matrix.rotateM(tempModel, 0, -90f, 1f, 0f, 0f);
+            Matrix.scaleM(tempModel, 0, 0.76f * zoom, 1.62f * zoom, 1f);
+            Matrix.multiplyMM(combinedModel, 0, worldModel, 0, tempModel, 0);
+            Matrix.multiplyMM(mvp, 0, vp, 0, combinedModel, 0);
+            drawSoftQuad(mvp, 0.035f, 0.028f, 0.045f, 0.42f);
             GLES20.glDepthMask(true);
             GLES20.glEnable(GLES20.GL_CULL_FACE);
         }
@@ -1538,7 +1548,7 @@ public final class Lobby3DSceneView extends GLSurfaceView {
             GLES20.glDepthMask(false);
             for (float[] tree : trees) {
                 float x = tree[0] + 1.10f;
-                float z = tree[1] + 1.95f;
+                float z = tree[1] - 1.95f;
                 Matrix.setIdentityM(tempModel,0);
                 Matrix.translateM(tempModel,0,x,valleyHeight(x,z)+0.018f,z);
                 Matrix.rotateM(tempModel,0,-90f,1f,0f,0f);
@@ -1750,11 +1760,11 @@ public final class Lobby3DSceneView extends GLSurfaceView {
                 Matrix.multiplyMM(combinedModel, 0, worldModel, 0, tempModel, 0);
                 Matrix.multiplyMM(mvp, 0, vp, 0, combinedModel, 0);
 
-                // Near portal -> violet embers; elsewhere -> warm golden fireflies
-                if (fx < -2.3f && fz < -1.1f) {
-                    drawSoftQuad(mvp, 0.80f, 0.42f, 1.00f, twinkle * 0.90f);
+                // Cool motes skim over the river; golden fireflies stay around the grass.
+                if (Math.abs(fx - 4.5f) < 1.8f && fz < -2.0f) {
+                    drawSoftQuad(mvp, 0.40f, 0.82f, 1.00f, twinkle * 0.82f);
                 } else {
-                    drawSoftQuad(mvp, 1.00f, 0.86f, 0.42f, twinkle * 0.85f);
+                    drawSoftQuad(mvp, 1.00f, 0.82f, 0.38f, twinkle * 0.86f);
                 }
             }
 
