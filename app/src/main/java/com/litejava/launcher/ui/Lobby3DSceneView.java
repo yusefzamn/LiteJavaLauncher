@@ -891,41 +891,12 @@ public final class Lobby3DSceneView extends GLSurfaceView {
         }
 
         int hitStation(float x, float y, int width, int height) {
-            if (width <= 0 || height <= 0) return -1;
-            float[] rot = new float[16];
-            float[] viewProj = new float[16];
-            float[] wvp = new float[16];
-            float[] pt = new float[4];
-            float[] clip = new float[4];
-            Matrix.setIdentityM(rot, 0);
-            Matrix.rotateM(rot, 0, worldYaw, 0f, 1f, 0f);
-            Matrix.rotateM(rot, 0, worldPitch, 1f, 0f, 0f);
-            Matrix.multiplyMM(viewProj, 0, projection, 0, view, 0);
-            Matrix.multiplyMM(wvp, 0, viewProj, 0, rot, 0);
-
-            int best = -1;
-            float bestDist = Float.MAX_VALUE;
-            for (int i = 0; i < 4; i++) {
-                pt[0] = STATION_POS[i][0];
-                pt[1] = STATION_POS[i][1] + 0.04f;
-                pt[2] = STATION_POS[i][2];
-                pt[3] = 1f;
-                Matrix.multiplyMV(clip, 0, wvp, 0, pt, 0);
-                if (clip[3] <= 0.01f) continue;
-                float sx = (clip[0] / clip[3] + 1f) * 0.5f * width;
-                float sy = (1f - clip[1] / clip[3]) * 0.5f * height;
-                float dx = (x - sx) / (width * 0.095f);
-                float dy = (y - sy) / (height * 0.145f);
-                float d2 = dx * dx + dy * dy;
-                if (d2 < bestDist && d2 <= 1.65f) {
-                    bestDist = d2;
-                    best = i;
-                }
-            }
-            return best;
+            // The lobby is now a continuous landscape: no floating kiosk hit-targets.
+            // All library navigation remains available through the native launcher tabs.
+            return -1;
         }
 
-        void releaseGlResources() {
+                void releaseGlResources() {
             if (skinTextureId != 0) { GLES20.glDeleteTextures(1, new int[]{skinTextureId}, 0); skinTextureId = 0; }
             if (atlasTextureId != 0) { GLES20.glDeleteTextures(1, new int[]{atlasTextureId}, 0); atlasTextureId = 0; }
             if (waterTextureId != 0) { GLES20.glDeleteTextures(1, new int[]{waterTextureId}, 0); waterTextureId = 0; }
@@ -1285,7 +1256,9 @@ public final class Lobby3DSceneView extends GLSurfaceView {
             float rolling = 0.12f * (float) Math.sin(x * 0.42f + z * 0.18f)
                     + 0.09f * (float) Math.cos(z * 0.46f - x * 0.21f)
                     + 0.045f * (float) Math.sin((x + z) * 0.83f);
-            return GROUND_Y + 0.08f + banks + rolling;
+            float riverX = 4.55f + 0.95f * (float) Math.sin(z * 0.28f);
+            float riverCut = 0.34f * (float) Math.exp(-((x-riverX)*(x-riverX))/1.0f);
+            return GROUND_Y + 0.08f + banks + rolling - riverCut;
         }
 
         private void addValleyTerrain(List<Float> out) {
@@ -1496,8 +1469,8 @@ public final class Lobby3DSceneView extends GLSurfaceView {
             GLES20.glUniform2f(worldUvOffH, uvX, uvY);
             GLES20.glUniform3f(worldSunH, SUN_DIR[0], SUN_DIR[1], SUN_DIR[2]);
             GLES20.glUniform3f(worldFogColorH, FOG_COLOR[0], FOG_COLOR[1], FOG_COLOR[2]);
-            GLES20.glUniform1f(worldFogStartH, 7.5f);
-            GLES20.glUniform1f(worldFogEndH, 24.0f);
+            GLES20.glUniform1f(worldFogStartH, 13.0f);
+            GLES20.glUniform1f(worldFogEndH, 56.0f);
             GLES20.glUniform1f(worldEmissiveH, emissive);
             GLES20.glUniform1f(worldAlphaH, alpha);
 
