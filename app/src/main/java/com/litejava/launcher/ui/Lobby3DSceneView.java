@@ -21,17 +21,18 @@ import javax.microedition.khronos.egl.EGLConfig;
 import javax.microedition.khronos.opengles.GL10;
 
 /**
- * Full-bleed OpenGL ES 2.0 sunset voxel plaza lobby.
+ * Full-bleed native OpenGL ES Minecraft valley lobby.
  *
- * Features a procedural 16x16 pixel-art Minecraft-style texture atlas, directional
- * sunset lighting with twilight hemisphere fill and golden rim light, horizon fog,
- * animated clouds/water/waterfall/portal/fireflies, architectural station kiosks
- * flanking a raised beacon pedestal, and an articulated animated hero character.
+ * A natural rolling valley, layered snow-covered mountain ranges, sunset atmosphere,
+ * textured trees and cliffs, animated river and waterfalls, directional lighting,
+ * horizon fog, feathered cast shadows, and an articulated grounded player avatar.
  */
 public final class Lobby3DSceneView extends GLSurfaceView {
     public interface OnStationClickListener { void onStationClick(int stationIndex); }
+    public interface OnSceneLoadListener { void onSceneLoad(int progress, String detail); }
 
     private OnStationClickListener stationClickListener;
+    private OnSceneLoadListener sceneLoadListener;
     private float touchDownX, touchDownY;
     private float lastX, lastY;
     private long previousMoveNs;
@@ -78,6 +79,11 @@ public final class Lobby3DSceneView extends GLSurfaceView {
         stationClickListener = listener;
     }
 
+    public void setSceneLoadListener(OnSceneLoadListener listener) {
+        sceneLoadListener = listener;
+        renderer.setSceneLoadListener(listener);
+    }
+
     public void setEffectsEnabled(boolean enabled) {
         renderer.setEffectsEnabled(enabled);
     }
@@ -98,10 +104,9 @@ public final class Lobby3DSceneView extends GLSurfaceView {
             lastY = event.getY();
             touchDownX = lastX;
             touchDownY = lastY;
-            touchStartedOnCharacter = lastX > getWidth() * 0.36f
-                    && lastX < getWidth() * 0.64f
-                    && lastY > getHeight() * 0.14f
-                    && lastY < getHeight() * 0.86f;
+            touchStartedOnCharacter = lastX < getWidth() * 0.56f
+                    && lastY > getHeight() * 0.16f
+                    && lastY < getHeight() * 0.92f;
             previousMoveNs = SystemClock.elapsedRealtimeNanos();
             if (getParent() != null) getParent().requestDisallowInterceptTouchEvent(true);
             return true;
@@ -746,10 +751,11 @@ public final class Lobby3DSceneView extends GLSurfaceView {
                 + "}";
 
         // Pedestal top surface is exactly Y = PEDESTAL_TOP_Y
-        private static final float PEDESTAL_TOP_Y = -0.58f;
         private static final float GROUND_Y = -1.00f;
-        private static final float[] SUN_DIR = {0.22f, 0.44f, -0.87f};
-        private static final float[] FOG_COLOR = {0.88f, 0.50f, 0.48f};
+        private static final float HERO_X = -2.55f;
+        private static final float HERO_Z = 0.82f;
+        private static final float[] SUN_DIR = {-0.34f, 0.62f, -0.72f};
+        private static final float[] FOG_COLOR = {0.92f, 0.57f, 0.43f};
 
         // Curved amphitheater stations flanking the hero, angled cleanly toward the camera.
         private static final float[][] STATION_POS = {
@@ -770,6 +776,8 @@ public final class Lobby3DSceneView extends GLSurfaceView {
         private volatile float zoom = 1f;
         private volatile boolean effectsEnabled = true;
         private volatile boolean shadowsEnabled = true;
+        private volatile OnSceneLoadListener sceneLoadListener;
+        private volatile boolean firstSceneFrame = false;
         private volatile Bitmap[] stationBitmaps = new Bitmap[4];
         private volatile boolean stationTexturesDirty = true;
         private final float[] stationPulse = new float[4];
@@ -850,6 +858,14 @@ public final class Lobby3DSceneView extends GLSurfaceView {
 
         void setEffectsEnabled(boolean enabled) { effectsEnabled = enabled; }
         void setShadowsEnabled(boolean enabled) { shadowsEnabled = enabled; }
+        void setSceneLoadListener(OnSceneLoadListener listener) {
+            sceneLoadListener = listener;
+            if (firstSceneFrame && listener != null) listener.onSceneLoad(100, "العالم جاهز، استمتع بالمغامرة!");
+        }
+        private void reportSceneLoad(int progress, String detail) {
+            OnSceneLoadListener listener = sceneLoadListener;
+            if (listener != null) listener.onSceneLoad(progress, detail);
+        }
 
         void rotate(float dx, float dy, boolean player) {
             if (player) {
@@ -950,11 +966,15 @@ public final class Lobby3DSceneView extends GLSurfaceView {
             GLES20.glEnable(GLES20.GL_BLEND);
             GLES20.glBlendFunc(GLES20.GL_SRC_ALPHA, GLES20.GL_ONE_MINUS_SRC_ALPHA);
 
+            reportSceneLoad(6, "بنجهّز محرك العالم...");
             compilePrograms();
+            reportSceneLoad(20, "بنحمّل خامات Minecraft والإضاءة...");
             uploadAtlasTexture();
             createSkinAndStationTextures();
             buildSkyAndQuads();
+            reportSceneLoad(48, "بنرسم الوادي والجبال الثلجية...");
             buildWorldGeometry();
+            reportSceneLoad(92, "بنجهّز الشخصية والظلال...");
             uploadedSkin = null;
         }
 
@@ -962,16 +982,17 @@ public final class Lobby3DSceneView extends GLSurfaceView {
             GLES20.glViewport(0, 0, width, height);
             aspect = width / (float) Math.max(1, height);
             // Cinematic 38-deg FOV framed cleanly above the bottom play bar and below the header.
-            Matrix.perspectiveM(projection, 0, 38f, aspect, 0.1f, 48f);
+            Matrix.perspectiveM(projection, 0, aspect < 0.85f ? 44f : 42f, aspect, 0.1f, 90f);
+            // Low, distant composition: it gives the sky and the mountain horizon room
+            // while leaving a natural foreground for the hero and a right-side glass UI.
             Matrix.setLookAtM(view, 0,
-                    0f, 0.88f, 5.85f,
-                    0f, 0.12f, -0.55f,
+                    0f, 3.85f, 12.0f,
+                    0f, 1.65f, -18.0f,
                     0f, 1f, 0f);
         }
 
         @Override public void onDrawFrame(GL10 gl) {
             long now = SystemClock.elapsedRealtimeNanos();
-            if (lastFrameNs != 0L && now - lastFrameNs < 33_333_333L) return;
             float dt = lastFrameNs == 0L ? 0.033f
                     : Math.min(0.08f, (now - lastFrameNs) / 1_000_000_000f);
             lastFrameNs = now;
@@ -1013,24 +1034,27 @@ public final class Lobby3DSceneView extends GLSurfaceView {
             drawWorldMesh(foliageCrossMesh, worldModel, worldMvp, 0f, 0f, 0f, 1f, false);
 
             // 5. Soft contact shadow right beneath hero's boots on top of pedestal
-            if (shadowsEnabled && slowFrameCount < 6) drawHeroShadow();
+            if (shadowsEnabled) {
+                drawEnvironmentShadows();
+                drawHeroShadow();
+            }
 
             // 6. Hero character standing firmly on PEDESTAL_TOP_Y
             drawHeroCharacter();
 
-            // 7. Translucent animated water, waterfall & Nether portal swirl
+            // 7. Translucent animated river and waterfall ribbons
             GLES20.glDepthMask(false);
             drawWorldMeshWithTexture(waterMesh, waterTextureId, worldModel, worldMvp,
                     idleTime * 0.08f, -idleTime * 0.36f, 0.25f, 0.86f, false);
-            drawWorldMeshWithTexture(portalMesh, portalTextureId, worldModel, worldMvp,
-                    idleTime * 0.14f, idleTime * 0.28f, 0.95f, 0.88f, false);
             GLES20.glDepthMask(true);
 
-            // 8. Architectural station kiosks with live profile display panels
-            drawStationPanels();
+            // 8. Floating golden motes over the valley
+            if (effectsEnabled) drawFireflies();
 
-            // 9. Floating golden fireflies & portal embers
-            if (effectsEnabled && slowFrameCount < 4) drawFireflies();
+            if (!firstSceneFrame) {
+                firstSceneFrame = true;
+                reportSceneLoad(100, "العالم جاهز، استمتع بالمغامرة!");
+            }
         }
 
         // ---------------------------------------------------------------------
@@ -1180,184 +1204,209 @@ public final class Lobby3DSceneView extends GLSurfaceView {
             List<Float> portal = new ArrayList<>();
             List<Float> clouds = new ArrayList<>();
 
-            // ---- 1. Thick layered voxel island plaza ----
-            // Main grassy top terrace
-            boxGrass(solid, 0f, GROUND_Y - 0.14f, 0.25f, 11.4f, 0.28f, 8.6f, 0.96f, 1.00f, 0.92f);
-            // Dirt sub-layer stepping inward
-            boxUniform(solid, 0f, GROUND_Y - 0.48f, 0.25f, 10.8f, 0.42f, 8.0f, Atlas.DIRT, 0.88f, 0.85f, 0.84f);
-            // Stone cliff foundation skirt
-            boxUniform(solid, 0f, GROUND_Y - 1.10f, 0.25f, 9.6f, 0.86f, 6.8f, Atlas.STONE, 0.72f, 0.72f, 0.80f);
-            boxUniform(solid, 0f, GROUND_Y - 1.85f, 0.25f, 7.2f, 0.75f, 5.2f, Atlas.STONE, 0.56f, 0.56f, 0.68f);
+            reportSceneLoad(8, "بنجهّز السماء والإضاءة...");
+            addValleyTerrain(solid);
+            reportSceneLoad(32, "بنشكّل الوادي وسلاسل الجبال...");
 
-            // Side raised terraces for architectural depth
-            boxGrass(solid, -3.55f, GROUND_Y + 0.08f, -1.25f, 3.1f, 0.22f, 3.2f, 0.95f, 1.00f, 0.92f);
-            boxUniform(solid, -3.55f, GROUND_Y - 0.12f, -1.25f, 3.0f, 0.20f, 3.1f, Atlas.DIRT, 0.85f, 0.82f, 0.82f);
+            // Distant snow ranges: overlapping ridge profiles create several peaks,
+            // uneven shoulders and a continuous mountain horizon instead of stacked cubes.
+            addMountain(solid, -20.0f, -2.35f, -28.0f, 24f, 12.0f, 15f, 13);
+            addMountain(solid, -8.5f, -2.10f, -31.0f, 23f, 13.4f, 16f, 29);
+            addMountain(solid, 4.5f, -2.20f, -33.0f, 25f, 14.2f, 17f, 43);
+            addMountain(solid, 18.0f, -2.10f, -29.0f, 24f, 12.8f, 15f, 57);
+            addMountain(solid, -31.0f, -2.40f, -23.0f, 18f, 10.0f, 12f, 71);
+            addMountain(solid, 30.0f, -2.30f, -24.0f, 19f, 10.6f, 12f, 83);
+            addMountain(solid, -15.0f, -1.75f, -19.0f, 14f, 7.2f, 8.5f, 97);
+            addMountain(solid, 15.5f, -1.80f, -20.0f, 15f, 7.6f, 8.8f, 109);
 
-            boxGrass(solid, 3.65f, GROUND_Y + 0.06f, -1.45f, 3.3f, 0.20f, 3.5f, 0.95f, 1.00f, 0.92f);
-            boxUniform(solid, 3.65f, GROUND_Y - 0.14f, -1.45f, 3.2f, 0.20f, 3.4f, Atlas.DIRT, 0.85f, 0.82f, 0.82f);
+            // Rocky shoulders frame the valley without forming a wall in front of the sun.
+            boxUniform(solid, -8.8f, 0.05f, -7.6f, 3.8f, 2.3f, 4.6f, Atlas.STONE, 0.70f, 0.70f, 0.78f);
+            boxGrass(solid, -8.8f, 1.22f, -7.6f, 4.0f, 0.12f, 4.8f, 0.82f, 0.91f, 0.72f);
+            boxUniform(solid, 8.9f, 0.35f, -8.3f, 4.1f, 2.7f, 4.8f, Atlas.STONE, 0.72f, 0.70f, 0.78f);
+            boxGrass(solid, 8.9f, 1.72f, -8.3f, 4.25f, 0.13f, 4.9f, 0.84f, 0.93f, 0.74f);
 
-            // Back ridge behind the plaza for silhouette grounding
-            boxGrass(solid, 0f, GROUND_Y + 0.16f, -3.55f, 9.8f, 0.34f, 1.8f, 0.92f, 0.98f, 0.92f);
-            boxUniform(solid, -2.8f, GROUND_Y + 0.52f, -3.95f, 3.2f, 0.44f, 1.5f, Atlas.STONE, 0.82f, 0.80f, 0.90f);
-            boxGrass(solid, -2.8f, GROUND_Y + 0.78f, -3.95f, 3.3f, 0.16f, 1.6f, 0.92f, 0.98f, 0.92f);
+            addValleyRiver(water);
+            addCascade(solid, water, 6.7f, -0.15f, -7.4f, 1.18f, 2.35f);
+            addCascade(solid, water, -7.3f, -0.05f, -11.6f, 0.92f, 2.0f);
 
-            // ---- 2. Cobblestone walkway & stepping stones ----
-            for (int i = 0; i < 6; i++) {
-                float z = 1.45f + i * 0.46f;
-                float w = 1.75f + (i % 2) * 0.16f;
-                boxUniform(solid, 0f, GROUND_Y + 0.01f, z, w, 0.06f, 0.40f, Atlas.COBBLE, 0.96f, 0.94f, 0.98f);
-            }
-            // Side curving stepping-stones to stations
-            float[][] steps = {
-                {-1.55f, -0.35f}, {-2.05f, -0.68f}, {-2.65f, -0.82f},
-                {-1.38f, -1.05f}, {-1.85f, -1.48f},
-                { 1.55f, -0.35f}, { 2.05f, -0.68f}, { 2.65f, -0.82f},
-                { 1.38f, -1.05f}, { 1.85f, -1.48f}
-            };
-            for (float[] s : steps) {
-                boxUniform(solid, s[0], GROUND_Y + 0.015f, s[1], 0.44f, 0.05f, 0.36f, Atlas.COBBLE, 0.94f, 0.92f, 0.98f);
-            }
+            // Layered forest follows the natural ground height, not floating above a platform.
+            addOakTree(solid, -5.8f, valleyHeight(-5.8f, 0.2f), 0.2f, 1.22f);
+            addOakTree(solid, 5.6f, valleyHeight(5.6f, -0.6f), -0.6f, 1.10f);
+            addSpruceTree(solid, -8.0f, valleyHeight(-8.0f, -4.2f), -4.2f, 1.18f);
+            addSpruceTree(solid, 8.2f, valleyHeight(8.2f, -5.0f), -5.0f, 1.15f);
+            addOakTree(solid, -10.0f, valleyHeight(-10.0f, -8.4f), -8.4f, 1.12f);
+            addSpruceTree(solid, 10.6f, valleyHeight(10.6f, -10.0f), -10.0f, 1.12f);
+            addSpruceTree(solid, -3.5f, valleyHeight(-3.5f, -10.2f), -10.2f, 0.88f);
+            addOakTree(solid, 3.9f, valleyHeight(3.9f, -12.0f), -12.0f, 0.94f);
+            addOakTree(solid, -14.0f, valleyHeight(-14.0f, -12.2f), -12.2f, 1.28f);
+            addSpruceTree(solid, 14.2f, valleyHeight(14.2f, -13.4f), -13.4f, 1.28f);
 
-            // ---- 3. Hero's carved stone-brick pedestal with glowing emerald beacon runes ----
-            // Outer step
-            boxUniform(solid, 0f, GROUND_Y + 0.08f, 0f, 2.72f, 0.18f, 2.72f, Atlas.STONE_BRICK, 0.92f, 0.92f, 1.00f);
-            // Mid tier with glowing rune frieze
-            boxUniform(solid, 0f, GROUND_Y + 0.25f, 0f, 2.18f, 0.20f, 2.18f, Atlas.PEDESTAL_RUNE, 1.00f, 1.00f, 1.00f);
-            // Top deck — top surface sits EXACTLY at PEDESTAL_TOP_Y = -0.58f
-            boxTopSide(solid, 0f, PEDESTAL_TOP_Y - 0.06f, 0f, 1.82f, 0.12f, 1.82f,
-                    Atlas.PEDESTAL_TOP, Atlas.STONE_BRICK, 1.00f, 1.00f, 1.00f);
-            // Corner bollards with glowing emerald tips
-            float[] bc = {-1.16f, 1.16f};
-            for (float bx : bc) {
-                for (float bz : bc) {
-                    boxUniform(solid, bx, GROUND_Y + 0.30f, bz, 0.26f, 0.42f, 0.26f, Atlas.MOSSY_BRICK, 0.92f, 0.94f, 0.96f);
-                    boxUniform(emissive, bx, GROUND_Y + 0.56f, bz, 0.18f, 0.16f, 0.18f, Atlas.EMERALD, 1.00f, 1.00f, 1.00f);
-                }
+            // A few naturally placed rocks break up the banks without creating a plaza.
+            for (int i = 0; i < 24; i++) {
+                float side = (i % 2 == 0) ? -1f : 1f;
+                float x = side * (7.2f + (i % 5) * 0.78f);
+                float z = -13.0f + (i / 2) * 1.10f;
+                float s = 0.34f + (i % 4) * 0.13f;
+                float y = valleyHeight(x, z);
+                boxUniform(solid, x, y + s * 0.28f, z, s * 1.8f, s * 0.9f, s * 1.2f,
+                        Atlas.STONE, 0.65f + (i % 3) * 0.06f, 0.63f + (i % 4) * 0.04f,
+                        0.70f + (i % 2) * 0.06f);
             }
 
-            // ---- 4. Left midground: Classic Nether Portal Shrine ----
-            float px = -3.72f, pz = -2.35f, py = GROUND_Y + 0.19f;
-            // Mossy plinth
-            boxUniform(solid, px, py + 0.08f, pz, 1.72f, 0.18f, 0.88f, Atlas.MOSSY_BRICK, 0.94f, 0.92f, 0.98f);
-            // Obsidian frame
-            boxUniform(solid, px - 0.56f, py + 1.08f, pz, 0.30f, 1.92f, 0.30f, Atlas.OBSIDIAN, 0.95f, 0.88f, 1.05f);
-            boxUniform(solid, px + 0.56f, py + 1.08f, pz, 0.30f, 1.92f, 0.30f, Atlas.OBSIDIAN, 0.95f, 0.88f, 1.05f);
-            boxUniform(solid, px, py + 1.98f, pz, 1.42f, 0.28f, 0.30f, Atlas.OBSIDIAN, 0.95f, 0.88f, 1.05f);
-            boxUniform(solid, px, py + 0.18f, pz, 1.42f, 0.20f, 0.32f, Atlas.OBSIDIAN, 0.95f, 0.88f, 1.05f);
-            // Hanging shrine lanterns
-            boxUniform(emissive, px - 0.78f, py + 1.74f, pz + 0.10f, 0.16f, 0.22f, 0.16f, Atlas.LANTERN, 1f, 0.95f, 0.85f);
-            boxUniform(emissive, px + 0.78f, py + 1.74f, pz + 0.10f, 0.16f, 0.22f, 0.16f, Atlas.LANTERN, 1f, 0.95f, 0.85f);
-            // Animated violet portal energy sheet (double-sided in translucent pass)
-            addPortalQuad(portal, px, py + 1.08f, pz, 0.84f, 1.56f);
+            // Small foreground plants are scattered along both banks, leaving the hero clear.
+            for (int i = 0; i < 42; i++) {
+                float x = ((i * 17) % 25) - 12f;
+                float z = 2.8f - ((i * 11) % 18) * 0.78f;
+                if (Math.abs(x - HERO_X) < 1.4f && z > -0.7f && z < 2.5f) continue;
+                float y = valleyHeight(x, z) + 0.02f;
+                int tile = i % 4 == 0 ? Atlas.FLOWER_GOLD
+                        : (i % 4 == 1 ? Atlas.FLOWER_RED
+                        : (i % 4 == 2 ? Atlas.FLOWER_VIOLET : Atlas.GRASS_TUFT));
+                addCrossPlant(cross, x, y, z, 0.25f + (i % 3) * 0.055f, tile);
+            }
 
-            // ---- 5. Right midground: Rocky Cliff, Tiered Waterfall, Pond & Wooden Dock ----
-            float rx = 3.85f, rz = -3.05f;
-            boxUniform(solid, rx, GROUND_Y + 0.82f, rz, 2.2f, 1.75f, 1.65f, Atlas.STONE, 0.88f, 0.86f, 0.94f);
-            boxUniform(solid, rx + 0.45f, GROUND_Y + 1.78f, rz - 0.18f, 1.35f, 0.72f, 1.25f, Atlas.STONE, 0.90f, 0.88f, 0.96f);
-            boxGrass(solid, rx, GROUND_Y + 1.72f, rz, 2.30f, 0.20f, 1.75f, 0.92f, 1.00f, 0.92f);
-            boxGrass(solid, rx + 0.45f, GROUND_Y + 2.18f, rz - 0.18f, 1.45f, 0.18f, 1.35f, 0.94f, 1.00f, 0.92f);
-            // Shore sand around pond
-            boxUniform(solid, 2.85f, GROUND_Y + 0.14f, -2.05f, 2.75f, 0.08f, 2.05f, Atlas.SAND, 0.96f, 0.92f, 0.86f);
-            // Cascading animated waterfall ribbon
-            addVerticalWater(water, 3.25f, GROUND_Y + 1.00f, -2.20f, 0.56f, 1.72f);
-            // White foam splash blocks at waterfall base
-            boxUniform(emissive, 3.22f, GROUND_Y + 0.20f, -2.14f, 0.68f, 0.10f, 0.34f, Atlas.WHITE_GLOW, 0.88f, 0.96f, 1.00f);
-            // Crystal turquoise pond surface
-            addHorizontalWater(water, 2.85f, GROUND_Y + 0.19f, -1.98f, 2.28f, 1.62f);
-            // Wooden plank mini-dock jutting into pond
-            boxUniform(solid, 2.08f, GROUND_Y + 0.22f, -1.62f, 0.78f, 0.09f, 0.62f, Atlas.OAK_PLANKS, 0.96f, 0.92f, 0.88f);
-            boxUniform(solid, 1.76f, GROUND_Y + 0.12f, -1.38f, 0.11f, 0.26f, 0.11f, Atlas.OAK_LOG, 0.88f, 0.86f, 0.86f);
-            boxUniform(solid, 1.76f, GROUND_Y + 0.12f, -1.86f, 0.11f, 0.26f, 0.11f, Atlas.OAK_LOG, 0.88f, 0.86f, 0.86f);
-            // Lily pads on pond
-            addLilyPad(cross, 3.05f, GROUND_Y + 0.21f, -1.48f, 0.34f);
-            addLilyPad(cross, 3.60f, GROUND_Y + 0.21f, -1.82f, 0.28f);
+            addCloudCluster(clouds, -15.5f, 7.8f, -28.5f, 1.85f);
+            addCloudCluster(clouds, -5.0f, 8.9f, -31.0f, 2.0f);
+            addCloudCluster(clouds, 6.8f, 8.4f, -32.5f, 1.9f);
+            addCloudCluster(clouds, 18.0f, 7.7f, -27.0f, 1.7f);
 
-            // ---- 6. Volumetric 3D Snow-Capped Voxel Mountain Ranges (2 depth rings) ----
-            addMountain(solid, -8.8f, -1.4f, -13.5f, 6.2f, 4.8f, 4.2f, true);
-            addMountain(solid, -3.4f, -1.5f, -15.2f, 7.0f, 5.8f, 4.6f, true);
-            addMountain(solid,  3.2f, -1.5f, -15.8f, 7.4f, 5.4f, 4.8f, true);
-            addMountain(solid,  9.0f, -1.4f, -13.0f, 6.4f, 5.0f, 4.4f, true);
-            // Closer flanking ridges
-            addMountain(solid, -7.2f, -1.2f, -8.2f, 4.4f, 3.0f, 3.2f, false);
-            addMountain(solid,  7.5f, -1.2f, -8.6f, 4.6f, 3.3f, 3.4f, true);
-            addMountain(solid, -0.4f, -1.4f, -10.8f, 4.8f, 2.5f, 3.2f, false);
-
-            // ---- 7. Layered Oak & Spruce Voxel Trees ----
-            addOakTree(solid, -4.65f, GROUND_Y + 0.18f, -0.15f, 1.12f);
-            addOakTree(solid,  4.80f, GROUND_Y + 0.16f, -0.25f, 1.05f);
-            addSpruceTree(solid, -4.85f, GROUND_Y + 0.16f, -3.55f, 1.15f);
-            addSpruceTree(solid,  4.65f, GROUND_Y + 2.26f, -3.15f, 0.88f);
-            addSpruceTree(solid, -2.05f, GROUND_Y + 0.32f, -3.85f, 1.05f);
-            addSpruceTree(solid,  1.45f, GROUND_Y + 0.32f, -3.95f, 0.96f);
-
-            // ---- 8. Warm Street Lamp Posts along the Plaza ----
-            addLampPost(solid, emissive, -1.95f, GROUND_Y, 1.55f);
-            addLampPost(solid, emissive,  1.95f, GROUND_Y, 1.55f);
-            addLampPost(solid, emissive, -4.35f, GROUND_Y, 1.35f);
-            addLampPost(solid, emissive,  4.35f, GROUND_Y, 1.35f);
-
-            // ---- 9. Cozy Environmental Storytelling Props ----
-            // Mossy ruin pillars framing foreground edges
-            addRuinPillar(solid, -4.95f, GROUND_Y, 2.25f, 1.05f);
-            addRuinPillar(solid,  4.95f, GROUND_Y, 2.15f, 0.92f);
-            // Stacked wooden supply crates near right lamp
-            boxUniform(solid, 2.95f, GROUND_Y + 0.22f, 1.25f, 0.44f, 0.44f, 0.44f, Atlas.OAK_PLANKS, 0.92f, 0.88f, 0.82f);
-            boxUniform(solid, 3.40f, GROUND_Y + 0.17f, 1.42f, 0.34f, 0.34f, 0.34f, Atlas.DARK_WOOD, 0.92f, 0.88f, 0.82f);
-            boxUniform(solid, 3.04f, GROUND_Y + 0.56f, 1.24f, 0.30f, 0.30f, 0.30f, Atlas.OAK_PLANKS, 0.96f, 0.90f, 0.84f);
-            // Stone plaza bench left foreground
-            boxUniform(solid, -3.05f, GROUND_Y + 0.18f, 1.38f, 0.92f, 0.12f, 0.34f, Atlas.STONE_BRICK, 0.95f, 0.94f, 1.00f);
-            boxUniform(solid, -3.40f, GROUND_Y + 0.06f, 1.38f, 0.16f, 0.18f, 0.28f, Atlas.STONE_BRICK, 0.82f, 0.82f, 0.88f);
-            boxUniform(solid, -2.70f, GROUND_Y + 0.06f, 1.38f, 0.16f, 0.18f, 0.28f, Atlas.STONE_BRICK, 0.82f, 0.82f, 0.88f);
-
-            // ---- 10. Wildflowers & Grass Tufts (cross-billboards) ----
-            addCrossPlant(cross, -2.35f, GROUND_Y, 0.65f, 0.34f, Atlas.FLOWER_RED);
-            addCrossPlant(cross, -2.62f, GROUND_Y, 0.85f, 0.32f, Atlas.GRASS_TUFT);
-            addCrossPlant(cross,  2.42f, GROUND_Y, 0.72f, 0.34f, Atlas.FLOWER_GOLD);
-            addCrossPlant(cross,  2.15f, GROUND_Y, 0.98f, 0.30f, Atlas.GRASS_TUFT);
-            addCrossPlant(cross, -3.85f, GROUND_Y, 0.55f, 0.36f, Atlas.FLOWER_VIOLET);
-            addCrossPlant(cross,  4.05f, GROUND_Y, 0.52f, 0.34f, Atlas.GRASS_TUFT);
-            addCrossPlant(cross, -1.55f, GROUND_Y, 2.05f, 0.30f, Atlas.GRASS_TUFT);
-            addCrossPlant(cross,  1.52f, GROUND_Y, 2.02f, 0.32f, Atlas.FLOWER_RED);
-            addCrossPlant(cross, -3.15f, GROUND_Y + 0.19f, -1.75f, 0.32f, Atlas.FLOWER_VIOLET);
-            addCrossPlant(cross, -1.45f, GROUND_Y, -2.65f, 0.36f, Atlas.GRASS_TUFT);
-            addCrossPlant(cross,  1.15f, GROUND_Y, -2.75f, 0.34f, Atlas.FLOWER_GOLD);
-
-            // ---- 11. Volumetric drifting voxel clouds ----
-            addCloudCluster(clouds, -8.5f, 4.1f, -14.5f, 1.35f);
-            addCloudCluster(clouds, -1.8f, 4.8f, -17.0f, 1.55f);
-            addCloudCluster(clouds,  5.6f, 4.3f, -15.2f, 1.25f);
-            addCloudCluster(clouds, 11.5f, 4.9f, -16.8f, 1.15f);
-
+            reportSceneLoad(76, "بنضيف الأشجار والمياه وتفاصيل العالم...");
             solidWorldMesh = toWorldMesh(solid);
             emissiveWorldMesh = toWorldMesh(emissive);
             foliageCrossMesh = toWorldMesh(cross);
             waterMesh = toWorldMesh(water);
-            portalMesh = toWorldMesh(portal);
+            portalMesh = null;
             cloudMesh = toWorldMesh(clouds);
         }
 
-        private void addMountain(List<Float> out, float cx, float baseY, float cz,
-                                 float width, float height, float depth, boolean snowCap) {
-            float layer1H = height * 0.44f;
-            float layer2H = height * 0.32f;
-            float layer3H = height * 0.24f;
-            boxUniform(out, cx, baseY + layer1H * 0.5f, cz, width, layer1H, depth, Atlas.STONE, 0.72f, 0.64f, 0.80f);
-            boxUniform(out, cx - width * 0.06f, baseY + layer1H + layer2H * 0.5f, cz - depth * 0.05f,
-                    width * 0.68f, layer2H, depth * 0.72f, Atlas.STONE, 0.80f, 0.70f, 0.86f);
-            int topTile = snowCap ? Atlas.SNOW : Atlas.STONE;
-            float tr = snowCap ? 0.96f : 0.86f;
-            float tg = snowCap ? 0.92f : 0.74f;
-            float tb = snowCap ? 1.00f : 0.90f;
-            boxUniform(out, cx + width * 0.03f, baseY + layer1H + layer2H + layer3H * 0.5f, cz,
-                    width * 0.38f, layer3H, depth * 0.44f, topTile, tr, tg, tb);
-            if (snowCap) {
-                // Shoulder snow shelf for natural stepped look
-                boxUniform(out, cx - width * 0.06f, baseY + layer1H + layer2H + 0.06f, cz - depth * 0.05f,
-                        width * 0.70f, 0.14f, depth * 0.74f, Atlas.SNOW, 0.92f, 0.86f, 0.96f);
+        private float valleyHeight(float x, float z) {
+            float edge = Math.max(0f, Math.abs(x) / 15.0f - 0.18f);
+            float banks = (float) Math.pow(edge, 1.85f) * 3.7f;
+            float rolling = 0.12f * (float) Math.sin(x * 0.42f + z * 0.18f)
+                    + 0.09f * (float) Math.cos(z * 0.46f - x * 0.21f)
+                    + 0.045f * (float) Math.sin((x + z) * 0.83f);
+            return GROUND_Y + 0.08f + banks + rolling;
+        }
+
+        private void addValleyTerrain(List<Float> out) {
+            final int columns = 64, rows = 48;
+            final float minX = -15.5f, maxX = 15.5f, minZ = -16.0f, maxZ = 8.0f;
+            for (int row = 0; row < rows; row++) {
+                float z0 = minZ + (maxZ - minZ) * row / rows;
+                float z1 = minZ + (maxZ - minZ) * (row + 1) / rows;
+                for (int col = 0; col < columns; col++) {
+                    float x0 = minX + (maxX - minX) * col / columns;
+                    float x1 = minX + (maxX - minX) * (col + 1) / columns;
+                    float h00 = valleyHeight(x0, z0), h10 = valleyHeight(x1, z0);
+                    float h11 = valleyHeight(x1, z1), h01 = valleyHeight(x0, z1);
+                    float variation = ((col * 13 + row * 7) % 11) * 0.009f;
+                    float green = 0.94f + variation;
+                    addLitTriangle(out, x0,h00,z0, x0,h01,z1, x1,h11,z1,
+                            Atlas.GRASS_TOP, 0.93f, green, 0.86f);
+                    addLitTriangle(out, x0,h00,z0, x1,h11,z1, x1,h10,z0,
+                            Atlas.GRASS_TOP, 0.88f, green - 0.025f, 0.82f);
+                }
             }
         }
 
-        private void addOakTree(List<Float> out, float x, float y, float z, float s) {
+        private void addValleyRiver(List<Float> out) {
+            final int segments = 42;
+            for (int i = 0; i < segments; i++) {
+                float z0 = 5.0f - i * 0.60f;
+                float z1 = z0 - 0.62f;
+                float center0 = 4.55f + 0.95f * (float) Math.sin(z0 * 0.28f);
+                float center1 = 4.55f + 0.95f * (float) Math.sin(z1 * 0.28f);
+                float half = 0.54f + 0.08f * (float) Math.sin(i * 0.73f);
+                float left0 = center0 - half, right0 = center0 + half;
+                float left1 = center1 - half, right1 = center1 + half;
+                float y00 = valleyHeight(left0,z0) + 0.055f;
+                float y10 = valleyHeight(right0,z0) + 0.055f;
+                float y11 = valleyHeight(right1,z1) + 0.055f;
+                float y01 = valleyHeight(left1,z1) + 0.055f;
+                wQuadUv(out,left0,y00,z0,right0,y10,z0,right1,y11,z1,left1,y01,z1,
+                        0f,1f,0f,0f,0f,1.8f,0.65f,0.82f,0.95f,1f);
+            }
+        }
+
+        private void addCascade(List<Float> solid, List<Float> water, float x, float topY,
+                                float z, float width, float height) {
+            float baseY = topY - height;
+            boxUniform(solid, x, topY - 0.35f, z - 0.30f,
+                    width + 0.95f, 0.78f, 1.25f, Atlas.STONE, 0.66f, 0.64f, 0.72f);
+            boxGrass(solid, x, topY + 0.06f, z - 0.38f,
+                    width + 1.05f, 0.15f, 1.32f, 0.82f, 0.92f, 0.74f);
+            boxUniform(solid, x, baseY - 0.12f, z - 0.05f,
+                    width + 0.85f, 0.42f, 0.88f, Atlas.STONE, 0.60f, 0.61f, 0.69f);
+            addVerticalWater(water, x, topY - height * 0.5f, z + 0.30f, width, height);
+            addHorizontalWater(water, x, valleyHeight(x,z + 0.82f) + 0.08f,
+                    z + 0.82f, width * 1.9f, 1.6f);
+        }
+
+        private void addMountain(List<Float> out, float cx, float baseY, float cz,
+                                 float width, float height, float depth, int seed) {
+            final int columns = 28, rows = 20;
+            float[][] heights = new float[rows + 1][columns + 1];
+            for (int row = 0; row <= rows; row++) {
+                float nz = -1f + 2f * row / rows;
+                for (int col = 0; col <= columns; col++) {
+                    float nx = -1f + 2f * col / columns;
+                    float radius = (float) Math.sqrt(nx * nx + nz * nz * 0.90f);
+                    float edge = Math.max(0f, 1f - radius);
+                    float p1 = (float) Math.exp(-((nx + 0.34f) * (nx + 0.34f) * 13f
+                            + (nz + 0.10f) * (nz + 0.10f) * 5.5f));
+                    float p2 = 0.92f * (float) Math.exp(-((nx - 0.26f) * (nx - 0.26f) * 15f
+                            + (nz - 0.17f) * (nz - 0.17f) * 7.0f));
+                    float p3 = 0.58f * (float) Math.exp(-((nx + 0.04f) * (nx + 0.04f) * 28f
+                            + (nz - 0.47f) * (nz - 0.47f) * 12f));
+                    float ridge = Math.max(p1, Math.max(p2, p3));
+                    float noise = 0.035f * (float) Math.sin(seed * 0.17f + nx * 17f + nz * 11f);
+                    float profile = (float) Math.pow(edge, 0.70f) * (0.025f + 0.97f * ridge + noise);
+                    heights[row][col] = baseY + height * Math.max(0f, profile);
+                }
+            }
+            for (int row = 0; row < rows; row++) {
+                float z0 = cz - depth * 0.5f + depth * row / rows;
+                float z1 = cz - depth * 0.5f + depth * (row + 1) / rows;
+                for (int col = 0; col < columns; col++) {
+                    float x0 = cx - width * 0.5f + width * col / columns;
+                    float x1 = cx - width * 0.5f + width * (col + 1) / columns;
+                    float h00 = heights[row][col], h10 = heights[row][col + 1];
+                    float h11 = heights[row + 1][col + 1], h01 = heights[row + 1][col];
+                    float center = ((h00 + h01 + h11) / 3f - baseY) / height;
+                    float snow = center + 0.035f * (float) Math.sin(seed + row * 0.9f + col) > 0.68f ? 1f : 0f;
+                    int tile = snow > 0.5f ? Atlas.SNOW : Atlas.STONE;
+                    float shade = 0.84f + ((col * 3 + row * 5 + seed) & 7) * 0.025f;
+                    addLitTriangle(out,x0,h00,z0,x0,h01,z1,x1,h11,z1,tile,
+                            (snow > 0f ? 0.96f : 0.77f) * shade,
+                            (snow > 0f ? 0.98f : 0.76f) * shade,
+                            (snow > 0f ? 1.00f : 0.86f) * shade);
+                    center = ((h00 + h11 + h10) / 3f - baseY) / height;
+                    snow = center + 0.035f * (float) Math.cos(seed + row + col * 1.3f) > 0.68f ? 1f : 0f;
+                    tile = snow > 0.5f ? Atlas.SNOW : Atlas.STONE;
+                    shade = 0.80f + ((col * 7 + row * 2 + seed) & 7) * 0.027f;
+                    addLitTriangle(out,x0,h00,z0,x1,h11,z1,x1,h10,z0,tile,
+                            (snow > 0f ? 0.97f : 0.68f) * shade,
+                            (snow > 0f ? 0.99f : 0.70f) * shade,
+                            (snow > 0f ? 1.00f : 0.80f) * shade);
+                }
+            }
+        }
+
+        private void addLitTriangle(List<Float> out,
+                                    float x0,float y0,float z0,float x1,float y1,float z1,
+                                    float x2,float y2,float z2,int tile,float r,float g,float b) {
+            float ux=x1-x0,uy=y1-y0,uz=z1-z0;
+            float vx=x2-x0,vy=y2-y0,vz=z2-z0;
+            float nx=uy*vz-uz*vy,ny=uz*vx-ux*vz,nz=ux*vy-uy*vx;
+            float length=(float)Math.sqrt(nx*nx+ny*ny+nz*nz);
+            if(length>0.00001f){nx/=length;ny/=length;nz/=length;}else{nx=0f;ny=1f;nz=0f;}
+            float u0=Atlas.u0(tile),u1=Atlas.u1(tile),v0=Atlas.v0(tile),v1=Atlas.v1(tile);
+            wVert(out,x0,y0,z0,nx,ny,nz,u0,v1,r,g,b);
+            wVert(out,x1,y1,z1,nx,ny,nz,u0,v0,r,g,b);
+            wVert(out,x2,y2,z2,nx,ny,nz,u1,v0,r,g,b);
+        }
+
+                private void addOakTree(List<Float> out, float x, float y, float z, float s) {
             // Root base + sturdy trunk
             boxUniform(out, x, y + 0.12f * s, z, 0.34f * s, 0.24f * s, 0.34f * s, Atlas.OAK_LOG, 0.84f, 0.78f, 0.76f);
             boxUniform(out, x, y + 0.68f * s, z, 0.26f * s, 1.12f * s, 0.26f * s, Atlas.OAK_LOG, 0.92f, 0.88f, 0.84f);
@@ -1484,13 +1533,38 @@ public final class Lobby3DSceneView extends GLSurfaceView {
             GLES20.glDisable(GLES20.GL_CULL_FACE);
             GLES20.glDepthMask(false);
             Matrix.setIdentityM(tempModel, 0);
-            Matrix.translateM(tempModel, 0, 0f, PEDESTAL_TOP_Y + 0.008f, 0f);
+            Matrix.translateM(tempModel, 0, HERO_X, valleyHeight(HERO_X,HERO_Z) + 0.015f, HERO_Z);
             Matrix.rotateM(tempModel, 0, -90f, 1f, 0f, 0f);
             float pulse = 1.0f - 0.04f * (float) Math.sin(idleTime * 1.6f);
-            Matrix.scaleM(tempModel, 0, 1.18f * zoom * pulse, 0.88f * zoom * pulse, 1f);
+            Matrix.scaleM(tempModel, 0, 1.34f * zoom * pulse, 0.92f * zoom * pulse, 1f);
             Matrix.multiplyMM(combinedModel, 0, worldModel, 0, tempModel, 0);
             Matrix.multiplyMM(mvp, 0, vp, 0, combinedModel, 0);
-            drawSoftQuad(mvp, 0.04f, 0.03f, 0.09f, 0.56f);
+            drawSoftQuad(mvp, 0.035f, 0.028f, 0.045f, 0.80f);
+            GLES20.glDepthMask(true);
+            GLES20.glEnable(GLES20.GL_CULL_FACE);
+        }
+
+        private void drawEnvironmentShadows() {
+            if (softQuadBuffer == null) return;
+            float[][] trees = {
+                    {-5.8f,0.2f,1.22f},{5.6f,-0.6f,1.10f},
+                    {-8.0f,-4.2f,1.18f},{8.2f,-5.0f,1.15f},
+                    {-10.0f,-8.4f,1.12f},{10.6f,-10.0f,1.12f},
+                    {-3.5f,-10.2f,0.88f},{3.9f,-12.0f,0.94f}
+            };
+            GLES20.glDisable(GLES20.GL_CULL_FACE);
+            GLES20.glDepthMask(false);
+            for (float[] tree : trees) {
+                float x = tree[0] + 1.10f;
+                float z = tree[1] + 1.95f;
+                Matrix.setIdentityM(tempModel,0);
+                Matrix.translateM(tempModel,0,x,valleyHeight(x,z)+0.018f,z);
+                Matrix.rotateM(tempModel,0,-90f,1f,0f,0f);
+                Matrix.scaleM(tempModel,0,tree[2]*1.85f,tree[2]*3.2f,1f);
+                Matrix.multiplyMM(combinedModel,0,worldModel,0,tempModel,0);
+                Matrix.multiplyMM(mvp,0,vp,0,combinedModel,0);
+                drawSoftQuad(mvp,0.028f,0.030f,0.045f,0.30f);
+            }
             GLES20.glDepthMask(true);
             GLES20.glEnable(GLES20.GL_CULL_FACE);
         }
@@ -1509,7 +1583,7 @@ public final class Lobby3DSceneView extends GLSurfaceView {
             // Heroic stance base anchored solidly so feet sit EXACTLY on PEDESTAL_TOP_Y
             // Model local feet bottom is Y = 0.0f; head top is Y = 1.92f (Minecraft 32px scaled by 0.06)
             Matrix.setIdentityM(tempModel, 0);
-            Matrix.translateM(tempModel, 0, 0f, PEDESTAL_TOP_Y, 0f);
+            Matrix.translateM(tempModel, 0, HERO_X, valleyHeight(HERO_X,HERO_Z), HERO_Z);
             Matrix.rotateM(tempModel, 0, playerYaw, 0f, 1f, 0f);
             Matrix.rotateM(tempModel, 0, pitch, 1f, 0f, 0f);
             Matrix.scaleM(tempModel, 0, zoom * 1.08f, zoom * 1.08f, zoom * 1.08f);
