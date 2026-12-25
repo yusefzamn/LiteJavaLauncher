@@ -178,7 +178,7 @@ public class MainActivity extends Activity {
     private FrameLayout lobbyPlayerContainer;
     private LinearLayout lobbyMissingFilesBanner;
     private ImageView ivLobbyLoader;
-    private TextView tvLobbyPlayerName, tvLobbyGreeting, tvLobbyVersion, tvLobbyRuntimeInfo, tvLobbyBuild;
+    private TextView tvLobbyPlayerName, tvLobbyGreeting, tvLobbyVersion, tvLobbyRuntimeInfo, tvLobbyBuild, tvLobbyRam;
     private Button btnLobbyPlay, btnLobbyDownload, btnLobbyProfile, btnLobbyVersionPicker;
     private Cosmetic3DPreviewView lobbyPlayerPreview;
     private Bitmap lobbyPreviewSkin;
@@ -469,6 +469,7 @@ public class MainActivity extends Activity {
         tvLobbyVersion = findViewById(R.id.tvLobbyVersion);
         tvLobbyRuntimeInfo = findViewById(R.id.tvLobbyRuntimeInfo);
         tvLobbyBuild = findViewById(R.id.tvLobbyBuild);
+        tvLobbyRam = findViewById(R.id.tvLobbyRam);
         btnLobbyPlay = findViewById(R.id.btnLobbyPlay);
         btnLobbyDownload = findViewById(R.id.btnLobbyDownload);
         btnLobbyProfile = findViewById(R.id.btnLobbyProfile);
@@ -486,33 +487,28 @@ public class MainActivity extends Activity {
 
 
     private void setupLobbyPlayerPreview() {
-        if (lobbyPlayerContainer == null || lobbyPlayerPreview != null) return;
-        Bitmap texture = loadLobbyPreviewSkin();
-        lobbyPlayerPreview = new Cosmetic3DPreviewView(this, texture, false);
+        if(lobbyPlayerContainer==null||lobbyPlayerPreview!=null)return;
+        lobbyPreviewSkin=loadLobbyPreviewSkin();
+        if(lobbyPreviewSkin==null)lobbyPreviewSkin=createLobbyPreviewSkin();
+        lobbyPlayerPreview=new Cosmetic3DPreviewView(this,lobbyPreviewSkin,false);
         lobbyPlayerContainer.removeAllViews();
-        lobbyPlayerContainer.addView(lobbyPlayerPreview, new FrameLayout.LayoutParams(
-                FrameLayout.LayoutParams.MATCH_PARENT,
-                FrameLayout.LayoutParams.MATCH_PARENT,
+        lobbyPlayerContainer.addView(lobbyPlayerPreview,new FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.MATCH_PARENT,FrameLayout.LayoutParams.MATCH_PARENT,
                 Gravity.CENTER));
-        if (tvLobbyBuild != null) tvLobbyBuild.setText("LiteJava Launcher • V" + launcherVersionName());
-        String player = prefs == null ? "" : prefs.getString(PREF_SELECTED_OFFLINE_ACCOUNT, "").trim();
-        boolean hasRealPlayerName = !player.isEmpty() && !"Player".equalsIgnoreCase(player);
-        if (tvLobbyPlayerName != null) {
-            tvLobbyPlayerName.setText(hasRealPlayerName ? player : "");
-            tvLobbyPlayerName.setVisibility(hasRealPlayerName ? View.VISIBLE : View.GONE);
+        if(tvLobbyBuild!=null)tvLobbyBuild.setText("LiteJava Launcher • V"+launcherVersionName());
+        String player=prefs==null?"":prefs.getString(PREF_SELECTED_OFFLINE_ACCOUNT,"").trim();
+        boolean hasRealPlayerName=!player.isEmpty()&&!"Player".equalsIgnoreCase(player);
+        if(tvLobbyPlayerName!=null){
+            tvLobbyPlayerName.setText(hasRealPlayerName?player:"");
+            tvLobbyPlayerName.setVisibility(hasRealPlayerName?View.VISIBLE:View.GONE);
         }
-        if (tvLobbyGreeting != null) tvLobbyGreeting.setText("مرحبًا بك في عالمك");
-        if (lobbyPlayerPreview != null) {
-            lobbyPlayerPreview.setOnStationClickListener(index -> {
-                String[] types = {"mods", "shaderpacks", "resourcepacks", "saves"};
-                if (index < 0 || index >= types.length) return;
-                showContentCategory(types[index]);
-            });
-            lobbyPlayerPreview.setEffectsEnabled(prefs == null
-                    || prefs.getBoolean(PREF_LOBBY_EFFECTS, true));
-            lobbyPlayerPreview.setShadowsEnabled(prefs != null
-                    && prefs.getBoolean(PREF_LOBBY_SHADOWS, false));
-        }
+        if(tvLobbyGreeting!=null)tvLobbyGreeting.setText("LiteJavaLauncher");
+        lobbyPlayerPreview.setOnStationClickListener(index->{
+            String[] types={"mods","shaderpacks","resourcepacks","saves"};
+            if(index>=0&&index<types.length)showContentCategory(types[index]);
+        });
+        lobbyPlayerPreview.setEffectsEnabled(prefs.getBoolean(PREF_LOBBY_EFFECTS,true));
+        lobbyPlayerPreview.setShadowsEnabled(prefs.getBoolean(PREF_LOBBY_SHADOWS,false));
         refreshLobbyStationData();
         updateLobbyPreviewLifecycle();
     }
@@ -589,6 +585,10 @@ public class MainActivity extends Activity {
         if (profileId.equals(lobbyStationProfileId)
                 && nextSignature.equals(lobbyStationSignature)) return;
 
+        for (Bitmap previous : lobbyStationBitmaps) {
+            if (previous != null && !previous.isRecycled()) previous.recycle();
+        }
+        lobbyStationBitmaps.clear();
         Bitmap[] textures = new Bitmap[4];
         for (int i = 0; i < textures.length; i++) {
             textures[i] = createLobbyStationBitmap(english[i], arabic[i], entries[i], i);
@@ -2342,7 +2342,6 @@ public class MainActivity extends Activity {
             mainScroll.smoothScrollTo(0, 0);
         }
         if (page == PAGE_HOME && lobbyPlayerPreview != null) {
-            lobbyPlayerPreview.setTexture(loadLobbyPreviewSkin(), false);
             refreshLobbyStationData();
         }
         updateLobbyPreviewLifecycle();
@@ -6143,9 +6142,9 @@ public class MainActivity extends Activity {
             else if ("forge".equals(loader)) loaderLabel = "Forge";
             else if ("neoforge".equals(loader)) loaderLabel = "NeoForge";
             else loaderLabel = "لودر غير متحقق";
-            tvLobbyRuntimeInfo.setText("Java Edition • " + loaderLabel + " • "
-                    + javaLabel + " • " + selectedProfileRamMb() + " MB");
+            tvLobbyRuntimeInfo.setText(loaderLabel + " • " + javaLabel);
         }
+        if(tvLobbyRam!=null)tvLobbyRam.setText(selectedProfileRamMb()+" MB");
         if (ivLobbyLoader != null) {
             String loader = currentProfileLoader();
             if ("unknown".equals(loader)) loader = declaredProfileLoader();

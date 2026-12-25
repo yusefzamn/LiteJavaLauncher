@@ -157,13 +157,15 @@ public final class Cosmetic3DPreviewView extends GLSurfaceView {
                 model=new float[16], panelModel=new float[16], vp=new float[16], mvp=new float[16];
         // Stations are staged to either side of the player, never in front of the pedestal.
         private static final float[][] STATION_POSITIONS = {
-            {-3.42f, 0.62f, -1.18f}, {-2.48f, 0.58f, -2.08f},
-            { 2.48f, 0.58f, -2.08f}, { 3.42f, 0.62f, -1.18f}
+            {-3.42f, -0.30f, -1.18f}, {-2.48f, -0.34f, -2.08f},
+            { 2.48f, -0.34f, -2.08f}, { 3.42f, -0.30f, -1.18f}
         };
         private static final float[] STATION_YAWS = {0f, 0f, 0f, 0f};
 
         PreviewRenderer(Bitmap image, boolean isCape) { bitmap=image; cape=isCape; }
-        void setTexture(Bitmap image, boolean isCape) { bitmap=image; cape=isCape; uploaded=null; }
+        void setTexture(Bitmap image, boolean isCape) {
+            bitmap=image; cape=isCape; uploaded=null;
+        }
         void setStationBitmaps(Bitmap[] images) {
             Bitmap[] next = new Bitmap[4];
             if (images != null) for (int i = 0; i < Math.min(4, images.length); i++) next[i] = images[i];
@@ -233,7 +235,7 @@ public final class Cosmetic3DPreviewView extends GLSurfaceView {
 
         @Override public void onSurfaceCreated(GL10 gl, EGLConfig config) {
             // Opaque midnight base prevents transparent/black gaps if a GPU drops a frame.
-            GLES20.glClearColor(0.006f,0.022f,0.045f,1f);
+            GLES20.glClearColor(0.055f,0.025f,0.13f,1f);
             GLES20.glEnable(GLES20.GL_DEPTH_TEST);
             GLES20.glEnable(GLES20.GL_CULL_FACE);
             GLES20.glEnable(GLES20.GL_BLEND);
@@ -254,8 +256,8 @@ public final class Cosmetic3DPreviewView extends GLSurfaceView {
             samplerHandle=GLES20.glGetUniformLocation(program,"uTexture");
             int[] ids=new int[1]; GLES20.glGenTextures(1,ids,0); texture=ids[0];
             GLES20.glBindTexture(GLES20.GL_TEXTURE_2D,texture);
-            GLES20.glTexParameteri(GLES20.GL_TEXTURE_2D,GLES20.GL_TEXTURE_MIN_FILTER,GLES20.GL_LINEAR);
-            GLES20.glTexParameteri(GLES20.GL_TEXTURE_2D,GLES20.GL_TEXTURE_MAG_FILTER,GLES20.GL_LINEAR);
+            GLES20.glTexParameteri(GLES20.GL_TEXTURE_2D,GLES20.GL_TEXTURE_MIN_FILTER,GLES20.GL_NEAREST);
+            GLES20.glTexParameteri(GLES20.GL_TEXTURE_2D,GLES20.GL_TEXTURE_MAG_FILTER,GLES20.GL_NEAREST);
             GLES20.glTexParameteri(GLES20.GL_TEXTURE_2D,GLES20.GL_TEXTURE_WRAP_S,GLES20.GL_CLAMP_TO_EDGE);
             GLES20.glTexParameteri(GLES20.GL_TEXTURE_2D,GLES20.GL_TEXTURE_WRAP_T,GLES20.GL_CLAMP_TO_EDGE);
             GLES20.glGenTextures(4, stationTextureIds, 0);
@@ -289,6 +291,7 @@ public final class Cosmetic3DPreviewView extends GLSurfaceView {
             else slowFrameCount = Math.max(0, slowFrameCount - 1);
             worldYaw += worldInertiaYaw * dt;
             playerYaw += playerInertiaYaw * dt;
+            if (Math.abs(playerInertiaYaw) < 8f) playerYaw += 4.5f * dt;
             worldInertiaYaw *= (float) Math.pow(0.10f, dt);
             playerInertiaYaw *= (float) Math.pow(0.10f, dt);
             if (Math.abs(worldInertiaYaw) < 0.35f) worldInertiaYaw = 0f;

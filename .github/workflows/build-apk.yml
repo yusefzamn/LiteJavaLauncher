@@ -6,7 +6,6 @@ on:
       - main
   push:
     branches:
-      - main
       - fix/1122-full-surface-resolution
       - feature/official-releases-only
       - master
