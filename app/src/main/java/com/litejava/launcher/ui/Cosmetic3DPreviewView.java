@@ -435,7 +435,8 @@ public final class Cosmetic3DPreviewView extends GLSurfaceView {
 
         @Override public void onDrawFrame(GL10 gl) {
             long now = android.os.SystemClock.elapsedRealtimeNanos();
-            if (lastFrameNs != 0L && now - lastFrameNs < 33_333_333L) return;
+            // Let EGL/GLSurfaceView pace swaps to the display refresh rate. Manual 30 FPS
+            // frame skipping caused uneven motion on 60 Hz screens during camera drags.
             GLES20.glClear(GLES20.GL_COLOR_BUFFER_BIT | GLES20.GL_DEPTH_BUFFER_BIT);
             float dt = lastFrameNs == 0L ? 0.033f
                     : Math.min(0.08f, (now - lastFrameNs) / 1_000_000_000f);
