@@ -58,6 +58,13 @@ public final class Cosmetic3DPreviewView extends GLSurfaceView {
         requestRender();
     }
 
+    /** Displays the bundled, static home artwork through OpenGL ES. */
+    public void setLobbyArtwork(Bitmap artwork) {
+        queueEvent(() -> renderer.setLobbyArtwork(artwork));
+        setRenderMode(RENDERMODE_WHEN_DIRTY);
+        requestRender();
+    }
+
     public void setStationBitmaps(Bitmap[] bitmaps) {
         Bitmap[] snapshot = bitmaps == null ? new Bitmap[4] : bitmaps.clone();
         queueEvent(() -> renderer.setStationBitmaps(snapshot));
@@ -137,6 +144,12 @@ public final class Cosmetic3DPreviewView extends GLSurfaceView {
                 "precision mediump float; varying vec3 vColor; "
                 + "void main(){gl_FragColor=vec4(vColor,1.0);}";
         private volatile Bitmap bitmap;
+        private volatile Bitmap lobbyArtwork;
+        private Bitmap uploadedLobbyArtwork;
+        private int lobbyArtworkTexture;
+        private FloatBuffer lobbyArtworkBuffer;
+        private int lobbyArtworkVertices;
+        private int viewportWidth=1, viewportHeight=1;
         private volatile boolean cape;
         private volatile float worldYaw = -10f, playerYaw = 0f, worldPitch = 0f;
         private volatile float pitch = -7f, zoom = 1f;
@@ -163,7 +176,15 @@ public final class Cosmetic3DPreviewView extends GLSurfaceView {
         private static final float[] STATION_YAWS = {0f, 0f, 0f, 0f};
 
         PreviewRenderer(Bitmap image, boolean isCape) { bitmap=image; cape=isCape; }
-        void setTexture(Bitmap image, boolean isCape) { bitmap=image; cape=isCape; uploaded=null; }
+        void setTexture(Bitmap image, boolean isCape) {
+            bitmap=image; cape=isCape; uploaded=null;
+            lobbyArtwork=null; uploadedLobbyArtwork=null;
+        }
+        void setLobbyArtwork(Bitmap image) {
+            lobbyArtwork=image; uploadedLobbyArtwork=null;
+            lobbyArtworkBuffer=null; lobbyArtworkVertices=0;
+            lastFrameNs=0L;
+        }
         void setStationBitmaps(Bitmap[] images) {
             Bitmap[] next = new Bitmap[4];
             if (images != null) for (int i = 0; i < Math.min(4, images.length); i++) next[i] = images[i];
@@ -189,6 +210,29 @@ public final class Cosmetic3DPreviewView extends GLSurfaceView {
 
         int hitStation(float x, float y, int width, int height) {
             if (width <= 0 || height <= 0) return -1;
+            if (lobbyArtwork != null) {
+                float nx=x/(float)width, ny=y/(float)height;
+                float viewRatio=width/(float)height, imageRatio=16f/9f;
+                if(viewRatio<imageRatio){
+                    float visibleHeight=viewRatio/imageRatio;
+                    float top=(1f-visibleHeight)*.5f;
+                    ny=(ny-top)/visibleHeight;
+                }else if(viewRatio>imageRatio){
+                    float visibleWidth=imageRatio/viewRatio;
+                    float left=(1f-visibleWidth)*.5f;
+                    nx=(nx-left)/visibleWidth;
+                }
+                if(nx<0f||nx>1f||ny<0f||ny>1f)return -1;
+                float[] centers={0.155f,0.325f,0.685f,0.855f};
+                float best=Float.MAX_VALUE; int selected=-1;
+                for(int i=0;i<centers.length;i++){
+                    float dx=(nx-centers[i])/.105f;
+                    float dy=(ny-.625f)/.18f;
+                    float d=dx*dx+dy*dy;
+                    if(d<best && d<=1f){best=d;selected=i;}
+                }
+                return selected;
+            }
             float[] rotation = new float[16], viewProjection = new float[16];
             float[] worldViewProjection = new float[16], point = new float[4], clip = new float[4];
             Matrix.setIdentityM(rotation, 0);
@@ -220,6 +264,10 @@ public final class Cosmetic3DPreviewView extends GLSurfaceView {
 
         void releaseGlResources() {
             if (texture != 0) { GLES20.glDeleteTextures(1, new int[] {texture}, 0); texture = 0; }
+            if (lobbyArtworkTexture != 0) {
+                GLES20.glDeleteTextures(1,new int[]{lobbyArtworkTexture},0);
+                lobbyArtworkTexture=0;
+            }
             if (stationTextureIds[0] != 0) {
                 GLES20.glDeleteTextures(4, stationTextureIds, 0);
                 for (int i = 0; i < 4; i++) stationTextureIds[i] = 0;
@@ -228,12 +276,13 @@ public final class Cosmetic3DPreviewView extends GLSurfaceView {
             if (colorProgram != 0) { GLES20.glDeleteProgram(colorProgram); colorProgram = 0; }
             buffer = null; worldBuffer = null; skyBuffer = null; panelBuffer = null;
             effectsBuffer = null; shadowBuffer = null; uploaded = null;
+            uploadedLobbyArtwork=null; lobbyArtworkBuffer=null; lobbyArtworkVertices=0;
             stationTexturesDirty = true;
         }
 
         @Override public void onSurfaceCreated(GL10 gl, EGLConfig config) {
             // Opaque midnight base prevents transparent/black gaps if a GPU drops a frame.
-            GLES20.glClearColor(0.006f,0.022f,0.045f,1f);
+            GLES20.glClearColor(0.055f,0.025f,0.13f,1f);
             GLES20.glEnable(GLES20.GL_DEPTH_TEST);
             GLES20.glEnable(GLES20.GL_CULL_FACE);
             GLES20.glEnable(GLES20.GL_BLEND);
@@ -243,17 +292,27 @@ public final class Cosmetic3DPreviewView extends GLSurfaceView {
             colorPosHandle=GLES20.glGetAttribLocation(colorProgram,"aPosition");
             colorHandle=GLES20.glGetAttribLocation(colorProgram,"aColor");
             colorMvpHandle=GLES20.glGetUniformLocation(colorProgram,"uMvp");
-            buildWorld();
-            buildSky();
-            buildEffects();
-            buildShadows();
-            buildPanelBuffer();
+            if(lobbyArtwork==null){
+                buildWorld();
+                buildSky();
+                buildEffects();
+                buildShadows();
+                buildPanelBuffer();
+            }
             posHandle=GLES20.glGetAttribLocation(program,"aPosition");
             uvHandle=GLES20.glGetAttribLocation(program,"aUv");
             mvpHandle=GLES20.glGetUniformLocation(program,"uMvp");
             samplerHandle=GLES20.glGetUniformLocation(program,"uTexture");
             int[] ids=new int[1]; GLES20.glGenTextures(1,ids,0); texture=ids[0];
             GLES20.glBindTexture(GLES20.GL_TEXTURE_2D,texture);
+            GLES20.glTexParameteri(GLES20.GL_TEXTURE_2D,GLES20.GL_TEXTURE_MIN_FILTER,GLES20.GL_LINEAR);
+            GLES20.glTexParameteri(GLES20.GL_TEXTURE_2D,GLES20.GL_TEXTURE_MAG_FILTER,GLES20.GL_LINEAR);
+            GLES20.glTexParameteri(GLES20.GL_TEXTURE_2D,GLES20.GL_TEXTURE_WRAP_S,GLES20.GL_CLAMP_TO_EDGE);
+            GLES20.glTexParameteri(GLES20.GL_TEXTURE_2D,GLES20.GL_TEXTURE_WRAP_T,GLES20.GL_CLAMP_TO_EDGE);
+            int[] artworkIds=new int[1];
+            GLES20.glGenTextures(1,artworkIds,0);
+            lobbyArtworkTexture=artworkIds[0];
+            GLES20.glBindTexture(GLES20.GL_TEXTURE_2D,lobbyArtworkTexture);
             GLES20.glTexParameteri(GLES20.GL_TEXTURE_2D,GLES20.GL_TEXTURE_MIN_FILTER,GLES20.GL_LINEAR);
             GLES20.glTexParameteri(GLES20.GL_TEXTURE_2D,GLES20.GL_TEXTURE_MAG_FILTER,GLES20.GL_LINEAR);
             GLES20.glTexParameteri(GLES20.GL_TEXTURE_2D,GLES20.GL_TEXTURE_WRAP_S,GLES20.GL_CLAMP_TO_EDGE);
@@ -268,10 +327,14 @@ public final class Cosmetic3DPreviewView extends GLSurfaceView {
                 stationTexturesDirty = true;
             }
             uploaded=null;
+            uploadedLobbyArtwork=null;
         }
 
         @Override public void onSurfaceChanged(GL10 gl,int width,int height) {
             GLES20.glViewport(0,0,width,height);
+            viewportWidth=Math.max(1,width);
+            viewportHeight=Math.max(1,height);
+            if(lobbyArtwork!=null)buildLobbyArtworkQuad(lobbyArtwork);
             Matrix.perspectiveM(projection,0,34f,width/(float)Math.max(1,height),0.1f,30f);
             // Low horizon-level camera with a slight downward look into the plaza.
             Matrix.setLookAtM(view,0,0f,0.52f,5.45f,0f,0.20f,0f,0f,1f,0f);
@@ -281,6 +344,12 @@ public final class Cosmetic3DPreviewView extends GLSurfaceView {
             long now = android.os.SystemClock.elapsedRealtimeNanos();
             if (lastFrameNs != 0L && now - lastFrameNs < 33_333_333L) return;
             GLES20.glClear(GLES20.GL_COLOR_BUFFER_BIT | GLES20.GL_DEPTH_BUFFER_BIT);
+            Bitmap artwork=lobbyArtwork;
+            if(artwork!=null && !artwork.isRecycled()){
+                drawLobbyArtwork(artwork);
+                lastFrameNs=now;
+                return;
+            }
             float dt = lastFrameNs == 0L ? 0.033f
                     : Math.min(0.08f, (now - lastFrameNs) / 1_000_000_000f);
             lastFrameNs = now;
@@ -334,6 +403,59 @@ public final class Cosmetic3DPreviewView extends GLSurfaceView {
             GLES20.glDrawArrays(GLES20.GL_TRIANGLES, 0, vertices);
             GLES20.glDisableVertexAttribArray(posHandle);
             GLES20.glDisableVertexAttribArray(uvHandle);
+        }
+
+        private void buildLobbyArtworkQuad(Bitmap image) {
+            if(image==null||viewportWidth<=0||viewportHeight<=0)return;
+            float viewRatio=viewportWidth/(float)viewportHeight;
+            float imageRatio=image.getWidth()/(float)Math.max(1,image.getHeight());
+            float halfWidth=1f,halfHeight=1f;
+            if(viewRatio<imageRatio)halfHeight=viewRatio/imageRatio;
+            else if(viewRatio>imageRatio)halfWidth=imageRatio/viewRatio;
+            float[] data={
+                -halfWidth,-halfHeight,0f,0f,1f, halfWidth,-halfHeight,0f,1f,1f,
+                halfWidth,halfHeight,0f,1f,0f,
+                -halfWidth,-halfHeight,0f,0f,1f, halfWidth,halfHeight,0f,1f,0f,
+                -halfWidth,halfHeight,0f,0f,0f
+            };
+            ByteBuffer bytes=ByteBuffer.allocateDirect(data.length*4).order(ByteOrder.nativeOrder());
+            lobbyArtworkBuffer=bytes.asFloatBuffer();
+            lobbyArtworkBuffer.put(data).position(0);
+            lobbyArtworkVertices=6;
+        }
+
+        private void drawLobbyArtwork(Bitmap image) {
+            if(lobbyArtworkTexture==0)return;
+            if(uploadedLobbyArtwork!=image){
+                GLES20.glBindTexture(GLES20.GL_TEXTURE_2D,lobbyArtworkTexture);
+                GLUtils.texImage2D(GLES20.GL_TEXTURE_2D,0,image,0);
+                uploadedLobbyArtwork=image;
+                buildLobbyArtworkQuad(image);
+            }
+            if(lobbyArtworkBuffer==null||lobbyArtworkVertices!=6)buildLobbyArtworkQuad(image);
+            if(lobbyArtworkBuffer==null)return;
+            GLES20.glDisable(GLES20.GL_DEPTH_TEST);
+            GLES20.glDepthMask(false);
+            GLES20.glDisable(GLES20.GL_BLEND);
+            GLES20.glDisable(GLES20.GL_CULL_FACE);
+            GLES20.glUseProgram(program);
+            Matrix.setIdentityM(mvp,0);
+            GLES20.glUniformMatrix4fv(mvpHandle,1,false,mvp,0);
+            GLES20.glActiveTexture(GLES20.GL_TEXTURE0);
+            GLES20.glBindTexture(GLES20.GL_TEXTURE_2D,lobbyArtworkTexture);
+            GLES20.glUniform1i(samplerHandle,0);
+            lobbyArtworkBuffer.position(0);
+            GLES20.glEnableVertexAttribArray(posHandle);
+            GLES20.glEnableVertexAttribArray(uvHandle);
+            GLES20.glVertexAttribPointer(posHandle,3,GLES20.GL_FLOAT,false,20,lobbyArtworkBuffer);
+            lobbyArtworkBuffer.position(3);
+            GLES20.glVertexAttribPointer(uvHandle,2,GLES20.GL_FLOAT,false,20,lobbyArtworkBuffer);
+            GLES20.glDrawArrays(GLES20.GL_TRIANGLES,0,lobbyArtworkVertices);
+            GLES20.glDisableVertexAttribArray(posHandle);
+            GLES20.glDisableVertexAttribArray(uvHandle);
+            GLES20.glDepthMask(true);
+            GLES20.glEnable(GLES20.GL_DEPTH_TEST);
+            GLES20.glEnable(GLES20.GL_CULL_FACE);
         }
 
         private void build(int tw,int th,boolean isCape) {
