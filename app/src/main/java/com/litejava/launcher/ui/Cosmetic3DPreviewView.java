@@ -223,11 +223,11 @@ public final class Cosmetic3DPreviewView extends GLSurfaceView {
                     nx=(nx-left)/visibleWidth;
                 }
                 if(nx<0f||nx>1f||ny<0f||ny>1f)return -1;
-                float[] centers={0.155f,0.325f,0.685f,0.855f};
+                float[] centers={0.145f,0.325f,0.675f,0.855f};
                 float best=Float.MAX_VALUE; int selected=-1;
                 for(int i=0;i<centers.length;i++){
                     float dx=(nx-centers[i])/.105f;
-                    float dy=(ny-.625f)/.18f;
+                    float dy=(ny-.705f)/.18f;
                     float d=dx*dx+dy*dy;
                     if(d<best && d<=1f){best=d;selected=i;}
                 }
