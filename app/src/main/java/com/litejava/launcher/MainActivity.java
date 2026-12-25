@@ -180,6 +180,7 @@ public class MainActivity extends Activity {
     private ImageView ivLobbyLoader;
     private TextView tvLobbyPlayerName, tvLobbyGreeting, tvLobbyVersion, tvLobbyRuntimeInfo, tvLobbyBuild, tvLobbyRam;
     private Button btnLobbyPlay, btnLobbyDownload, btnLobbyProfile, btnLobbyVersionPicker;
+    private Button btnLobbyChangeSkin, btnLobbyResetSkin;
     private Cosmetic3DPreviewView lobbyPlayerPreview;
     private Bitmap lobbyPreviewSkin;
     private final List<Bitmap> lobbyStationBitmaps = new ArrayList<>();
@@ -187,6 +188,7 @@ public class MainActivity extends Activity {
     private String lobbyStationSignature = "";
     private static final String PREF_LOBBY_EFFECTS = "lobby_effects_enabled";
     private static final String PREF_LOBBY_SHADOWS = "lobby_shadows_enabled";
+    private static final String PREF_LOBBY_DEFAULT_SKIN = "lobby_default_skin";
     private LinearLayout lobbyBannerProgress;
     private TextView tvLobbyBannerProgressName, tvLobbyBannerProgressDetail;
     private ProgressBar lobbyBannerProgressBar;
@@ -458,6 +460,8 @@ public class MainActivity extends Activity {
         pageSettings = findViewById(R.id.pageSettings);
         pageLibrary = findViewById(R.id.pageLibrary);
         lobbyPlayerContainer = findViewById(R.id.lobbyPlayerContainer);
+        btnLobbyChangeSkin = findViewById(R.id.btnLobbyChangeSkin);
+        btnLobbyResetSkin = findViewById(R.id.btnLobbyResetSkin);
         lobbyMissingFilesBanner = findViewById(R.id.lobbyMissingFilesBanner);
         lobbyBannerProgress = findViewById(R.id.lobbyBannerProgress);
         tvLobbyBannerProgressName = findViewById(R.id.tvLobbyBannerProgressName);
@@ -511,6 +515,23 @@ public class MainActivity extends Activity {
         lobbyPlayerPreview.setShadowsEnabled(prefs.getBoolean(PREF_LOBBY_SHADOWS,false));
         refreshLobbyStationData();
         updateLobbyPreviewLifecycle();
+    }
+
+    private void resetLobbyPreviewSkin() {
+        if (prefs != null) prefs.edit().putBoolean(PREF_LOBBY_DEFAULT_SKIN, true).apply();
+        Bitmap original = createLobbyPreviewSkin();
+        lobbyPreviewSkin = original;
+        if (lobbyPlayerPreview != null) lobbyPlayerPreview.setTexture(original, false);
+        Toast.makeText(this, "رجّعنا السكن الأصلي للعرض.", Toast.LENGTH_SHORT).show();
+    }
+
+    private void refreshLobbyPreviewSkinFromLibrary() {
+        if (prefs != null) prefs.edit().putBoolean(PREF_LOBBY_DEFAULT_SKIN, false).apply();
+        lobbyPreviewSkin = null;
+        Bitmap updated = loadLobbyPreviewSkin();
+        if (updated == null) updated = createLobbyPreviewSkin();
+        lobbyPreviewSkin = updated;
+        if (lobbyPlayerPreview != null) lobbyPlayerPreview.setTexture(updated, false);
     }
 
     private void setupLobbyVisualSettings() {
@@ -724,6 +745,9 @@ public class MainActivity extends Activity {
     private Bitmap loadLobbyPreviewSkin() {
         if (lobbyPreviewSkin != null && !lobbyPreviewSkin.isRecycled()) {
             return lobbyPreviewSkin;
+        }
+        if (prefs != null && prefs.getBoolean(PREF_LOBBY_DEFAULT_SKIN, false)) {
+            return null;
         }
         try {
             if (cosmeticLibraryManager != null) {
@@ -1480,6 +1504,9 @@ public class MainActivity extends Activity {
         if (btnLobbyDownload != null) btnLobbyDownload.setOnClickListener(v -> playSelected());
         if (btnLobbyProfile != null) btnLobbyProfile.setOnClickListener(v -> showProfileQuickPicker());
         if (btnLobbyVersionPicker != null) btnLobbyVersionPicker.setOnClickListener(v -> showVersionManagerDialog());
+        if (btnLobbyChangeSkin != null) btnLobbyChangeSkin.setOnClickListener(
+                v -> openCosmeticPicker(CosmeticLibraryManager.SKINS));
+        if (btnLobbyResetSkin != null) btnLobbyResetSkin.setOnClickListener(v -> resetLobbyPreviewSkin());
         navAccounts.setContentDescription("فتح حسابات Offline والتبديل بينها");
         btnContentHub.setOnClickListener(v -> {
             showLauncherPage(PAGE_CONTENT);
@@ -6999,6 +7026,9 @@ public class MainActivity extends Activity {
                             appendLog("INFO", "Added " + type + " texture: " + queryDisplayName(uri));
                             Toast.makeText(this, "اتضافت الصورة للمكتبة بنجاح.",
                                     Toast.LENGTH_LONG).show();
+                            if (CosmeticLibraryManager.SKINS.equals(type)) {
+                                refreshLobbyPreviewSkinFromLibrary();
+                            }
                             showCosmeticLibrary(type);
                         });
                     } catch (Exception error) {
