@@ -6,6 +6,7 @@ on:
       - main
   push:
     branches:
+      - main
       - fix/1122-full-surface-resolution
       - feature/official-releases-only
       - master
@@ -20,6 +21,8 @@ on:
       - fix/fabric-arm64-lwjgl-classloader
       - feat/versioned-mods-download-progress
       - feat/litejava-voxel-lobby
+    paths-ignore:
+      - '.github/workflows/build-apk.yml'
   workflow_dispatch:
 
 jobs:
