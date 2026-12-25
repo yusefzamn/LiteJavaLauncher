@@ -608,7 +608,7 @@ public final class Lobby3DSceneView extends GLSurfaceView {
                 + "  vec3 sky = mix(horizon, rose, smoothstep(0.08, 0.42, h));"
                 + "  sky = mix(sky, twilight, smoothstep(0.36, 0.72, h));"
                 + "  sky = mix(sky, deepNight, smoothstep(0.68, 1.00, h));"
-                + "  vec2 sunPos = vec2(0.08 + uYawOffset * 0.18, 0.34);"
+                + "  vec2 sunPos = vec2(-0.42 + uYawOffset * 0.18, -0.50);"
                 + "  vec2 d = vec2((vScreen.x - sunPos.x) * uAspect, vScreen.y - sunPos.y);"
                 + "  float dist = length(d);"
                 + "  float halo = exp(-dist * 3.1) * 0.65 + exp(-dist * 9.0) * 0.45;"
@@ -962,12 +962,12 @@ public final class Lobby3DSceneView extends GLSurfaceView {
             GLES20.glViewport(0, 0, width, height);
             aspect = width / (float) Math.max(1, height);
             // Cinematic 38-deg FOV framed cleanly above the bottom play bar and below the header.
-            Matrix.perspectiveM(projection, 0, aspect < 0.85f ? 44f : 42f, aspect, 0.1f, 90f);
-            // Low, distant composition: it gives the sky and the mountain horizon room
-            // while leaving a natural foreground for the hero and a right-side glass UI.
+            Matrix.perspectiveM(projection, 0, aspect < 0.85f ? 48f : 44f, aspect, 0.1f, 90f);
+            // Lower horizon composition keeps the foreground valley visible on portrait tablets
+            // while still exposing the full skyline and the setting sun.
             Matrix.setLookAtM(view, 0,
-                    0f, 3.85f, 12.0f,
-                    0f, 1.65f, -18.0f,
+                    0f, 3.00f, 10.5f,
+                    0f, 0.65f, -20.0f,
                     0f, 1f, 0f);
         }
 
