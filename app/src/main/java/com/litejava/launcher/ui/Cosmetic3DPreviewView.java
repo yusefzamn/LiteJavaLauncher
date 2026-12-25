@@ -24,8 +24,10 @@ public final class Cosmetic3DPreviewView extends GLSurfaceView {
     private boolean touchStartedOnCharacter;
     private final PreviewRenderer renderer;
     private final ScaleGestureDetector scaleDetector;
-    private float lastX, lastY, previousX;
+    private float lastX, lastY;
+    private float filteredVelocityX, filteredVelocityY;
     private long previousMoveNs;
+    private boolean multiTouchGesture;
 
     public Cosmetic3DPreviewView(Context context, Bitmap bitmap, boolean cape) {
         super(context);
@@ -75,36 +77,82 @@ public final class Cosmetic3DPreviewView extends GLSurfaceView {
     @Override public boolean onTouchEvent(MotionEvent event) {
         scaleDetector.onTouchEvent(event);
         int action = event.getActionMasked();
+
         if (action == MotionEvent.ACTION_DOWN) {
-            lastX = event.getX(); lastY = event.getY();
-            touchDownX = lastX; touchDownY = lastY;
+            lastX = event.getX();
+            lastY = event.getY();
+            touchDownX = lastX;
+            touchDownY = lastY;
+            filteredVelocityX = 0f;
+            filteredVelocityY = 0f;
+            multiTouchGesture = false;
             touchStartedOnCharacter = renderer.hitCharacter(
                     lastX, lastY, getWidth(), getHeight());
             previousMoveNs = android.os.SystemClock.elapsedRealtimeNanos();
+            renderer.stopInertia();
             if (getParent() != null) getParent().requestDisallowInterceptTouchEvent(true);
             return true;
         }
-        if (action == MotionEvent.ACTION_MOVE && event.getPointerCount() == 1) {
-            float x = event.getX(), y = event.getY();
+
+        if (action == MotionEvent.ACTION_POINTER_DOWN) {
+            // A pinch is a camera gesture, never a character/world rotation gesture.
+            multiTouchGesture = true;
+            filteredVelocityX = 0f;
+            filteredVelocityY = 0f;
+            renderer.stopInertia();
+            return true;
+        }
+
+        if (action == MotionEvent.ACTION_MOVE
+                && event.getPointerCount() == 1 && !multiTouchGesture) {
+            float x = event.getX();
+            float y = event.getY();
             long now = android.os.SystemClock.elapsedRealtimeNanos();
             float dx = x - lastX;
-            renderer.rotate(dx * 0.65f, (y - lastY) * 0.42f, touchStartedOnCharacter);
-            long elapsed = Math.max(1L, now - previousMoveNs);
-            renderer.setInertia((dx * 0.65f) * 1_000_000_000f / elapsed,
+            float dy = y - lastY;
+            float elapsedSeconds = Math.max(0.008f,
+                    Math.min(0.060f, (now - previousMoveNs) / 1_000_000_000f));
+
+            // Smooth the measured finger velocity so a single delayed MotionEvent cannot fling the view.
+            float instantVelocityX = dx / elapsedSeconds;
+            float instantVelocityY = dy / elapsedSeconds;
+            filteredVelocityX = filteredVelocityX * 0.58f + instantVelocityX * 0.42f;
+            filteredVelocityY = filteredVelocityY * 0.58f + instantVelocityY * 0.42f;
+
+            renderer.rotate(dx, dy, touchStartedOnCharacter);
+            renderer.setInertia(filteredVelocityX, filteredVelocityY,
                     touchStartedOnCharacter);
+
             previousMoveNs = now;
-            lastX = x; lastY = y;
+            lastX = x;
+            lastY = y;
             requestRender();
             return true;
         }
+
+        if (action == MotionEvent.ACTION_POINTER_UP) {
+            return true;
+        }
+
         if (action == MotionEvent.ACTION_UP || action == MotionEvent.ACTION_CANCEL) {
             if (getParent() != null) getParent().requestDisallowInterceptTouchEvent(false);
-            float travel = (float) Math.hypot(event.getX() - touchDownX, event.getY() - touchDownY);
-            if (action == MotionEvent.ACTION_UP && travel < 22f) {
-                int station = renderer.hitStation(event.getX(), event.getY(), getWidth(), getHeight());
-                if (station >= 0 && stationClickListener != null) stationClickListener.onStationClick(station);
-                else performClick();
-            } else performClick();
+            float travel = (float) Math.hypot(
+                    event.getX() - touchDownX, event.getY() - touchDownY);
+            if (action == MotionEvent.ACTION_CANCEL) {
+                renderer.stopInertia();
+            } else if (!multiTouchGesture && travel < 22f) {
+                renderer.stopInertia();
+                int station = renderer.hitStation(
+                        event.getX(), event.getY(), getWidth(), getHeight());
+                if (station >= 0 && stationClickListener != null) {
+                    stationClickListener.onStationClick(station);
+                } else {
+                    performClick();
+                }
+            } else {
+                performClick();
+            }
+            multiTouchGesture = false;
             return true;
         }
         return true;
@@ -137,8 +185,9 @@ public final class Cosmetic3DPreviewView extends GLSurfaceView {
                 + "void main(){gl_FragColor=vec4(vColor,1.0);}";
         private volatile Bitmap bitmap;
         private volatile boolean cape;
-        private volatile float worldYaw = -4f, playerYaw = 0f, worldPitch = 0f;
-        private volatile float pitch = 0f, zoom = 1f;
+        private volatile float cameraAzimuth = 0f, cameraElevation = 0.18f;
+        private volatile float cameraZoom = 1f, baseCameraDistance = 15f;
+        private volatile float playerYaw = 0f, pitch = 0f;
         private volatile boolean effectsEnabled = true, shadowsEnabled = false;
         private volatile Bitmap[] stationBitmaps = new Bitmap[4];
         private volatile boolean stationTexturesDirty = true;
@@ -149,7 +198,13 @@ public final class Cosmetic3DPreviewView extends GLSurfaceView {
         private FloatBuffer buffer, worldBuffer, skyBuffer, panelBuffer, effectsBuffer, shadowBuffer;
         private int worldVertices, skyVertices, panelVertices, effectsVertices, shadowVertices;
         private long lastFrameNs;
-        private float worldInertiaYaw, playerInertiaYaw, idleTime;
+        private float cameraVelocityAzimuth, cameraVelocityElevation;
+        private float playerInertiaYaw, idleTime;
+        private static final float CAMERA_DRAG_X = 0.0048f;
+        private static final float CAMERA_DRAG_Y = 0.0036f;
+        private static final float CAMERA_MIN_ELEVATION = 0.045f;
+        private static final float CAMERA_MAX_ELEVATION = 0.92f;
+        private static final float CAMERA_DAMPING = 0.025f;
         private int slowFrameCount;
         private final float[] worldModel=new float[16], worldMvp=new float[16];
         private final float[] projection=new float[16], view=new float[16],
@@ -190,26 +245,75 @@ public final class Cosmetic3DPreviewView extends GLSurfaceView {
         }
         void zoom(float factor) { zoom = Math.max(0.88f, Math.min(1.15f, zoom * factor)); }
 
-        private void buildWorldRotation(float[] rotation) {
-            Matrix.setIdentityM(rotation, 0);
-            Matrix.rotateM(rotation, 0, worldYaw, 0f, 1f, 0f);
-            Matrix.rotateM(rotation, 0, worldPitch, 1f, 0f, 0f);
+        void rotate(float dx, float dy, boolean player) {
+            if (player) {
+                playerYaw += dx * 0.75f;
+                pitch = Math.max(-10f, Math.min(10f, pitch + dy * 0.16f));
+            } else {
+                // Orbit the camera around the scene target; do not rotate the world geometry.
+                cameraAzimuth -= dx * CAMERA_DRAG_X;
+                cameraElevation = clamp(cameraElevation - dy * CAMERA_DRAG_Y,
+                        CAMERA_MIN_ELEVATION, CAMERA_MAX_ELEVATION);
+            }
+        }
+
+        void setInertia(float velocityX, float velocityY, boolean player) {
+            if (player) {
+                playerInertiaYaw = clamp(velocityX * 0.75f, -180f, 180f);
+            } else {
+                // Keep release momentum small and bounded to prevent the lobby from spinning away.
+                cameraVelocityAzimuth = clamp(-velocityX * CAMERA_DRAG_X, -0.85f, 0.85f);
+                cameraVelocityElevation = clamp(-velocityY * CAMERA_DRAG_Y, -0.48f, 0.48f);
+            }
+        }
+
+        void stopInertia() {
+            cameraVelocityAzimuth = 0f;
+            cameraVelocityElevation = 0f;
+            playerInertiaYaw = 0f;
+        }
+
+        void zoom(float factor) {
+            if (Float.isNaN(factor) || Float.isInfinite(factor) || factor <= 0f) return;
+            // Pinch changes camera distance, not the size of the player model.
+            cameraZoom = clamp(cameraZoom * factor, 0.80f, 1.28f);
+        }
+
+        private static float clamp(float value, float minimum, float maximum) {
+            return Math.max(minimum, Math.min(maximum, value));
+        }
+
+        private void updateCameraView() {
+            float distance = baseCameraDistance / cameraZoom;
+            float horizontal = (float) Math.cos(cameraElevation) * distance;
+            float cameraX = horizontal * (float) Math.sin(cameraAzimuth);
+            float cameraY = 1.73f + distance * (float) Math.sin(cameraElevation);
+            float cameraZ = horizontal * (float) Math.cos(cameraAzimuth);
+            Matrix.setLookAtM(view, 0,
+                    cameraX, cameraY, cameraZ,
+                    0f, 1.73f, 0f,
+                    0f, 1f, 0f);
         }
 
         boolean hitCharacter(float x, float y, int width, int height) {
             if (width <= 0 || height <= 0) return false;
-            float[] rotation = new float[16], vpLocal = new float[16], wvp = new float[16];
+            float[] vpLocal = new float[16], avatarModel = new float[16], wvp = new float[16];
             float[] point = new float[4], clip = new float[4];
-            buildWorldRotation(rotation);
             Matrix.multiplyMM(vpLocal, 0, projection, 0, view, 0);
-            Matrix.multiplyMM(wvp, 0, vpLocal, 0, rotation, 0);
 
-            // Project the real avatar bounds instead of treating the whole screen centre as the player.
+            // Match the avatar's exact model transform so its visible bounds receive the drag.
+            Matrix.setIdentityM(avatarModel, 0);
+            Matrix.translateM(avatarModel, 0, 0f, 0.97f, 0f);
+            Matrix.rotateM(avatarModel, 0, pitch, 1f, 0f, 0f);
+            Matrix.rotateM(avatarModel, 0, playerYaw, 0f, 1f, 0f);
+            Matrix.scaleM(avatarModel, 0, 1.50f, 1.50f, 1.50f);
+            Matrix.multiplyMM(wvp, 0, vpLocal, 0, avatarModel, 0);
+
             float minX = Float.MAX_VALUE, minY = Float.MAX_VALUE;
             float maxX = -Float.MAX_VALUE, maxY = -Float.MAX_VALUE;
-            final float[] xs = {-0.78f, 0.78f};
-            final float[] ys = {-0.70f, 2.25f};
-            final float[] zs = {-0.42f, 0.42f};
+            final float[] xs = {-0.52f, 0.52f};
+            final float[] ys = {-0.98f, 0.98f};
+            final float[] zs = {-0.28f, 0.28f};
             for (float bx : xs) for (float by : ys) for (float bz : zs) {
                 point[0] = bx; point[1] = by; point[2] = bz; point[3] = 1f;
                 Matrix.multiplyMV(clip, 0, wvp, 0, point, 0);
@@ -227,10 +331,8 @@ public final class Cosmetic3DPreviewView extends GLSurfaceView {
 
         int hitStation(float x, float y, int width, int height) {
             if (width <= 0 || height <= 0) return -1;
-            float[] rotation = new float[16], vpLocal = new float[16];
-            float[] stationModel = new float[16], combined = new float[16], wvp = new float[16];
+            float[] vpLocal = new float[16], stationModel = new float[16], wvp = new float[16];
             float[] point = new float[4], clip = new float[4];
-            buildWorldRotation(rotation);
             Matrix.multiplyMM(vpLocal, 0, projection, 0, view, 0);
 
             int best = -1;
@@ -242,8 +344,7 @@ public final class Cosmetic3DPreviewView extends GLSurfaceView {
                 Matrix.rotateM(stationModel, 0, STATION_YAWS[i], 0f, 1f, 0f);
                 Matrix.rotateM(stationModel, 0, STATION_PITCH, 1f, 0f, 0f);
                 Matrix.translateM(stationModel, 0, 0f, 0f, 0.145f);
-                Matrix.multiplyMM(combined, 0, rotation, 0, stationModel, 0);
-                Matrix.multiplyMM(wvp, 0, vpLocal, 0, combined, 0);
+                Matrix.multiplyMM(wvp, 0, vpLocal, 0, stationModel, 0);
 
                 float minX = Float.MAX_VALUE, minY = Float.MAX_VALUE;
                 float maxX = -Float.MAX_VALUE, maxY = -Float.MAX_VALUE;
@@ -331,15 +432,8 @@ public final class Cosmetic3DPreviewView extends GLSurfaceView {
             float aspect = width / (float) Math.max(1, height);
             Matrix.perspectiveM(projection, 0, 42f, aspect, 0.1f, 120f);
             // Same perspective framing as the reference: wider devices keep the four outer boards visible.
-            float distance = Math.max(15f, 24f / Math.max(0.45f, aspect));
-            float targetY = 1.73f;
-            float targetZ = 0f;
-            float cameraPitch = 0.18f;
-            Matrix.setLookAtM(view, 0,
-                    0f,
-                    targetY + (float) Math.sin(cameraPitch) * distance,
-                    targetZ + (float) Math.cos(cameraPitch) * distance,
-                    0f, targetY, targetZ, 0f, 1f, 0f);
+            baseCameraDistance = Math.max(15f, 24f / Math.max(0.45f, aspect));
+            updateCameraView();
         }
 
         @Override public void onDrawFrame(GL10 gl) {
@@ -352,15 +446,24 @@ public final class Cosmetic3DPreviewView extends GLSurfaceView {
             idleTime += dt;
             if (dt > 0.048f) slowFrameCount = Math.min(12, slowFrameCount + 1);
             else slowFrameCount = Math.max(0, slowFrameCount - 1);
-            worldYaw += worldInertiaYaw * dt;
+            cameraAzimuth += cameraVelocityAzimuth * dt;
+            cameraElevation = clamp(cameraElevation + cameraVelocityElevation * dt,
+                    CAMERA_MIN_ELEVATION, CAMERA_MAX_ELEVATION);
             playerYaw += playerInertiaYaw * dt;
-            worldInertiaYaw *= (float) Math.pow(0.10f, dt);
-            playerInertiaYaw *= (float) Math.pow(0.10f, dt);
-            if (Math.abs(worldInertiaYaw) < 0.35f) worldInertiaYaw = 0f;
-            if (Math.abs(playerInertiaYaw) < 0.35f) playerInertiaYaw = 0f;
+
+            float damping = (float) Math.pow(CAMERA_DAMPING, dt);
+            cameraVelocityAzimuth *= damping;
+            cameraVelocityElevation *= damping;
+            playerInertiaYaw *= damping;
+            if (Math.abs(cameraVelocityAzimuth) < 0.0025f) cameraVelocityAzimuth = 0f;
+            if (Math.abs(cameraVelocityElevation) < 0.0025f) cameraVelocityElevation = 0f;
+            if (Math.abs(playerInertiaYaw) < 0.45f) playerInertiaYaw = 0f;
+
+            if (cameraAzimuth > Math.PI) cameraAzimuth -= (float) (Math.PI * 2.0);
+            else if (cameraAzimuth < -Math.PI) cameraAzimuth += (float) (Math.PI * 2.0);
+            updateCameraView();
+
             Matrix.setIdentityM(worldModel, 0);
-            Matrix.rotateM(worldModel, 0, worldYaw, 0f, 1f, 0f);
-            Matrix.rotateM(worldModel, 0, worldPitch, 1f, 0f, 0f);
             Matrix.multiplyMM(vp, 0, projection, 0, view, 0);
             Matrix.multiplyMM(worldMvp, 0, vp, 0, worldModel, 0);
             drawSky();
@@ -383,7 +486,7 @@ public final class Cosmetic3DPreviewView extends GLSurfaceView {
                     0.97f + 0.012f * (float) Math.sin(idleTime * 1.15f), 0f);
             Matrix.rotateM(model, 0, pitch, 1f, 0f, 0f);
             Matrix.rotateM(model, 0, playerYaw, 0f, 1f, 0f);
-            Matrix.scaleM(model, 0, 1.50f * zoom, 1.50f * zoom, 1.50f * zoom);
+            Matrix.scaleM(model, 0, 1.50f, 1.50f, 1.50f);
             Matrix.multiplyMM(panelModel, 0, worldModel, 0, model, 0);
             Matrix.multiplyMM(mvp, 0, vp, 0, panelModel, 0);
             GLES20.glUniformMatrix4fv(mvpHandle, 1, false, mvp, 0);
