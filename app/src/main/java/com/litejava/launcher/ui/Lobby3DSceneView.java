@@ -1547,21 +1547,35 @@ public final class Lobby3DSceneView extends GLSurfaceView {
             GLES20.glDisable(GLES20.GL_CULL_FACE);
             GLES20.glDepthMask(false);
             for (float[] tree : trees) {
-                float x = tree[0] + 1.10f;
-                float z = tree[1] - 1.95f;
-                Matrix.setIdentityM(tempModel,0);
-                Matrix.translateM(tempModel,0,x,valleyHeight(x,z)+0.018f,z);
-                Matrix.rotateM(tempModel,0,-90f,1f,0f,0f);
-                Matrix.scaleM(tempModel,0,tree[2]*1.85f,tree[2]*3.2f,1f);
-                Matrix.multiplyMM(combinedModel,0,worldModel,0,tempModel,0);
-                Matrix.multiplyMM(mvp,0,vp,0,combinedModel,0);
-                drawSoftQuad(mvp,0.028f,0.030f,0.045f,0.30f);
+                float x = tree[0], z = tree[1], scale = tree[2];
+                // Narrow trunk shadow, then several overlapping crown lobes. Each lobe
+                // uses a feathered radial shader so the silhouette fades into the grass
+                // instead of looking like a hard black decal.
+                drawGroundShadowBlob(x + 0.45f*scale, z - 0.92f*scale,
+                        0.20f*scale, 0.78f*scale, 0.24f);
+                drawGroundShadowBlob(x + 0.95f*scale, z - 2.12f*scale,
+                        0.76f*scale, 1.06f*scale, 0.27f);
+                drawGroundShadowBlob(x + 0.30f*scale, z - 2.52f*scale,
+                        0.66f*scale, 0.82f*scale, 0.22f);
+                drawGroundShadowBlob(x + 1.72f*scale, z - 2.38f*scale,
+                        0.62f*scale, 0.86f*scale, 0.23f);
             }
             GLES20.glDepthMask(true);
             GLES20.glEnable(GLES20.GL_CULL_FACE);
         }
 
-        private void drawHeroCharacter() {
+        private void drawGroundShadowBlob(float x, float z, float radiusX,
+                                          float radiusZ, float alpha) {
+            Matrix.setIdentityM(tempModel, 0);
+            Matrix.translateM(tempModel, 0, x, valleyHeight(x,z) + 0.020f, z);
+            Matrix.rotateM(tempModel, 0, -90f, 1f, 0f, 0f);
+            Matrix.scaleM(tempModel, 0, radiusX, radiusZ, 1f);
+            Matrix.multiplyMM(combinedModel, 0, worldModel, 0, tempModel, 0);
+            Matrix.multiplyMM(mvp, 0, vp, 0, combinedModel, 0);
+            drawSoftQuad(mvp, 0.026f, 0.028f, 0.040f, alpha);
+        }
+
+                private void drawHeroCharacter() {
             Bitmap image = bitmap;
             if (image == null || image.isRecycled()) return;
             if (uploadedSkin != image) {
