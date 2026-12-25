@@ -197,7 +197,7 @@ public final class Cosmetic3DPreviewView extends GLSurfaceView {
                 "precision mediump float; uniform float uLightEnabled; "
                 + "varying vec4 vColor; varying vec3 vNormal; "
                 + "void main(){vec3 n=normalize(vNormal); "
-                + "vec3 sun=normalize(vec3(-0.48,0.82,0.31)); "
+                + "vec3 sun=normalize(vec3(-0.38,0.78,-0.50)); "
                 + "float diffuse=max(dot(n,sun),0.0); "
                 + "float hemi=0.5+0.5*max(n.y,0.0); "
                 + "float light=mix(1.0,0.34+0.72*diffuse+0.12*hemi,uLightEnabled); "
@@ -813,7 +813,7 @@ public final class Cosmetic3DPreviewView extends GLSurfaceView {
                 float x0=cx+(float)Math.cos(a0)*radius,y0=cy+(float)Math.sin(a0)*radius;
                 float x1=cx+(float)Math.cos(a1)*radius,y1=cy+(float)Math.sin(a1)*radius;
                 colorTriangle(data,cx,cy,cz,x0,y0,cz,x1,y1,cz,
-                        1f,0.52f,0.30f,0f,1f,0.57f,0.32f,0.16f,1f,0.72f,0.43f,0f);
+                        1f,0.62f,0.37f,0.24f,1f,0.57f,0.32f,0f,1f,0.72f,0.43f,0f);
             }
             cube(data,cx,cy,cz+0.06f,2.25f,2.25f,0.10f,1f,0.78f,0.54f);
             sunBuffer=toBuffer(data);
@@ -939,13 +939,14 @@ public final class Cosmetic3DPreviewView extends GLSurfaceView {
         private void buildShadows() {
             List<Float> data=new ArrayList<>();
             softShadow(data,0f,terrainHeight(0f,0.08f)+0.012f,0.08f,0.88f,0.62f);
-            softShadow(data,0f,terrainHeight(0f,1.15f)+0.012f,1.15f,0.72f,1.65f);
+            softShadow(data,0.62f,terrainHeight(0.62f,1.15f)+0.012f,1.15f,0.72f,1.65f);
             float[][] trees={{-5.7f,-1.09f,-1.3f},{5.1f,-1.09f,-2f},
                     {-8.8f,-1.09f,-5.5f},{9f,-1.09f,-6f},
                     {-14f,-1.09f,2.2f},{14.5f,-1.09f,2.8f},
                     {-16.5f,-1.09f,-9f},{16.5f,-1.09f,-10f}};
-            for(float[] tree:trees)softShadow(data,tree[0],terrainHeight(tree[0],tree[2])+0.012f,
-                    tree[2],1.3f,0.9f);
+            for(float[] tree:trees)softShadow(data,tree[0]+0.85f,
+                    terrainHeight(tree[0]+0.85f,tree[2]+1.10f)+0.012f,
+                    tree[2]+1.10f,1.15f,1.65f);
             shadowBuffer=toBuffer(data);
             shadowVertices=data.size()/10;
         }
