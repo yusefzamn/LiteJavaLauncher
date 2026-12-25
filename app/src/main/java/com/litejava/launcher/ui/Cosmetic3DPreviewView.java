@@ -78,9 +78,8 @@ public final class Cosmetic3DPreviewView extends GLSurfaceView {
         if (action == MotionEvent.ACTION_DOWN) {
             lastX = event.getX(); lastY = event.getY();
             touchDownX = lastX; touchDownY = lastY;
-            touchStartedOnCharacter = lastX > getWidth() * 0.36f
-                    && lastX < getWidth() * 0.64f && lastY > getHeight() * 0.12f
-                    && lastY < getHeight() * 0.90f;
+            touchStartedOnCharacter = renderer.hitCharacter(
+                    lastX, lastY, getWidth(), getHeight());
             previousMoveNs = android.os.SystemClock.elapsedRealtimeNanos();
             if (getParent() != null) getParent().requestDisallowInterceptTouchEvent(true);
             return true;
@@ -191,30 +190,83 @@ public final class Cosmetic3DPreviewView extends GLSurfaceView {
         }
         void zoom(float factor) { zoom = Math.max(0.88f, Math.min(1.15f, zoom * factor)); }
 
-        int hitStation(float x, float y, int width, int height) {
-            if (width <= 0 || height <= 0) return -1;
-            float[] rotation = new float[16], viewProjection = new float[16];
-            float[] worldViewProjection = new float[16], point = new float[4], clip = new float[4];
+        private void buildWorldRotation(float[] rotation) {
             Matrix.setIdentityM(rotation, 0);
             Matrix.rotateM(rotation, 0, worldYaw, 0f, 1f, 0f);
             Matrix.rotateM(rotation, 0, worldPitch, 1f, 0f, 0f);
-            Matrix.multiplyMM(viewProjection, 0, projection, 0, view, 0);
-            Matrix.multiplyMM(worldViewProjection, 0, viewProjection, 0, rotation, 0);
-            int best = -1;
-            float bestDistance = Float.MAX_VALUE;
-            for (int i = 0; i < 4; i++) {
-                point[0] = STATION_POSITIONS[i][0];
-                point[1] = STATION_POSITIONS[i][1];
-                point[2] = STATION_POSITIONS[i][2];
-                point[3] = 1f;
-                Matrix.multiplyMV(clip, 0, worldViewProjection, 0, point, 0);
+        }
+
+        int hitCharacter(float x, float y, int width, int height) {
+            if (width <= 0 || height <= 0) return false;
+            float[] rotation = new float[16], vpLocal = new float[16], wvp = new float[16];
+            float[] point = new float[4], clip = new float[4];
+            buildWorldRotation(rotation);
+            Matrix.multiplyMM(vpLocal, 0, projection, 0, view, 0);
+            Matrix.multiplyMM(wvp, 0, vpLocal, 0, rotation, 0);
+
+            // Project the real avatar bounds instead of treating the whole screen centre as the player.
+            float minX = Float.MAX_VALUE, minY = Float.MAX_VALUE;
+            float maxX = -Float.MAX_VALUE, maxY = -Float.MAX_VALUE;
+            final float[] xs = {-0.78f, 0.78f};
+            final float[] ys = {-0.70f, 2.25f};
+            final float[] zs = {-0.42f, 0.42f};
+            for (float bx : xs) for (float by : ys) for (float bz : zs) {
+                point[0] = bx; point[1] = by; point[2] = bz; point[3] = 1f;
+                Matrix.multiplyMV(clip, 0, wvp, 0, point, 0);
                 if (clip[3] <= 0.01f) continue;
                 float sx = (clip[0] / clip[3] + 1f) * 0.5f * width;
                 float sy = (1f - clip[1] / clip[3]) * 0.5f * height;
-                float dx = (x - sx) / (width * 0.12f);
-                float dy = (y - sy) / (height * 0.18f);
+                minX = Math.min(minX, sx); maxX = Math.max(maxX, sx);
+                minY = Math.min(minY, sy); maxY = Math.max(maxY, sy);
+            }
+            if (minX == Float.MAX_VALUE) return false;
+            float padX = width * 0.012f, padY = height * 0.012f;
+            return x >= minX - padX && x <= maxX + padX
+                    && y >= minY - padY && y <= maxY + padY;
+        }
+
+        int hitStation(float x, float y, int width, int height) {
+            if (width <= 0 || height <= 0) return -1;
+            float[] rotation = new float[16], vpLocal = new float[16];
+            float[] stationModel = new float[16], combined = new float[16], wvp = new float[16];
+            float[] point = new float[4], clip = new float[4];
+            buildWorldRotation(rotation);
+            Matrix.multiplyMM(vpLocal, 0, projection, 0, view, 0);
+
+            int best = -1;
+            float bestDistance = Float.MAX_VALUE;
+            for (int i = 0; i < 4; i++) {
+                Matrix.setIdentityM(stationModel, 0);
+                Matrix.translateM(stationModel, 0, STATION_POSITIONS[i][0],
+                        STATION_POSITIONS[i][1], STATION_POSITIONS[i][2]);
+                Matrix.rotateM(stationModel, 0, STATION_YAWS[i], 0f, 1f, 0f);
+                Matrix.rotateM(stationModel, 0, STATION_PITCH, 1f, 0f, 0f);
+                Matrix.translateM(stationModel, 0, 0f, 0f, 0.145f);
+                Matrix.multiplyMM(combined, 0, rotation, 0, stationModel, 0);
+                Matrix.multiplyMM(wvp, 0, vpLocal, 0, combined, 0);
+
+                float minX = Float.MAX_VALUE, minY = Float.MAX_VALUE;
+                float maxX = -Float.MAX_VALUE, maxY = -Float.MAX_VALUE;
+                final float[] xs = {-1.475f, 1.475f};
+                final float[] ys = {-2.19f, 2.19f};
+                for (float bx : xs) for (float by : ys) {
+                    point[0] = bx; point[1] = by; point[2] = 0f; point[3] = 1f;
+                    Matrix.multiplyMV(clip, 0, wvp, 0, point, 0);
+                    if (clip[3] <= 0.01f) continue;
+                    float sx = (clip[0] / clip[3] + 1f) * 0.5f * width;
+                    float sy = (1f - clip[1] / clip[3]) * 0.5f * height;
+                    minX = Math.min(minX, sx); maxX = Math.max(maxX, sx);
+                    minY = Math.min(minY, sy); maxY = Math.max(maxY, sy);
+                }
+                if (minX == Float.MAX_VALUE) continue;
+                float padX = width * 0.008f, padY = height * 0.008f;
+                if (x < minX - padX || x > maxX + padX
+                        || y < minY - padY || y > maxY + padY) continue;
+                float cx = (minX + maxX) * 0.5f, cy = (minY + maxY) * 0.5f;
+                float dx = (x - cx) / Math.max(1f, maxX - minX);
+                float dy = (y - cy) / Math.max(1f, maxY - minY);
                 float distance = dx * dx + dy * dy;
-                if (distance < bestDistance && distance <= 2.0f) {
+                if (distance < bestDistance) {
                     bestDistance = distance;
                     best = i;
                 }
