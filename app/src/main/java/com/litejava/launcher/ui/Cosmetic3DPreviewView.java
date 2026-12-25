@@ -450,11 +450,11 @@ public final class Cosmetic3DPreviewView extends GLSurfaceView {
 
         private float[] sunsetColor(float t) {
             final float[][] stops = {
-                {0.88f, 0.43f, 0.30f}, // warm horizon
-                {0.61f, 0.31f, 0.40f}, // muted rose
-                {0.36f, 0.24f, 0.48f}, // dusk violet
-                {0.18f, 0.19f, 0.37f}, // deep blue-violet
-                {0.07f, 0.10f, 0.20f}  // midnight zenith
+                {1.00f, 0.75f, 0.46f}, // warm golden horizon from the reference
+                {0.90f, 0.31f, 0.62f}, // vivid rose-pink
+                {0.67f, 0.23f, 0.62f}, // saturated magenta violet
+                {0.36f, 0.21f, 0.58f}, // twilight violet
+                {0.17f, 0.10f, 0.44f}  // deep purple zenith
             };
             float scaled = Math.max(0f, Math.min(0.9999f, t)) * (stops.length - 1);
             int index = (int) scaled;
@@ -692,15 +692,38 @@ public final class Cosmetic3DPreviewView extends GLSurfaceView {
 
         private void voxelTree(List<Float> out,float x,float y,float z,float s,
                                float leafR,float leafG,float leafB) {
-            cube(out,x,y+0.43f*s,z,0.19f*s,0.88f*s,0.19f*s,0.34f,0.22f,0.13f);
-            cube(out,x,y+0.78f*s,z,0.92f*s,0.42f*s,0.88f*s,
-                    leafR*0.78f,leafG*0.78f,leafB*0.78f);
-            cube(out,x-0.24f*s,y+0.98f*s,z+0.04f*s,0.62f*s,0.42f*s,0.64f*s,
-                    leafR,leafG,leafB);
-            cube(out,x+0.20f*s,y+1.08f*s,z-0.04f*s,0.60f*s,0.48f*s,0.60f*s,
-                    Math.min(1f,leafR*1.18f),Math.min(1f,leafG*1.12f),Math.min(1f,leafB*1.15f));
-            cube(out,x+0.03f*s,y+1.36f*s,z,0.42f*s,0.30f*s,0.42f,
-                    Math.min(1f,leafR*1.30f),Math.min(1f,leafG*1.22f),Math.min(1f,leafB*1.28f));
+            // Square trunk and short branches remain visible through the block canopy.
+            cube(out,x,y+0.52f*s,z,0.20f*s,1.04f*s,0.20f*s,0.34f,0.22f,0.13f);
+            cube(out,x-0.28f*s,y+0.82f*s,z,0.62f*s,0.16f*s,0.18f*s,0.34f,0.22f,0.13f);
+            cube(out,x+0.24f*s,y+1.02f*s,z+0.12f*s,0.18f*s,0.16f*s,0.58f*s,0.34f,0.22f,0.13f);
+
+            // Three stepped, irregular voxel layers create a dense rounded crown like the reference.
+            final int[] radii = {2, 3, 2};
+            final float[] heights = {0.86f, 1.18f, 1.50f};
+            final float spacing = 0.48f * s;
+            final float block = 0.53f * s;
+            for (int layer=0; layer<3; layer++) {
+                int radius = radii[layer];
+                for (int ix=-radius; ix<=radius; ix++) {
+                    for (int iz=-radius; iz<=radius; iz++) {
+                        float ellipse = ix*ix + iz*iz*1.10f;
+                        if (ellipse > radius*radius + 0.75f) continue;
+                        // Leave a few gaps to make the foliage silhouette less like one solid cube.
+                        int hash = Math.abs(ix*17 + iz*11 + layer*7);
+                        if (hash % 13 == 0) continue;
+                        float shade = 0.86f + (hash % 5) * 0.045f;
+                        float px = x + ix*spacing + ((layer + iz) % 2) * 0.08f*s;
+                        float pz = z + iz*spacing;
+                        cube(out,px,y+heights[layer]*s,pz,block,block,block,
+                                Math.min(1f,leafR*shade),Math.min(1f,leafG*shade),
+                                Math.min(1f,leafB*shade));
+                    }
+                }
+            }
+            // A small crown block breaks the top silhouette into a natural voxel shape.
+            cube(out,x+0.12f*s,y+1.83f*s,z-0.05f*s,0.62f*s,0.48f*s,0.62f*s,
+                    Math.min(1f,leafR*1.16f),Math.min(1f,leafG*1.12f),
+                    Math.min(1f,leafB*1.16f));
         }
 
         private void pillar(List<Float> out,float x,float y,float z,float s) {
