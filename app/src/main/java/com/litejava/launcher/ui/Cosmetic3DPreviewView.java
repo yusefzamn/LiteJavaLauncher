@@ -200,7 +200,7 @@ public final class Cosmetic3DPreviewView extends GLSurfaceView {
                 "precision mediump float; uniform float uLightEnabled; "
                 + "varying vec4 vColor; varying vec3 vNormal; varying float vFogFactor; "
                 + "void main(){vec3 n=normalize(vNormal); "
-                + "vec3 sun=normalize(vec3(-0.48,0.72,-0.50)); "
+                + "vec3 sun=normalize(vec3(-0.24,0.30,-0.93)); "
                 + "float diffuse=max(dot(n,sun),0.0); "
                 + "float hemi=0.5+0.5*max(n.y,0.0); "
                 + "float light=0.56+0.38*diffuse+0.12*hemi; "
@@ -1046,23 +1046,33 @@ public final class Cosmetic3DPreviewView extends GLSurfaceView {
                     {-8.8f,-1.09f,-5.5f},{9f,-1.09f,-6f},
                     {-14f,-1.09f,2.2f},{14.5f,-1.09f,2.8f},
                     {-16.5f,-1.09f,-9f},{16.5f,-1.09f,-10f}};
-            for(float[] tree:trees)softShadow(data,tree[0]+0.85f,
-                    terrainHeight(tree[0]+0.85f,tree[2]+1.10f)+0.012f,
-                    tree[2]+1.10f,1.15f,1.65f);
+            for(float[] tree:trees) {
+                float castX=tree[0]+1.12f,castZ=tree[2]+1.72f;
+                softShadow(data,castX,terrainHeight(castX,castZ)+0.020f,
+                        castZ,1.28f,2.35f);
+                float trunkX=tree[0]+0.48f,trunkZ=tree[2]+0.72f;
+                softShadow(data,trunkX,terrainHeight(trunkX,trunkZ)+0.018f,
+                        trunkZ,0.34f,1.35f);
+            }
             shadowBuffer=toBuffer(data);
             shadowVertices=data.size()/10;
         }
 
         private void softShadow(List<Float> out,float cx,float y,float cz,float rx,float rz) {
-            final int segments=40;
+            final int segments=48;
+            float centerY=Math.max(y,terrainHeight(cx,cz)+0.018f);
             for(int i=0;i<segments;i++){
                 float a0=(float)(Math.PI*2.0*i/segments),a1=(float)(Math.PI*2.0*(i+1)/segments);
                 float x0=cx+(float)Math.cos(a0)*rx,z0=cz+(float)Math.sin(a0)*rz;
                 float x1=cx+(float)Math.cos(a1)*rx,z1=cz+(float)Math.sin(a1)*rz;
-                colorTriangle(out,cx,y,cz,x0,y,z0,x1,y,z1,
-                        0.025f,0.030f,0.050f,0.23f,
-                        0.025f,0.030f,0.050f,0f,
-                        0.025f,0.030f,0.050f,0f);
+                // Conform every rim vertex to the actual terrain height. This prevents
+                // the shadow from sinking into slopes or hovering above the valley floor.
+                float y0=terrainHeight(x0,z0)+0.018f;
+                float y1=terrainHeight(x1,z1)+0.018f;
+                colorTriangle(out,cx,centerY,cz,x0,y0,z0,x1,y1,z1,
+                        0.018f,0.022f,0.040f,0.29f,
+                        0.018f,0.022f,0.040f,0f,
+                        0.018f,0.022f,0.040f,0f);
             }
         }
 
