@@ -119,6 +119,15 @@
                     android:padding="10dp"
                     android:background="@drawable/bg_lobby_card"
                     android:elevation="14dp">
+                    <TextView
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:text="الإصدار والسيرفر"
+                        android:textColor="#F1E9FF"
+                        android:textSize="13sp"
+                        android:textStyle="bold"
+                        android:gravity="left"
+                        android:layout_marginBottom="6dp" />
                     <LinearLayout
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
