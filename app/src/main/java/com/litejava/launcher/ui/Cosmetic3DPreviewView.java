@@ -342,7 +342,7 @@ public final class Cosmetic3DPreviewView extends GLSurfaceView {
 
             // Match the avatar's exact model transform so its visible bounds receive the drag.
             Matrix.setIdentityM(avatarModel, 0);
-            Matrix.translateM(avatarModel, 0, 0f, terrainHeight(0f, 0f) + 1.862f, 0f);
+            Matrix.translateM(avatarModel, 0, -3.2f, terrainHeight(-3.2f, 0f) + 1.862f, 0f);
             Matrix.rotateM(avatarModel, 0, pitch, 1f, 0f, 0f);
             Matrix.rotateM(avatarModel, 0, playerYaw, 0f, 1f, 0f);
             Matrix.scaleM(avatarModel, 0, 1.90f, 1.90f, 1.90f);
@@ -509,8 +509,10 @@ public final class Cosmetic3DPreviewView extends GLSurfaceView {
             Matrix.multiplyMM(vp, 0, projection, 0, view, 0);
             Matrix.multiplyMM(worldMvp, 0, vp, 0, worldModel, 0);
             drawSky();
-            drawSun();
             drawWorld();
+            // Render the sun against the completed depth buffer: foreground ridges occlude it,
+            // while open sky remains visible and the soft halo blends over the scene.
+            drawSun();
             if (effectsEnabled) drawEffects();
             if (shadowsEnabled) drawShadows();
             Bitmap image = bitmap;
@@ -525,7 +527,7 @@ public final class Cosmetic3DPreviewView extends GLSurfaceView {
             GLES20.glUseProgram(program);
             Matrix.setIdentityM(model, 0);
             // Keep the avatar rigid and still while the camera moves around it.
-            Matrix.translateM(model, 0, 0f, terrainHeight(0f, 0f) + 1.862f, 0f);
+            Matrix.translateM(model, 0, -3.2f, terrainHeight(-3.2f, 0f) + 1.862f, 0f);
             Matrix.rotateM(model, 0, pitch, 1f, 0f, 0f);
             Matrix.rotateM(model, 0, playerYaw, 0f, 1f, 0f);
             Matrix.scaleM(model, 0, 1.90f, 1.90f, 1.90f);
@@ -882,7 +884,7 @@ public final class Cosmetic3DPreviewView extends GLSurfaceView {
             List<Float> data=new ArrayList<>();
             // Put the sun in front of the distant ridge line and add two translucent
             // atmospheric halos, so it reads as a glowing sun rather than a flat disc.
-            float cx=-10.2f,cy=10.1f,cz=-29.5f;
+            float cx=-10.2f,cy=10.1f,cz=-38.5f;
             final int segments=72;
             float[] radii={8.4f,5.3f};
             float[] centers={0.12f,0.22f};
@@ -1037,8 +1039,8 @@ public final class Cosmetic3DPreviewView extends GLSurfaceView {
 
         private void buildShadows() {
             List<Float> data=new ArrayList<>();
-            softShadow(data,0f,terrainHeight(0f,0.08f)+0.014f,0.08f,1.02f,0.68f);
-            softShadow(data,0.72f,terrainHeight(0.72f,1.05f)+0.016f,1.05f,1.28f,0.48f);
+            softShadow(data,-3.2f,terrainHeight(-3.2f,0.08f)+0.014f,0.08f,1.02f,0.68f);
+            softShadow(data,-2.35f,terrainHeight(-2.35f,1.05f)+0.016f,1.05f,1.28f,0.48f);
             softShadow(data,0.62f,terrainHeight(0.62f,1.15f)+0.012f,1.15f,0.72f,1.65f);
             float[][] trees={{-5.7f,-1.09f,-1.3f},{5.1f,-1.09f,-2f},
                     {-8.8f,-1.09f,-5.5f},{9f,-1.09f,-6f},
