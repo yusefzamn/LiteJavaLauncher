@@ -600,72 +600,114 @@ public class MainActivity extends Activity {
     }
 
     private Bitmap createLobbyStationBitmap(String english, String arabic, File[] entries, int index) {
-        final int width = 320, height = 220;
+        // Portrait texture for a proper 3D stone menu board, matching the supplied Three.js reference.
+        final int width = 512, height = 760;
         Bitmap bitmap = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888);
         android.graphics.Canvas canvas = new android.graphics.Canvas(bitmap);
-        android.graphics.Paint paint = new android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG);
-        int[] accents = {0xFF8AF0B0, 0xFFC39BFF, 0xFF91DFFF, 0xFFFFC878};
+        android.graphics.Paint paint = new android.graphics.Paint(
+                android.graphics.Paint.ANTI_ALIAS_FLAG | android.graphics.Paint.FILTER_BITMAP_FLAG);
+        int[] accents = {0xFFFFB34F, 0xFFC18BFF, 0xFF68DBA0, 0xFF55BFFF};
         int accent = accents[Math.max(0, Math.min(3, index))];
 
-        // Opaque slate/indigo face so the cards remain readable against the bright sunset.
         paint.setShader(new android.graphics.LinearGradient(0, 0, width, height,
-                new int[] {0xFF526985, 0xFF30445F, 0xFF3D4169},
+                new int[] {0xFF242337, 0xFF34364D, 0xFF24283B},
                 null, android.graphics.Shader.TileMode.CLAMP));
-        canvas.drawRoundRect(new android.graphics.RectF(3, 3, width - 3, height - 3),
-                22, 22, paint);
+        canvas.drawRect(0, 0, width, height, paint);
         paint.setShader(null);
 
-        paint.setStyle(android.graphics.Paint.Style.FILL);
-        paint.setColor(0x663A244E);
-        canvas.drawRoundRect(new android.graphics.RectF(12, 12, width - 12, 76),
+        // A restrained stone border, inset bevel and corner rivets.
+        paint.setColor(0xFF65647A);
+        canvas.drawRoundRect(new android.graphics.RectF(3, 3, width - 3, height - 3),
+                20, 20, paint);
+        paint.setColor(0xFF25263A);
+        canvas.drawRoundRect(new android.graphics.RectF(13, 13, width - 13, height - 13),
                 15, 15, paint);
         paint.setColor(accent);
-        canvas.drawCircle(width / 2f, 43f, 25f, paint);
-        paint.setColor(0xFF24334A);
-        paint.setTypeface(android.graphics.Typeface.create("sans-serif", android.graphics.Typeface.BOLD));
-        paint.setTextAlign(android.graphics.Paint.Align.CENTER);
-        paint.setTextSize(29f);
-        String[] glyphs = {"M", "S", "R", "W"};
-        canvas.drawText(glyphs[Math.max(0, Math.min(3, index))], width / 2f, 53f, paint);
-
-        paint.setColor(accent);
-        paint.setStyle(android.graphics.Paint.Style.STROKE);
-        paint.setStrokeWidth(5f);
-        canvas.drawRoundRect(new android.graphics.RectF(4, 4, width - 4, height - 4),
-                20, 20, paint);
-        paint.setStyle(android.graphics.Paint.Style.FILL);
-        paint.setTypeface(android.graphics.Typeface.create("sans-serif", android.graphics.Typeface.BOLD));
-        paint.setTextAlign(android.graphics.Paint.Align.CENTER);
-        paint.setColor(0xFFFFFFFF);
-        paint.setTextSize(english.length() > 12 ? 20f : 26f);
-        canvas.drawText(english, width / 2f, 105f, paint);
-        paint.setTextSize(21f);
-        paint.setColor(0xFFE9E2FF);
-        canvas.drawText(arabic, width / 2f, 133f, paint);
-        paint.setTextSize(18f);
-        paint.setColor(0xFFFFFFFF);
-        canvas.drawText("عدد العناصر: " + entries.length, width / 2f, 159f, paint);
-
-        paint.setTextAlign(android.graphics.Paint.Align.LEFT);
-        paint.setTextSize(12f);
-        paint.setTypeface(android.graphics.Typeface.create("sans-serif", android.graphics.Typeface.NORMAL));
-        paint.setColor(0xFFE0EAF7);
-        if (entries.length == 0) {
-            canvas.drawText("لا توجد ملفات في هذا القسم", 17f, 194f, paint);
-        } else {
-            String first = entries[0].getName();
-            while (paint.measureText(first) > width - 34 && first.length() > 8) {
-                first = first.substring(0, first.length() - 4) + "...";
-            }
-            canvas.drawText(first, 17f, 190f, paint);
-            if (entries.length > 1) {
-                String second = entries[1].getName();
-                while (paint.measureText(second) > width - 34 && second.length() > 8) {
-                    second = second.substring(0, second.length() - 4) + "...";
-                }
-                canvas.drawText(second, 17f, 208f, paint);
-            }
+        canvas.drawRoundRect(new android.graphics.RectF(18, 18, width - 18, 28),
+                5, 5, paint);
+        paint.setColor(0xFF9A98A9);
+        for (int x : new int[] {30, width - 30}) {
+            canvas.drawCircle(x, 48, 6, paint);
+            canvas.drawCircle(x, height - 48, 6, paint);
         }
+
+        // Title panel.
+        paint.setColor(0xFF171A2A);
+        canvas.drawRoundRect(new android.graphics.RectF(28, 45, width - 28, 145),
+                15, 15, paint);
+        paint.setTextAlign(android.graphics.Paint.Align.CENTER);
+        paint.setTypeface(android.graphics.Typeface.create(
+                "sans-serif", android.graphics.Typeface.BOLD));
+        paint.setColor(0xFFFFFFFF);
+        paint.setTextSize(arabic.length() > 13 ? 31f : 36f);
+        canvas.drawText(arabic, width / 2f, 88f, paint);
+        paint.setColor(accent);
+        paint.setTextSize(22f);
+        canvas.drawText(english, width / 2f, 121f, paint);
+        paint.setColor(accent);
+        canvas.drawRect(52, 155, width - 52, 161, paint);
+
+        File[] safeEntries = entries == null ? new File[0] : entries;
+        paint.setColor(0xFFE4E1F3);
+        paint.setTextSize(20f);
+        canvas.drawText("عدد العناصر: " + safeEntries.length, width / 2f, 187f, paint);
+
+        // Four raised-looking rows; the names are taken from this profile's real folders.
+        final int rowTop = 211, rowHeight = 112, rowGap = 12;
+        for (int row = 0; row < 4; row++) {
+            int top = rowTop + row * (rowHeight + rowGap);
+            android.graphics.RectF rect = new android.graphics.RectF(31, top, width - 31, top + rowHeight);
+            paint.setColor(row % 2 == 0 ? 0xFF45465E : 0xFF393B53);
+            canvas.drawRoundRect(rect, 13, 13, paint);
+            paint.setStyle(android.graphics.Paint.Style.STROKE);
+            paint.setStrokeWidth(3f);
+            paint.setColor(0x885C617D);
+            canvas.drawRoundRect(rect, 13, 13, paint);
+            paint.setStyle(android.graphics.Paint.Style.FILL);
+
+            paint.setColor(accent);
+            canvas.drawRoundRect(new android.graphics.RectF(43, top + 18, 52, top + rowHeight - 18),
+                    5, 5, paint);
+            paint.setColor(0xFF202238);
+            canvas.drawCircle(width - 79, top + rowHeight / 2f, 25f, paint);
+            paint.setColor(accent);
+            paint.setTextSize(24f);
+            paint.setTextAlign(android.graphics.Paint.Align.CENTER);
+            canvas.drawText(String.valueOf(row + 1), width - 79, top + rowHeight / 2f + 8f, paint);
+
+            String itemName;
+            if (row < safeEntries.length && safeEntries[row] != null) {
+                itemName = safeEntries[row].getName();
+                int dot = itemName.lastIndexOf('.');
+                if (dot > 0) itemName = itemName.substring(0, dot);
+            } else if (safeEntries.length == 0) {
+                itemName = row == 0 ? "القسم فاضي حاليًا" :
+                        (row == 1 ? "افتح القسم لإضافة ملفات" :
+                        (row == 2 ? "كل نسخة ليها ملفاتها" : "اضغط هنا لفتح المكتبة"));
+            } else if (row == 3 && safeEntries.length > 4) {
+                itemName = "+ " + (safeEntries.length - 3) + " عناصر تانية";
+            } else {
+                itemName = "اضغط لفتح القسم";
+            }
+
+            paint.setTextAlign(android.graphics.Paint.Align.CENTER);
+            paint.setTypeface(android.graphics.Typeface.create(
+                    "sans-serif", android.graphics.Typeface.BOLD));
+            paint.setColor(0xFFFFFFFF);
+            float textSize = itemName.length() > 23 ? 22f : (itemName.length() > 15 ? 26f : 30f);
+            paint.setTextSize(textSize);
+            while (paint.measureText(itemName) > width - 150 && itemName.length() > 9) {
+                itemName = itemName.substring(0, itemName.length() - 4) + "...";
+            }
+            canvas.drawText(itemName, width / 2f - 8f, top + 66f, paint);
+        }
+
+        paint.setTypeface(android.graphics.Typeface.create(
+                "sans-serif", android.graphics.Typeface.NORMAL));
+        paint.setTextAlign(android.graphics.Paint.Align.CENTER);
+        paint.setTextSize(18f);
+        paint.setColor(0xFFBFC5DA);
+        canvas.drawText("اضغط على اللوحة لفتح القسم", width / 2f, 735f, paint);
         return bitmap;
     }
 
