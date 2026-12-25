@@ -486,77 +486,10 @@ public class MainActivity extends Activity {
     }
 
 
-    /** Create a compact 64x64 Minecraft skin atlas for the lobby's 3D avatar. */
-    private Bitmap createLobbyAvatarSkin() {
-        Bitmap skin=Bitmap.createBitmap(64,64,Bitmap.Config.ARGB_8888);
-        android.graphics.Canvas canvas=new android.graphics.Canvas(skin);
-        android.graphics.Paint paint=new android.graphics.Paint();
-        final int hair=0xFF3A241B, hairLight=0xFF513224, face=0xFFD9A47D;
-        final int shadow=0xFFB8795C, jacket=0xFF172638, jacketSide=0xFF233C53;
-        final int cyan=0xFF37C9D6, jeans=0xFF273D69, boot=0xFF172333;
-        // Head base: top, bottom, sides, front and back.
-        skinPatch(canvas,paint,8,0,8,8,hair);
-        skinPatch(canvas,paint,16,0,8,8,face);
-        skinPatch(canvas,paint,0,8,8,8,hairLight);
-        skinPatch(canvas,paint,8,8,8,8,face);
-        skinPatch(canvas,paint,16,8,8,8,hairLight);
-        skinPatch(canvas,paint,24,8,8,8,hair);
-        skinPatch(canvas,paint,8,8,8,2,hair);
-        skinPatch(canvas,paint,10,12,1,1,0xFF203A56);
-        skinPatch(canvas,paint,14,12,1,1,0xFF203A56);
-        skinPatch(canvas,paint,11,14,2,1,shadow);
-        // Hair cap / head overlay.
-        skinPatch(canvas,paint,40,0,8,8,hair);
-        skinPatch(canvas,paint,48,0,8,8,hairLight);
-        skinPatch(canvas,paint,32,8,8,8,hair);
-        skinPatch(canvas,paint,40,8,8,2,hair);
-        skinPatch(canvas,paint,48,8,8,8,hairLight);
-        skinPatch(canvas,paint,56,8,8,8,hair);
-        // Dark jacket torso with cyan zipper.
-        skinPatch(canvas,paint,20,20,8,12,jacket);
-        skinPatch(canvas,paint,32,20,8,12,jacketSide);
-        skinPatch(canvas,paint,16,20,4,12,jacketSide);
-        skinPatch(canvas,paint,28,20,4,12,jacketSide);
-        skinPatch(canvas,paint,20,16,8,4,jacket);
-        skinPatch(canvas,paint,28,16,8,4,jacket);
-        skinPatch(canvas,paint,23,20,2,12,cyan);
-        skinPatch(canvas,paint,20,29,8,1,0xFF0D1928);
-        skinPatch(canvas,paint,20,36,8,2,0xFF28445A);
-        skinPatch(canvas,paint,20,42,8,1,cyan);
-        // Opaque classic-width sleeves with exposed hands at the wrists.
-        skinPatch(canvas,paint,44,20,4,9,jacket); skinPatch(canvas,paint,44,29,4,3,face);
-        skinPatch(canvas,paint,52,20,4,9,jacketSide); skinPatch(canvas,paint,52,29,4,3,shadow);
-        skinPatch(canvas,paint,48,20,4,9,jacketSide); skinPatch(canvas,paint,48,29,4,3,face);
-        skinPatch(canvas,paint,40,20,4,9,jacket); skinPatch(canvas,paint,40,29,4,3,face);
-        skinPatch(canvas,paint,44,16,4,4,jacket); skinPatch(canvas,paint,48,16,4,4,jacketSide);
-        skinPatch(canvas,paint,36,52,4,9,jacket); skinPatch(canvas,paint,36,61,4,3,face);
-        skinPatch(canvas,paint,44,52,4,9,jacketSide); skinPatch(canvas,paint,44,61,4,3,shadow);
-        skinPatch(canvas,paint,40,52,4,9,jacketSide); skinPatch(canvas,paint,40,61,4,3,face);
-        skinPatch(canvas,paint,32,52,4,9,jacket); skinPatch(canvas,paint,32,61,4,3,face);
-        skinPatch(canvas,paint,36,48,4,4,jacket); skinPatch(canvas,paint,40,48,4,4,jacketSide);
-        skinPatch(canvas,paint,44,40,4,1,cyan); skinPatch(canvas,paint,36,56,4,1,cyan);
-        // Indigo trousers and boots.
-        skinPatch(canvas,paint,4,20,4,12,jeans); skinPatch(canvas,paint,12,20,4,12,jeans);
-        skinPatch(canvas,paint,8,20,4,12,0xFF314A79); skinPatch(canvas,paint,0,20,4,12,jeans);
-        skinPatch(canvas,paint,4,16,4,4,jeans); skinPatch(canvas,paint,8,16,4,4,jeans);
-        skinPatch(canvas,paint,20,52,4,12,jeans); skinPatch(canvas,paint,28,52,4,12,jeans);
-        skinPatch(canvas,paint,24,52,4,12,0xFF314A79); skinPatch(canvas,paint,16,52,4,12,jeans);
-        skinPatch(canvas,paint,20,48,4,4,jeans); skinPatch(canvas,paint,24,48,4,4,jeans);
-        skinPatch(canvas,paint,4,29,4,2,0xFF49B9CB);
-        skinPatch(canvas,paint,20,61,4,2,0xFF49B9CB);
-        skinPatch(canvas,paint,8,30,4,2,boot); skinPatch(canvas,paint,24,62,4,2,boot);
-        return skin;
-    }
-
-    private static void skinPatch(android.graphics.Canvas canvas,android.graphics.Paint paint,
-                                  int x,int y,int width,int height,int color) {
-        paint.setColor(color);
-        canvas.drawRect(x,y,x+width,y+height,paint);
-    }
-
     private void setupLobbyPlayerPreview() {
         if(lobbyPlayerContainer==null||lobbyPlayerPreview!=null)return;
-        lobbyPreviewSkin=createLobbyAvatarSkin();
+        lobbyPreviewSkin=loadLobbyPreviewSkin();
+        if(lobbyPreviewSkin==null)lobbyPreviewSkin=createLobbyPreviewSkin();
         lobbyPlayerPreview=new Cosmetic3DPreviewView(this,lobbyPreviewSkin,false);
         lobbyPlayerContainer.removeAllViews();
         lobbyPlayerContainer.addView(lobbyPlayerPreview,new FrameLayout.LayoutParams(
