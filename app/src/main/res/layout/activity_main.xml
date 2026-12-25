@@ -296,6 +296,41 @@
                         android:textSize="11sp"
                         android:textStyle="bold" />
                 </LinearLayout>
+
+                <LinearLayout
+                    android:id="@+id/lobbySkinBar"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_gravity="bottom|right"
+                    android:layout_marginRight="12dp"
+                    android:layout_marginBottom="86dp"
+                    android:orientation="horizontal"
+                    android:gravity="center"
+                    android:layoutDirection="rtl"
+                    android:padding="4dp"
+                    android:background="@drawable/bg_nav_bar"
+                    android:elevation="16dp">
+                    <Button
+                        android:id="@+id/btnLobbyChangeSkin"
+                        android:layout_width="118dp"
+                        android:layout_height="42dp"
+                        android:background="@drawable/bg_btn_secondary"
+                        android:text="تغيير السكين"
+                        android:textAllCaps="false"
+                        android:textColor="#F5F0FF"
+                        android:textSize="10sp"
+                        android:textStyle="bold" />
+                    <Button
+                        android:id="@+id/btnLobbyResetSkin"
+                        android:layout_width="76dp"
+                        android:layout_height="42dp"
+                        android:layout_marginRight="5dp"
+                        android:background="@drawable/bg_btn_secondary"
+                        android:text="الأصلي"
+                        android:textAllCaps="false"
+                        android:textColor="#D9D2EB"
+                        android:textSize="10sp" />
+                </LinearLayout>
             </FrameLayout>
         </LinearLayout>
 
