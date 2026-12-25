@@ -181,8 +181,7 @@ public class MainActivity extends Activity {
     private TextView tvLobbyPlayerName, tvLobbyGreeting, tvLobbyVersion, tvLobbyRuntimeInfo, tvLobbyBuild, tvLobbyRam;
     private Button btnLobbyPlay, btnLobbyDownload, btnLobbyProfile, btnLobbyVersionPicker;
     private Cosmetic3DPreviewView lobbyPlayerPreview;
-    private Bitmap lobbyPreviewSkin, lobbyArtwork;
-    private boolean lobbyStationLabelsAdded;
+    private Bitmap lobbyPreviewSkin;
     private final List<Bitmap> lobbyStationBitmaps = new ArrayList<>();
     private String lobbyStationProfileId = "";
     private String lobbyStationSignature = "";
@@ -487,125 +486,98 @@ public class MainActivity extends Activity {
     }
 
 
-    private Bitmap loadLobbyArtwork() {
-        try {
-            StringBuilder encoded = new StringBuilder(31000);
-            byte[] buffer = new byte[4096];
-            for (int part = 0; part < 6; part++) {
-                String asset = String.format(java.util.Locale.ROOT,
-                        "lobby-artwork/part-%02d.b64", part);
-                try (java.io.InputStream input = getAssets().open(asset)) {
-                    int count;
-                    while ((count = input.read(buffer)) != -1) {
-                        encoded.append(new String(buffer, 0, count,
-                                java.nio.charset.StandardCharsets.US_ASCII));
-                    }
-                }
-            }
-            byte[] imageBytes = android.util.Base64.decode(encoded.toString(),
-                    android.util.Base64.NO_WRAP);
-            Bitmap artwork = android.graphics.BitmapFactory.decodeByteArray(
-                    imageBytes, 0, imageBytes.length);
-            if (artwork != null) return artwork;
-            throw new IOException("Bundled lobby image could not be decoded");
-        } catch (Exception imageError) {
-            android.util.Log.e("LiteJavaLauncher",
-                    "Could not load bundled lobby image; using vector fallback", imageError);
-        }
-        try {
-            android.graphics.drawable.Drawable drawable =
-                    getDrawable(R.drawable.lobby_artwork);
-            if (drawable == null) return null;
-            final int width = 960, height = 540;
-            Bitmap artwork = Bitmap.createBitmap(width, height, Bitmap.Config.RGB_565);
-            android.graphics.Canvas canvas = new android.graphics.Canvas(artwork);
-            drawable.setBounds(0, 0, width, height);
-            drawable.draw(canvas);
-            return artwork;
-        } catch (RuntimeException error) {
-            android.util.Log.e("LiteJavaLauncher", "Could not draw lobby vector fallback", error);
-            return null;
-        }
+    /** Create a compact 64x64 Minecraft skin atlas for the lobby's 3D avatar. */
+    private Bitmap createLobbyAvatarSkin() {
+        Bitmap skin=Bitmap.createBitmap(64,64,Bitmap.Config.ARGB_8888);
+        android.graphics.Canvas canvas=new android.graphics.Canvas(skin);
+        android.graphics.Paint paint=new android.graphics.Paint();
+        final int hair=0xFF3A241B, hairLight=0xFF513224, face=0xFFD9A47D;
+        final int shadow=0xFFB8795C, jacket=0xFF172638, jacketSide=0xFF233C53;
+        final int cyan=0xFF37C9D6, jeans=0xFF273D69, boot=0xFF172333;
+        // Head base: top, bottom, sides, front and back.
+        skinPatch(canvas,paint,8,0,8,8,hair);
+        skinPatch(canvas,paint,16,0,8,8,face);
+        skinPatch(canvas,paint,0,8,8,8,hairLight);
+        skinPatch(canvas,paint,8,8,8,8,face);
+        skinPatch(canvas,paint,16,8,8,8,hairLight);
+        skinPatch(canvas,paint,24,8,8,8,hair);
+        skinPatch(canvas,paint,8,8,8,2,hair);
+        skinPatch(canvas,paint,10,12,1,1,0xFF203A56);
+        skinPatch(canvas,paint,14,12,1,1,0xFF203A56);
+        skinPatch(canvas,paint,11,14,2,1,shadow);
+        // Hair cap / head overlay.
+        skinPatch(canvas,paint,40,0,8,8,hair);
+        skinPatch(canvas,paint,48,0,8,8,hairLight);
+        skinPatch(canvas,paint,32,8,8,8,hair);
+        skinPatch(canvas,paint,40,8,8,2,hair);
+        skinPatch(canvas,paint,48,8,8,8,hairLight);
+        skinPatch(canvas,paint,56,8,8,8,hair);
+        // Dark jacket torso with cyan zipper.
+        skinPatch(canvas,paint,20,20,8,12,jacket);
+        skinPatch(canvas,paint,32,20,8,12,jacketSide);
+        skinPatch(canvas,paint,16,20,4,12,jacketSide);
+        skinPatch(canvas,paint,28,20,4,12,jacketSide);
+        skinPatch(canvas,paint,20,16,8,4,jacket);
+        skinPatch(canvas,paint,28,16,8,4,jacket);
+        skinPatch(canvas,paint,23,20,2,12,cyan);
+        skinPatch(canvas,paint,20,29,8,1,0xFF0D1928);
+        skinPatch(canvas,paint,20,36,8,2,0xFF28445A);
+        skinPatch(canvas,paint,20,42,8,1,cyan);
+        // Opaque classic-width sleeves with exposed hands at the wrists.
+        skinPatch(canvas,paint,44,20,4,9,jacket); skinPatch(canvas,paint,44,29,4,3,face);
+        skinPatch(canvas,paint,52,20,4,9,jacketSide); skinPatch(canvas,paint,52,29,4,3,shadow);
+        skinPatch(canvas,paint,48,20,4,9,jacketSide); skinPatch(canvas,paint,48,29,4,3,face);
+        skinPatch(canvas,paint,40,20,4,9,jacket); skinPatch(canvas,paint,40,29,4,3,face);
+        skinPatch(canvas,paint,44,16,4,4,jacket); skinPatch(canvas,paint,48,16,4,4,jacketSide);
+        skinPatch(canvas,paint,36,52,4,9,jacket); skinPatch(canvas,paint,36,61,4,3,face);
+        skinPatch(canvas,paint,44,52,4,9,jacketSide); skinPatch(canvas,paint,44,61,4,3,shadow);
+        skinPatch(canvas,paint,40,52,4,9,jacketSide); skinPatch(canvas,paint,40,61,4,3,face);
+        skinPatch(canvas,paint,32,52,4,9,jacket); skinPatch(canvas,paint,32,61,4,3,face);
+        skinPatch(canvas,paint,36,48,4,4,jacket); skinPatch(canvas,paint,40,48,4,4,jacketSide);
+        skinPatch(canvas,paint,44,40,4,1,cyan); skinPatch(canvas,paint,36,56,4,1,cyan);
+        // Indigo trousers and boots.
+        skinPatch(canvas,paint,4,20,4,12,jeans); skinPatch(canvas,paint,12,20,4,12,jeans);
+        skinPatch(canvas,paint,8,20,4,12,0xFF314A79); skinPatch(canvas,paint,0,20,4,12,jeans);
+        skinPatch(canvas,paint,4,16,4,4,jeans); skinPatch(canvas,paint,8,16,4,4,jeans);
+        skinPatch(canvas,paint,20,52,4,12,jeans); skinPatch(canvas,paint,28,52,4,12,jeans);
+        skinPatch(canvas,paint,24,52,4,12,0xFF314A79); skinPatch(canvas,paint,16,52,4,12,jeans);
+        skinPatch(canvas,paint,20,48,4,4,jeans); skinPatch(canvas,paint,24,48,4,4,jeans);
+        skinPatch(canvas,paint,4,29,4,2,0xFF49B9CB);
+        skinPatch(canvas,paint,20,61,4,2,0xFF49B9CB);
+        skinPatch(canvas,paint,8,30,4,2,boot); skinPatch(canvas,paint,24,62,4,2,boot);
+        return skin;
+    }
+
+    private static void skinPatch(android.graphics.Canvas canvas,android.graphics.Paint paint,
+                                  int x,int y,int width,int height,int color) {
+        paint.setColor(color);
+        canvas.drawRect(x,y,x+width,y+height,paint);
     }
 
     private void setupLobbyPlayerPreview() {
-        if (lobbyPlayerContainer == null || lobbyPlayerPreview != null) return;
-        if(lobbyArtwork==null||lobbyArtwork.isRecycled())lobbyArtwork=loadLobbyArtwork();
-        lobbyPlayerPreview = new Cosmetic3DPreviewView(this, null, false);
-        lobbyPlayerPreview.setLobbyArtwork(lobbyArtwork);
+        if(lobbyPlayerContainer==null||lobbyPlayerPreview!=null)return;
+        lobbyPreviewSkin=createLobbyAvatarSkin();
+        lobbyPlayerPreview=new Cosmetic3DPreviewView(this,lobbyPreviewSkin,false);
         lobbyPlayerContainer.removeAllViews();
-        lobbyPlayerContainer.addView(lobbyPlayerPreview, new FrameLayout.LayoutParams(
-                FrameLayout.LayoutParams.MATCH_PARENT,
-                FrameLayout.LayoutParams.MATCH_PARENT,
+        lobbyPlayerContainer.addView(lobbyPlayerPreview,new FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.MATCH_PARENT,FrameLayout.LayoutParams.MATCH_PARENT,
                 Gravity.CENTER));
-        if (tvLobbyBuild != null) tvLobbyBuild.setText("LiteJava Launcher • V" + launcherVersionName());
-        String player = prefs == null ? "" : prefs.getString(PREF_SELECTED_OFFLINE_ACCOUNT, "").trim();
-        boolean hasRealPlayerName = !player.isEmpty() && !"Player".equalsIgnoreCase(player);
-        if (tvLobbyPlayerName != null) {
-            tvLobbyPlayerName.setText(hasRealPlayerName ? player : "");
-            tvLobbyPlayerName.setVisibility(hasRealPlayerName ? View.VISIBLE : View.GONE);
+        if(tvLobbyBuild!=null)tvLobbyBuild.setText("LiteJava Launcher • V"+launcherVersionName());
+        String player=prefs==null?"":prefs.getString(PREF_SELECTED_OFFLINE_ACCOUNT,"").trim();
+        boolean hasRealPlayerName=!player.isEmpty()&&!"Player".equalsIgnoreCase(player);
+        if(tvLobbyPlayerName!=null){
+            tvLobbyPlayerName.setText(hasRealPlayerName?player:"");
+            tvLobbyPlayerName.setVisibility(hasRealPlayerName?View.VISIBLE:View.GONE);
         }
-        if (tvLobbyGreeting != null) tvLobbyGreeting.setText("LiteJavaLauncher");
-        if(tvLobbyPlayerName!=null)tvLobbyPlayerName.setVisibility(View.GONE);
-        if (lobbyPlayerPreview != null) {
-            lobbyPlayerPreview.setOnStationClickListener(index -> {
-                String[] types = {"mods", "shaderpacks", "resourcepacks", "saves"};
-                if (index < 0 || index >= types.length) return;
-                showContentCategory(types[index]);
-            });
-            lobbyPlayerPreview.setEffectsEnabled(false);
-            lobbyPlayerPreview.setShadowsEnabled(false);
-        }
-        setupLobbyStationLabels();
+        if(tvLobbyGreeting!=null)tvLobbyGreeting.setText("LiteJavaLauncher");
+        lobbyPlayerPreview.setOnStationClickListener(index->{
+            String[] types={"mods","shaderpacks","resourcepacks","saves"};
+            if(index>=0&&index<types.length)showContentCategory(types[index]);
+        });
+        lobbyPlayerPreview.setEffectsEnabled(prefs.getBoolean(PREF_LOBBY_EFFECTS,true));
+        lobbyPlayerPreview.setShadowsEnabled(prefs.getBoolean(PREF_LOBBY_SHADOWS,false));
+        refreshLobbyStationData();
         updateLobbyPreviewLifecycle();
-    }
-
-    private void setupLobbyStationLabels() {
-        if(lobbyStationLabelsAdded)return;
-        View sceneView=findViewById(R.id.lobbyScene);
-        if(!(sceneView instanceof FrameLayout))return;
-        FrameLayout scene=(FrameLayout)sceneView;
-        final String[] names={"المودات","الشيدرز","حزم الموارد","العوالم"};
-        final String[] types={"mods","shaderpacks","resourcepacks","saves"};
-        final float[] centers={0.145f,0.325f,0.675f,0.855f};
-        final int[] accents={0xFFFFAE42,0xFFC48DFF,0xFF75E354,0xFF41C9FF};
-        final TextView[] labels=new TextView[4];
-        for(int i=0;i<labels.length;i++){
-            final int index=i;
-            TextView label=new TextView(this);
-            label.setText(names[i]);label.setTextColor(0xFFFFFFFF);
-            label.setTextSize(10f);label.setGravity(Gravity.CENTER);
-            label.setTypeface(android.graphics.Typeface.DEFAULT,android.graphics.Typeface.BOLD);
-            label.setSingleLine(true);label.setPadding(uiDp(4),0,uiDp(4),0);
-            android.graphics.drawable.GradientDrawable bg=new android.graphics.drawable.GradientDrawable();
-            bg.setColor(0xD91D2344);bg.setCornerRadius(uiDp(8));
-            bg.setStroke(uiDp(1),accents[i]);label.setBackground(bg);
-            label.setElevation(uiDp(8));label.setClickable(true);label.setFocusable(true);
-            label.setContentDescription("فتح قسم "+names[i]);
-            label.setOnClickListener(v->showContentCategory(types[index]));
-            labels[i]=label;
-            scene.addView(label,new FrameLayout.LayoutParams(uiDp(78),uiDp(29),Gravity.TOP|Gravity.LEFT));
-        }
-        Runnable place=()->{
-            int w=scene.getWidth(),h=scene.getHeight();if(w<=0||h<=0)return;
-            final float imageRatio=16f/9f;
-            float imageWidth=w,imageHeight=h,offsetX=0f,offsetY=0f;
-            if(w/(float)h>imageRatio){
-                imageWidth=h*imageRatio;offsetX=(w-imageWidth)*.5f;
-            }else{
-                imageHeight=w/imageRatio;offsetY=(h-imageHeight)*.5f;
-            }
-            for(int i=0;i<labels.length;i++){
-                FrameLayout.LayoutParams lp=(FrameLayout.LayoutParams)labels[i].getLayoutParams();
-                float centerX=offsetX+imageWidth*centers[i];
-                float centerY=offsetY+imageHeight*.705f;
-                lp.leftMargin=Math.max(0,Math.round(centerX)-lp.width/2);
-                lp.topMargin=Math.max(0,Math.round(centerY)-lp.height/2);
-                labels[i].setLayoutParams(lp);
-            }
-        };
-        scene.addOnLayoutChangeListener((v,l,t,r,b,ol,ot,or,ob)->place.run());
-        scene.post(place);lobbyStationLabelsAdded=true;
     }
 
     private void setupLobbyVisualSettings() {
@@ -656,8 +628,7 @@ public class MainActivity extends Activity {
     }
 
     private void refreshLobbyStationData() {
-        if (lobbyArtwork != null || lobbyPlayerPreview == null
-                || instanceManager == null || prefs == null) return;
+        if (lobbyPlayerPreview == null || instanceManager == null || prefs == null) return;
         String profileId = prefs.getString(PREF_INSTANCE_ID, "default");
         String[] types = {"mods", "shaderpacks", "resourcepacks", "saves"};
         String[] english = {"MODS", "SHADERS", "RESOURCE PACKS", "WORLDS"};
@@ -681,6 +652,10 @@ public class MainActivity extends Activity {
         if (profileId.equals(lobbyStationProfileId)
                 && nextSignature.equals(lobbyStationSignature)) return;
 
+        for (Bitmap previous : lobbyStationBitmaps) {
+            if (previous != null && !previous.isRecycled()) previous.recycle();
+        }
+        lobbyStationBitmaps.clear();
         Bitmap[] textures = new Bitmap[4];
         for (int i = 0; i < textures.length; i++) {
             textures[i] = createLobbyStationBitmap(english[i], arabic[i], entries[i], i);
@@ -915,7 +890,7 @@ public class MainActivity extends Activity {
                 && lobbyPlayerContainer.getVisibility() == View.VISIBLE;
         if (shouldRun && !lobbyPlayerPreviewResumed) {
             try {
-                lobbyPlayerPreview.setRenderMode(Cosmetic3DPreviewView.RENDERMODE_WHEN_DIRTY);
+                lobbyPlayerPreview.setRenderMode(Cosmetic3DPreviewView.RENDERMODE_CONTINUOUSLY);
                 lobbyPlayerPreview.onResume();
                 lobbyPlayerPreview.requestRender();
                 lobbyPlayerPreviewResumed = true;
@@ -2434,7 +2409,7 @@ public class MainActivity extends Activity {
             mainScroll.smoothScrollTo(0, 0);
         }
         if (page == PAGE_HOME && lobbyPlayerPreview != null) {
-            lobbyPlayerPreview.setLobbyArtwork(lobbyArtwork);
+            refreshLobbyStationData();
         }
         updateLobbyPreviewLifecycle();
     }
@@ -7300,9 +7275,6 @@ public class MainActivity extends Activity {
         if (lobbyPreviewSkin != null && !lobbyPreviewSkin.isRecycled()) {
             lobbyPreviewSkin.recycle();
             lobbyPreviewSkin = null;
-        }
-        if(lobbyArtwork!=null&&!lobbyArtwork.isRecycled()){
-            lobbyArtwork.recycle();lobbyArtwork=null;
         }
         for (Bitmap panel : lobbyStationBitmaps) {
             if (panel != null && !panel.isRecycled()) panel.recycle();
