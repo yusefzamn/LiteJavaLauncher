@@ -158,8 +158,8 @@ public final class Cosmetic3DPreviewView extends GLSurfaceView {
         // Stations are staged to either side of the player, never in front of the pedestal.
         // Positions, yaw and board pitch follow the supplied Three.js lobby coordinates.
         private static final float[][] STATION_POSITIONS = {
-            {-7.5f, 3.10f, 1.0f}, {-4.0f, 3.10f, -0.6f},
-            { 4.0f, 3.10f, -0.6f}, { 7.5f, 3.10f, 1.0f}
+            {-7.5f, 2.03f, 1.0f}, {-4.0f, 2.03f, -0.6f},
+            { 4.0f, 2.03f, -0.6f}, { 7.5f, 2.03f, 1.0f}
         };
         private static final float[] STATION_YAWS = {21.5f, 11.5f, -11.5f, -21.5f};
         private static final float STATION_PITCH = -17f;
@@ -280,7 +280,7 @@ public final class Cosmetic3DPreviewView extends GLSurfaceView {
             Matrix.perspectiveM(projection, 0, 42f, aspect, 0.1f, 120f);
             // Same perspective framing as the reference: wider devices keep the four outer boards visible.
             float distance = Math.max(15f, 24f / Math.max(0.45f, aspect));
-            float targetY = 2.8f;
+            float targetY = 1.73f;
             float targetZ = 0f;
             float cameraPitch = 0.18f;
             Matrix.setLookAtM(view, 0,
@@ -328,10 +328,10 @@ public final class Cosmetic3DPreviewView extends GLSurfaceView {
             GLES20.glUseProgram(program);
             Matrix.setIdentityM(model, 0);
             Matrix.translateM(model, 0, 0f,
-                    0.02f + 0.012f * (float) Math.sin(idleTime * 1.15f), 0f);
+                    0.77f + 0.012f * (float) Math.sin(idleTime * 1.15f), 0f);
             Matrix.rotateM(model, 0, pitch, 1f, 0f, 0f);
             Matrix.rotateM(model, 0, playerYaw, 0f, 1f, 0f);
-            Matrix.scaleM(model, 0, 0.72f * zoom, 0.72f * zoom, 0.72f * zoom);
+            Matrix.scaleM(model, 0, 1.50f * zoom, 1.50f * zoom, 1.50f * zoom);
             Matrix.multiplyMM(panelModel, 0, worldModel, 0, model, 0);
             Matrix.multiplyMM(mvp, 0, vp, 0, panelModel, 0);
             GLES20.glUniformMatrix4fv(mvpHandle, 1, false, mvp, 0);
@@ -589,15 +589,16 @@ public final class Cosmetic3DPreviewView extends GLSurfaceView {
             float[] accentsB={0.18f,0.98f,0.32f,0.96f};
 
             // Broad stepped stone lectern base, matching the 3.8 x 2 footprint in the reference.
-            boardCube(out,x,0f,z,0f,0.18f,0f,3.8f,0.35f,2.0f,yaw,0f,0.36f,0.34f,0.43f);
-            boardCube(out,x,0f,z,0f,0.50f,0f,3.3f,0.30f,1.5f,yaw,0f,0.47f,0.44f,0.55f);
-            boardCube(out,x,0f,z,0f,0.68f,0f,3.35f,0.08f,1.55f,yaw,0f,
+            // The native ground surface is at -1.07, so the plinth sits directly on that surface.
+            boardCube(out,x,-1.07f,z,0f,0.18f,0f,3.8f,0.35f,2.0f,yaw,0f,0.36f,0.34f,0.43f);
+            boardCube(out,x,-1.07f,z,0f,0.50f,0f,3.3f,0.30f,1.5f,yaw,0f,0.47f,0.44f,0.55f);
+            boardCube(out,x,-1.07f,z,0f,0.68f,0f,3.35f,0.08f,1.55f,yaw,0f,
                     accentsR[index],accentsG[index],accentsB[index]);
 
             // Rear braces rise from the base to the bottom of the tilted board.
-            boardCube(out,x,0f,z,-0.50f,0.43f,-0.30f,0.13f,0.92f,0.13f,
+            boardCube(out,x,-1.07f,z,-0.50f,0.43f,-0.30f,0.13f,0.92f,0.13f,
                     yaw,0f,0.25f,0.24f,0.32f);
-            boardCube(out,x,0f,z, 0.50f,0.43f,-0.30f,0.13f,0.92f,0.13f,
+            boardCube(out,x,-1.07f,z, 0.50f,0.43f,-0.30f,0.13f,0.92f,0.13f,
                     yaw,0f,0.25f,0.24f,0.32f);
 
             // The upright slab is 3.4 x 4.5, like the native 3D menu panels in the HTML.
