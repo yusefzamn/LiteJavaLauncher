@@ -938,13 +938,14 @@ public final class Cosmetic3DPreviewView extends GLSurfaceView {
 
         private void buildShadows() {
             List<Float> data=new ArrayList<>();
-            softShadow(data,0f,-1.105f,0.08f,0.88f,0.62f);
-            softShadow(data,0f,-1.108f,1.15f,0.72f,1.65f);
+            softShadow(data,0f,terrainHeight(0f,0.08f)+0.012f,0.08f,0.88f,0.62f);
+            softShadow(data,0f,terrainHeight(0f,1.15f)+0.012f,1.15f,0.72f,1.65f);
             float[][] trees={{-5.7f,-1.09f,-1.3f},{5.1f,-1.09f,-2f},
                     {-8.8f,-1.09f,-5.5f},{9f,-1.09f,-6f},
                     {-14f,-1.09f,2.2f},{14.5f,-1.09f,2.8f},
                     {-16.5f,-1.09f,-9f},{16.5f,-1.09f,-10f}};
-            for(float[] tree:trees)softShadow(data,tree[0],tree[1],tree[2],1.3f,0.9f);
+            for(float[] tree:trees)softShadow(data,tree[0],terrainHeight(tree[0],tree[2])+0.012f,
+                    tree[2],1.3f,0.9f);
             shadowBuffer=toBuffer(data);
             shadowVertices=data.size()/10;
         }
