@@ -196,7 +196,7 @@ public final class Cosmetic3DPreviewView extends GLSurfaceView {
             Matrix.rotateM(rotation, 0, worldPitch, 1f, 0f, 0f);
         }
 
-        int hitCharacter(float x, float y, int width, int height) {
+        boolean hitCharacter(float x, float y, int width, int height) {
             if (width <= 0 || height <= 0) return false;
             float[] rotation = new float[16], vpLocal = new float[16], wvp = new float[16];
             float[] point = new float[4], clip = new float[4];
