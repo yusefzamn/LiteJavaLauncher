@@ -192,25 +192,32 @@ public final class Cosmetic3DPreviewView extends GLSurfaceView {
         private static final String COLOR_VS =
                 "uniform mat4 uMvp; attribute vec3 aPosition; attribute vec4 aColor; "
                 + "attribute vec3 aNormal; varying vec4 vColor; varying vec3 vNormal; "
-                + "void main(){vColor=aColor;vNormal=aNormal;gl_Position=uMvp*vec4(aPosition,1.0);}";
+                + "varying float vFogFactor; "
+                + "void main(){vColor=aColor;vNormal=aNormal;"
+                + "vFogFactor=smoothstep(17.0,56.0,length(aPosition));"
+                + "gl_Position=uMvp*vec4(aPosition,1.0);}";
         private static final String COLOR_FS =
                 "precision mediump float; uniform float uLightEnabled; "
-                + "varying vec4 vColor; varying vec3 vNormal; "
+                + "varying vec4 vColor; varying vec3 vNormal; varying float vFogFactor; "
                 + "void main(){vec3 n=normalize(vNormal); "
-                + "vec3 sun=normalize(vec3(-0.38,0.78,-0.50)); "
+                + "vec3 sun=normalize(vec3(-0.48,0.72,-0.50)); "
                 + "float diffuse=max(dot(n,sun),0.0); "
                 + "float hemi=0.5+0.5*max(n.y,0.0); "
-                + "float light=mix(1.0,0.34+0.72*diffuse+0.12*hemi,uLightEnabled); "
-                + "gl_FragColor=vec4(vColor.rgb*light,vColor.a);}";
+                + "float light=0.56+0.38*diffuse+0.12*hemi; "
+                + "vec3 lit=vColor.rgb*light+vec3(0.075,0.040,0.012)*diffuse; "
+                + "float fog=vFogFactor*uLightEnabled*0.62; "
+                + "vec3 haze=vec3(0.56,0.42,0.49); "
+                + "vec3 finalColor=mix(lit,haze,fog); "
+                + "gl_FragColor=vec4(mix(vColor.rgb,finalColor,uLightEnabled),vColor.a);}";
         private volatile Bitmap bitmap;
         private volatile boolean cape;
         // The GL thread owns the rendered camera; touch input only updates these targets.
-        private float cameraAzimuth = 0f, cameraElevation = 0.18f, cameraZoom = 1f;
-        private volatile float targetCameraAzimuth = 0f, targetCameraElevation = 0.18f;
+        private float cameraAzimuth = 0f, cameraElevation = 0.16f, cameraZoom = 1f;
+        private volatile float targetCameraAzimuth = 0f, targetCameraElevation = 0.16f;
         private volatile float targetCameraZoom = 1f;
         private float baseCameraDistance = 15f;
         private volatile float playerYaw = 0f, pitch = 0f;
-        private volatile boolean effectsEnabled = true, shadowsEnabled = false;
+        private volatile boolean effectsEnabled = true, shadowsEnabled = true;
         private volatile Bitmap[] stationBitmaps = new Bitmap[4];
         private volatile boolean stationTexturesDirty = true;
         private Bitmap uploaded;
@@ -228,8 +235,8 @@ public final class Cosmetic3DPreviewView extends GLSurfaceView {
         private float playerInertiaYaw;
         private static final float CAMERA_DRAG_X = 0.0048f;
         private static final float CAMERA_DRAG_Y = 0.0036f;
-        private static final float CAMERA_MIN_ELEVATION = 0.09f;
-        private static final float CAMERA_MAX_ELEVATION = 0.42f;
+        private static final float CAMERA_MIN_ELEVATION = 0.10f;
+        private static final float CAMERA_MAX_ELEVATION = 0.48f;
         private static final float CAMERA_MIN_AZIMUTH = -0.82f;
         private static final float CAMERA_MAX_AZIMUTH = 0.82f;
         private static final float CAMERA_SMOOTHING = 28f;
@@ -335,7 +342,7 @@ public final class Cosmetic3DPreviewView extends GLSurfaceView {
 
             // Match the avatar's exact model transform so its visible bounds receive the drag.
             Matrix.setIdentityM(avatarModel, 0);
-            Matrix.translateM(avatarModel, 0, 0f, 0.74f, 0f);
+            Matrix.translateM(avatarModel, 0, 0f, terrainHeight(0f, 0f) + 1.862f, 0f);
             Matrix.rotateM(avatarModel, 0, pitch, 1f, 0f, 0f);
             Matrix.rotateM(avatarModel, 0, playerYaw, 0f, 1f, 0f);
             Matrix.scaleM(avatarModel, 0, 1.90f, 1.90f, 1.90f);
@@ -468,9 +475,9 @@ public final class Cosmetic3DPreviewView extends GLSurfaceView {
         @Override public void onSurfaceChanged(GL10 gl,int width,int height) {
             GLES20.glViewport(0,0,width,height);
             float aspect = width / (float) Math.max(1, height);
-            Matrix.perspectiveM(projection, 0, 42f, aspect, 0.1f, 120f);
-            // Closer cinematic framing makes the player a clear focal point while retaining the valley.
-            baseCameraDistance = Math.max(11.5f, 21f / Math.max(0.8f, aspect));
+            Matrix.perspectiveM(projection, 0, aspect < 1f ? 54f : 47f, aspect, 0.1f, 160f);
+            // Avoid the excessive portrait pull-back that made the avatar tiny and the mountains loom as black walls.
+            baseCameraDistance = aspect < 1f ? 18.0f : 14.2f;
             updateCameraView();
         }
 
@@ -518,7 +525,7 @@ public final class Cosmetic3DPreviewView extends GLSurfaceView {
             GLES20.glUseProgram(program);
             Matrix.setIdentityM(model, 0);
             // Keep the avatar rigid and still while the camera moves around it.
-            Matrix.translateM(model, 0, 0f, 0.74f, 0f);
+            Matrix.translateM(model, 0, 0f, terrainHeight(0f, 0f) + 1.862f, 0f);
             Matrix.rotateM(model, 0, pitch, 1f, 0f, 0f);
             Matrix.rotateM(model, 0, playerYaw, 0f, 1f, 0f);
             Matrix.scaleM(model, 0, 1.90f, 1.90f, 1.90f);
@@ -685,92 +692,159 @@ public final class Cosmetic3DPreviewView extends GLSurfaceView {
 
         private void buildWorld() {
             List<Float> data = new ArrayList<>();
-            mountain(data,-25f,-1.13f,-35f,19f,11f,11f,13);
-            mountain(data,-13f,-1.13f,-39f,18f,10f,15f,29);
-            mountain(data,0f,-1.13f,-42f,22f,11f,18f,43);
-            mountain(data,14f,-1.13f,-39f,19f,10f,15f,57);
-            mountain(data,27f,-1.13f,-35f,18f,11f,11f,71);
-            mountain(data,-34f,-1.13f,-28f,15f,10f,9f,83);
-            mountain(data,35f,-1.13f,-29f,16f,10f,9f,97);
-            mountain(data,-19f,-1.13f,-22f,17f,9f,6.5f,109);
-            mountain(data,20f,-1.13f,-23f,18f,9f,6.8f,127);
 
-            for(int cloud=0;cloud<8;cloud++) {
-                float x=-20f+cloud*5.5f, y=8f+(cloud%3)*0.48f, z=-31f-(cloud%4)*1.4f;
-                cube(data,x,y,z,2.8f,0.32f,0.95f,0.79f,0.60f,0.82f);
-                cube(data,x-0.72f,y+0.18f,z,1.25f,0.28f,0.82f,0.91f,0.77f,0.92f);
-                cube(data,x+0.82f,y+0.12f,z,1.35f,0.26f,0.84f,0.82f,0.61f,0.83f);
+            // Layered mountain wall: broad overlapping ranges leave a clear valley opening
+            // around the player instead of one continuous dark silhouette.
+            mountain(data,-28f,-1.38f,-46f,25f,18f,11.8f,13);
+            mountain(data,-16f,-1.38f,-49f,22f,18f,10.4f,29);
+            mountain(data,-4f,-1.38f,-52f,23f,20f,12.2f,43);
+            mountain(data,10f,-1.38f,-49f,23f,18f,10.8f,57);
+            mountain(data,24f,-1.38f,-45f,24f,18f,11.6f,71);
+            mountain(data,-38f,-1.38f,-38f,18f,15f,8.8f,83);
+            mountain(data,37f,-1.38f,-37f,19f,15f,9.2f,97);
+            mountain(data,-20f,-1.38f,-30f,17f,12f,7.4f,109);
+            mountain(data,19f,-1.38f,-30f,18f,13f,7.8f,127);
+
+            // Soft block clouds sit well above the ridgeline.
+            for(int cloud=0;cloud<7;cloud++) {
+                float x=-19f+cloud*6.2f, y=10.5f+(cloud%3)*0.65f, z=-39f-(cloud%4)*1.7f;
+                cube(data,x,y,z,3.2f,0.34f,1.10f,0.88f,0.67f,0.82f);
+                cube(data,x-0.82f,y+0.20f,z,1.45f,0.30f,0.90f,0.96f,0.83f,0.91f);
+                cube(data,x+0.92f,y+0.13f,z,1.55f,0.27f,0.94f,0.86f,0.67f,0.84f);
             }
+
             buildTerrain(data);
 
-            cube(data,2.8f,-1.005f,-5.8f,6.4f,0.10f,2.9f,0.07f,0.31f,0.55f);
-            cube(data,2.8f,-0.945f,-5.8f,5.8f,0.025f,2.5f,0.16f,0.59f,0.78f);
-            cube(data,-4.7f,-1.01f,-7.1f,3.9f,0.10f,1.7f,0.07f,0.31f,0.52f);
-            for(int side=-1;side<=1;side+=2) {
-                float x=side*8.7f;
-                cube(data,x,1f,-14.5f,0.25f,4.7f,0.16f,0.39f,0.74f,0.87f);
-                cube(data,x+side*0.20f,0.7f,-14.43f,0.10f,3.7f,0.10f,0.68f,0.88f,0.97f);
-                cube(data,x,-1.01f,-14f,1.55f,0.11f,1.25f,0.13f,0.46f,0.68f);
-            }
+            // Waterfalls replace the oversized portal/castle props. They fall from rock
+            // ledges into pools at the sides of the valley, keeping the player unobstructed.
+            waterfall(data,-8.7f,2.45f,-13.0f,1.65f);
+            waterfall(data,8.6f,1.95f,-17.0f,1.45f);
 
-            cube(data,12f,1.25f,-18.2f,0.70f,4.2f,0.42f,0.29f,0.24f,0.40f);
-            cube(data,15.2f,1.25f,-18.2f,0.70f,4.2f,0.42f,0.29f,0.24f,0.40f);
-            cube(data,13.6f,3.22f,-18.2f,3.8f,0.68f,0.42f,0.41f,0.34f,0.53f);
-            cube(data,13.6f,1.24f,-17.98f,2.45f,3.85f,0.035f,0.57f,0.28f,0.88f);
-            for(int tower=0;tower<3;tower++) {
-                float x=19f+tower*1.55f,h=3.5f+(tower%2)*1.1f;
-                cube(data,x,-1f+h*0.5f,-24.5f,1.12f,h,1.15f,0.30f,0.28f,0.42f);
-                cube(data,x,-1f+h,-24.5f,1.35f,0.26f,1.40f,0.42f,0.39f,0.53f);
-            }
+            voxelTree(data,-5.7f,terrainHeight(-5.7f,-1.3f),-1.3f,1.05f,0.13f,0.38f,0.19f);
+            voxelTree(data,5.1f,terrainHeight(5.1f,-2f),-2f,1.12f,0.13f,0.40f,0.19f);
+            voxelTree(data,-8.8f,terrainHeight(-8.8f,-5.5f),-5.5f,1.18f,0.54f,0.25f,0.45f);
+            voxelTree(data,9f,terrainHeight(9f,-6f),-6f,1.14f,0.54f,0.25f,0.45f);
+            voxelTree(data,-14f,terrainHeight(-14f,2.2f),2.2f,1.26f,0.12f,0.40f,0.18f);
+            voxelTree(data,14.5f,terrainHeight(14.5f,2.8f),2.8f,1.20f,0.60f,0.28f,0.47f);
+            voxelTree(data,-16.5f,terrainHeight(-16.5f,-9f),-9f,1.35f,0.16f,0.42f,0.20f);
+            voxelTree(data,16.5f,terrainHeight(16.5f,-10f),-10f,1.38f,0.16f,0.42f,0.20f);
+            voxelTree(data,-12f,terrainHeight(-12f,-17f),-17f,1.18f,0.60f,0.27f,0.47f);
+            voxelTree(data,11.5f,terrainHeight(11.5f,-18f),-18f,1.20f,0.60f,0.27f,0.47f);
+            voxelTree(data,-22f,terrainHeight(-22f,-15f),-15f,1.55f,0.14f,0.42f,0.20f);
+            voxelTree(data,23f,terrainHeight(23f,-14f),-14f,1.55f,0.14f,0.42f,0.20f);
 
-            voxelTree(data,-5.7f,-1.08f,-1.3f,1.05f,0.13f,0.38f,0.19f);
-            voxelTree(data,5.1f,-1.08f,-2f,1.12f,0.13f,0.40f,0.19f);
-            voxelTree(data,-8.8f,-1.08f,-5.5f,1.18f,0.54f,0.25f,0.45f);
-            voxelTree(data,9f,-1.08f,-6f,1.14f,0.54f,0.25f,0.45f);
-            voxelTree(data,-14f,-1.08f,2.2f,1.26f,0.12f,0.40f,0.18f);
-            voxelTree(data,14.5f,-1.08f,2.8f,1.20f,0.60f,0.28f,0.47f);
-            voxelTree(data,-16.5f,-1.08f,-9f,1.35f,0.16f,0.42f,0.20f);
-            voxelTree(data,16.5f,-1.08f,-10f,1.38f,0.16f,0.42f,0.20f);
-            voxelTree(data,-12f,-1.08f,-17f,1.18f,0.60f,0.27f,0.47f);
-            voxelTree(data,11.5f,-1.08f,-18f,1.20f,0.60f,0.27f,0.47f);
-            voxelTree(data,-22f,-1.08f,-15f,1.55f,0.14f,0.42f,0.20f);
-            voxelTree(data,23f,-1.08f,-14f,1.55f,0.14f,0.42f,0.20f);
-            for(int i=0;i<42;i++) {
-                int x=((i*17)%31)-15,z=((i*11)%18)-7,variant=i%3;
+            for(int i=0;i<48;i++) {
+                int x=((i*17)%35)-17,z=((i*11)%20)-8,variant=i%4;
                 if(Math.abs(x)<3&&z>-1&&z<3)continue;
-                flower(data,x,terrainHeight(x,z)+0.02f,z,
+                float y=terrainHeight(x,z)+0.02f;
+                flower(data,x,y,z,
                         variant==0?0.96f:(variant==1?0.55f:0.98f),
                         variant==1?0.88f:0.72f,variant==1?0.36f:0.82f);
             }
-            pillar(data,-5.6f,-1.08f,1f,0.72f);
-            pillar(data,5.8f,-1.08f,0.8f,0.78f);
             worldBuffer=toBuffer(data);
             worldVertices=data.size()/10;
         }
 
-        private float terrainHeight(float x,float z) {
-            return -1.12f+(float)Math.sin(x*0.31f+z*0.18f)*0.055f
-                    +(float)Math.cos(z*0.37f-x*0.13f)*0.035f;
+                private float terrainHeight(float x,float z) {
+            float broad=(float)Math.sin(x*0.16f+z*0.12f)*0.17f;
+            float rolling=(float)Math.cos(z*0.23f-x*0.08f)*0.12f;
+            float detail=(float)Math.sin((x+z)*0.39f)*0.045f
+                    +(float)Math.cos((x*0.31f-z*0.27f))*0.035f;
+            return -1.28f+broad+rolling+detail;
         }
 
         private void buildTerrain(List<Float> out) {
-            for(int x=-18;x<18;x++)for(int z=-10;z<12;z++){
+            for(int x=-19;x<19;x++)for(int z=-11;z<13;z++){
                 float x0=x,x1=x+1f,z0=z,z1=z+1f;
                 float y00=terrainHeight(x0,z0),y10=terrainHeight(x1,z0);
                 float y11=terrainHeight(x1,z1),y01=terrainHeight(x0,z1);
-                boolean path=Math.abs(x-(float)Math.sin(z*0.17f)*1.3f)<2.2f
-                        ||(z>-2&&z<1&&Math.abs(x)<8);
+                boolean path=Math.abs(x-(float)Math.sin(z*0.17f)*1.15f)<1.75f
+                        ||(z>-2&&z<1&&Math.abs(x)<7);
                 int hash=(x*73856093)^(z*19349663);
-                float variation=((hash&255)/255f-0.5f)*0.05f;
+                float variation=((hash&255)/255f-0.5f)*0.055f;
                 float red=path?0.34f+variation:0.10f+variation;
-                float green=path?0.35f+variation:0.34f+variation*1.4f;
-                float blue=path?0.42f+variation:0.15f+variation;
-                colorTriangle(out,x0,y00,z0,x1,y11,z1,x1,y10,z0,red,green,blue);
-                colorTriangle(out,x0,y00,z0,x0,y01,z1,x1,y11,z1,red+0.01f,green+0.015f,blue+0.01f);
+                float green=path?0.25f+variation:0.34f+variation*1.35f;
+                float blue=path?0.17f+variation:0.13f+variation;
+                // Winding is counter-clockwise when viewed from above so the terrain normals
+                // receive the warm directional light instead of the unlit/back-face treatment.
+                colorTriangle(out,x0,y00,z0,x0,y01,z1,x1,y11,z1,red,green,blue);
+                colorTriangle(out,x0,y00,z0,x1,y11,z1,x1,y10,z0,
+                        red+0.008f,green+0.014f,blue+0.006f);
             }
         }
 
+        private void waterfall(List<Float> out,float x,float topY,float z,float width) {
+            // Dark stone shelf and cliff face frame the water instead of looking like a pillar.
+            cube(out,x,topY+0.10f,z-0.42f,width+1.20f,0.42f,1.42f,0.31f,0.30f,0.34f);
+            cube(out,x,topY-1.40f,z-0.34f,width+0.42f,2.55f,0.38f,0.25f,0.26f,0.30f);
+            for(int step=0;step<13;step++) {
+                float t=step/12f;
+                float y=topY-0.18f-t*3.05f;
+                float drift=(float)Math.sin(step*1.31f)*0.065f;
+                float w=width*(0.91f+0.08f*(float)Math.sin(step*0.77f));
+                float shade=0.84f+(step%4)*0.045f;
+                cube(out,x+drift,y,z+0.02f,w,0.265f,0.13f,
+                        0.075f*shade,0.43f*shade,0.70f*shade);
+                // Broken pale streaks suggest the water catching the sunset.
+                cube(out,x+drift-w*0.25f,y+0.015f,z+0.105f,w*0.12f,0.20f,0.045f,
+                        0.48f,0.76f,0.91f);
+                cube(out,x+drift+w*0.23f,y-0.025f,z+0.105f,w*0.085f,0.16f,0.045f,
+                        0.34f,0.65f,0.84f);
+            }
+            float poolY=terrainHeight(x,z+0.75f)+0.085f;
+            cube(out,x,poolY,z+0.66f,width*2.05f,0.13f,1.95f,0.065f,0.34f,0.52f);
+            cube(out,x-0.20f,poolY+0.045f,z+0.66f,width*1.18f,0.025f,1.58f,
+                    0.18f,0.58f,0.70f);
+        }
+
         private void mountain(List<Float> out,float x,float baseY,float z,
+                              float width,float depth,float height,int seed) {
+            final int columns=18,rows=14;
+            float[][] heights=new float[rows+1][columns+1];
+            for(int row=0;row<=rows;row++) {
+                float nz=-1f+2f*row/rows;
+                for(int col=0;col<=columns;col++) {
+                    float nx=-1f+2f*col/columns;
+                    float radius=(float)Math.sqrt(nx*nx+nz*nz*1.08f);
+                    float edge=Math.max(0f,1f-radius);
+                    float peakA=(float)Math.exp(-((nx+0.28f)*(nx+0.28f)*9f
+                            +(nz+0.10f)*(nz+0.10f)*5f));
+                    float peakB=0.78f*(float)Math.exp(-((nx-0.30f)*(nx-0.30f)*11f
+                            +(nz-0.18f)*(nz-0.18f)*6f));
+                    float ridgeNoise=(float)Math.abs(Math.sin(nx*7.5f+nz*4.3f+seed*0.07f));
+                    float profile=(float)Math.pow(edge,0.82f)
+                            *(0.39f+0.76f*Math.max(peakA,peakB)+0.055f*ridgeNoise);
+                    heights[row][col]=baseY+height*Math.max(0f,profile);
+                }
+            }
+            for(int row=0;row<rows;row++)for(int col=0;col<columns;col++) {
+                float x0=x-width*0.5f+width*col/columns;
+                float x1=x-width*0.5f+width*(col+1)/columns;
+                float z0=z-depth*0.5f+depth*row/rows;
+                float z1=z-depth*0.5f+depth*(row+1)/rows;
+                float h00=heights[row][col],h10=heights[row][col+1];
+                float h11=heights[row+1][col+1],h01=heights[row+1][col];
+                float shade=0.84f+((col*3+row*5+seed)%7)*0.035f;
+                float avg=(h00+h01+h11)/3f;
+                float rel=Math.max(0f,Math.min(1f,(avg-baseY)/height));
+                float snow=(float)Math.max(0f,Math.min(1f,(rel-0.61f)/0.23f));
+                float rockR=0.20f+rel*0.055f,rockG=0.20f+rel*0.075f,rockB=0.28f+rel*0.11f;
+                float r=(rockR*(1f-snow)+0.78f*snow)*shade;
+                float g=(rockG*(1f-snow)+0.82f*snow)*shade;
+                float b=(rockB*(1f-snow)+0.94f*snow)*shade;
+                colorTriangle(out,x0,h00,z0,x0,h01,z1,x1,h11,z1,r,g,b);
+                avg=(h00+h11+h10)/3f;
+                rel=Math.max(0f,Math.min(1f,(avg-baseY)/height));
+                snow=(float)Math.max(0f,Math.min(1f,(rel-0.61f)/0.23f));
+                shade=0.80f+((col*7+row*2+seed)%7)*0.036f;
+                r=(rockR*(1f-snow)+0.80f*snow)*shade;
+                g=(rockG*(1f-snow)+0.84f*snow)*shade;
+                b=(rockB*(1f-snow)+0.96f*snow)*shade;
+                colorTriangle(out,x0,h00,z0,x1,h11,z1,x1,h10,z0,r,g,b);
+            }
+        }
+
+                private void mountain(List<Float> out,float x,float baseY,float z,
                               float width,float depth,float height,int seed) {
             final int sides=9,rings=4;
             float[][] px=new float[rings][sides],py=new float[rings][sides],pz=new float[rings][sides];
@@ -806,21 +880,46 @@ public final class Cosmetic3DPreviewView extends GLSurfaceView {
 
         private void buildSun() {
             List<Float> data=new ArrayList<>();
-            float cx=-9.0f,cy=4.2f,cz=-39.2f,radius=5.8f;
-            final int segments=64;
-            for(int i=0;i<segments;i++){
-                float a0=(float)(Math.PI*2.0*i/segments),a1=(float)(Math.PI*2.0*(i+1)/segments);
-                float x0=cx+(float)Math.cos(a0)*radius,y0=cy+(float)Math.sin(a0)*radius;
-                float x1=cx+(float)Math.cos(a1)*radius,y1=cy+(float)Math.sin(a1)*radius;
-                colorTriangle(data,cx,cy,cz,x0,y0,cz,x1,y1,cz,
-                        1f,0.62f,0.37f,0.24f,1f,0.57f,0.32f,0f,1f,0.72f,0.43f,0f);
+            // Put the sun in front of the distant ridge line and add two translucent
+            // atmospheric halos, so it reads as a glowing sun rather than a flat disc.
+            float cx=-10.2f,cy=10.1f,cz=-29.5f;
+            final int segments=72;
+            float[] radii={8.4f,5.3f};
+            float[] centers={0.12f,0.22f};
+            float[] edges={0f,0.035f};
+            for(int layer=0;layer<radii.length;layer++) {
+                float radius=radii[layer];
+                for(int i=0;i<segments;i++) {
+                    float a0=(float)(Math.PI*2.0*i/segments);
+                    float a1=(float)(Math.PI*2.0*(i+1)/segments);
+                    float x0=cx+(float)Math.cos(a0)*radius;
+                    float y0=cy+(float)Math.sin(a0)*radius;
+                    float x1=cx+(float)Math.cos(a1)*radius;
+                    float y1=cy+(float)Math.sin(a1)*radius;
+                    colorTriangle(data,cx,cy,cz,x0,y0,cz,x1,y1,cz,
+                            1f,0.55f,0.27f,centers[layer],
+                            1f,0.46f,0.23f,edges[layer],
+                            1f,0.46f,0.23f,edges[layer]);
+                }
             }
-            cube(data,cx,cy,cz+0.06f,2.25f,2.25f,0.10f,1f,0.78f,0.54f);
+            float radius=3.05f;
+            for(int i=0;i<segments;i++) {
+                float a0=(float)(Math.PI*2.0*i/segments);
+                float a1=(float)(Math.PI*2.0*(i+1)/segments);
+                float x0=cx+(float)Math.cos(a0)*radius;
+                float y0=cy+(float)Math.sin(a0)*radius;
+                float x1=cx+(float)Math.cos(a1)*radius;
+                float y1=cy+(float)Math.sin(a1)*radius;
+                colorTriangle(data,cx,cy,cz,x0,y0,cz,x1,y1,cz,
+                        1f,0.88f,0.66f,1f,
+                        1f,0.58f,0.32f,1f,
+                        1f,0.58f,0.32f,1f);
+            }
             sunBuffer=toBuffer(data);
             sunVertices=data.size()/10;
         }
 
-        private void buildMenuBoard(List<Float> out,int index) {
+                private void buildMenuBoard(List<Float> out,int index) {
             float x=STATION_POSITIONS[index][0];
             float y=STATION_POSITIONS[index][1];
             float z=STATION_POSITIONS[index][2];
@@ -938,7 +1037,8 @@ public final class Cosmetic3DPreviewView extends GLSurfaceView {
 
         private void buildShadows() {
             List<Float> data=new ArrayList<>();
-            softShadow(data,0f,terrainHeight(0f,0.08f)+0.012f,0.08f,0.88f,0.62f);
+            softShadow(data,0f,terrainHeight(0f,0.08f)+0.014f,0.08f,1.02f,0.68f);
+            softShadow(data,0.72f,terrainHeight(0.72f,1.05f)+0.016f,1.05f,1.28f,0.48f);
             softShadow(data,0.62f,terrainHeight(0.62f,1.15f)+0.012f,1.15f,0.72f,1.65f);
             float[][] trees={{-5.7f,-1.09f,-1.3f},{5.1f,-1.09f,-2f},
                     {-8.8f,-1.09f,-5.5f},{9f,-1.09f,-6f},
