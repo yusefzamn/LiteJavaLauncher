@@ -176,17 +176,22 @@ public class MainActivity extends Activity {
     private TextView navHome, navContent, navSettings, navAccounts;
     private LinearLayout profileDock;
     private FrameLayout lobbyPlayerContainer;
+    private View lobbySceneLoadingOverlay;
+    private TextView tvLobbySceneLoadingDetail, tvLobbySceneLoadingPercent;
+    private ProgressBar lobbySceneLoadingProgress;
     private LinearLayout lobbyMissingFilesBanner;
     private ImageView ivLobbyLoader;
     private TextView tvLobbyPlayerName, tvLobbyGreeting, tvLobbyVersion, tvLobbyRuntimeInfo, tvLobbyBuild, tvLobbyRam;
     private Button btnLobbyPlay, btnLobbyDownload, btnLobbyProfile, btnLobbyVersionPicker;
+    private Button btnLobbyChangeSkin, btnLobbyResetSkin;
     private Cosmetic3DPreviewView lobbyPlayerPreview;
     private Bitmap lobbyPreviewSkin;
     private final List<Bitmap> lobbyStationBitmaps = new ArrayList<>();
     private String lobbyStationProfileId = "";
     private String lobbyStationSignature = "";
     private static final String PREF_LOBBY_EFFECTS = "lobby_effects_enabled";
-    private static final String PREF_LOBBY_SHADOWS = "lobby_shadows_enabled";
+    private static final String PREF_LOBBY_SHADOWS = "lobby_shadows_enabled_v2";
+    private static final String PREF_LOBBY_DEFAULT_SKIN = "lobby_default_skin";
     private LinearLayout lobbyBannerProgress;
     private TextView tvLobbyBannerProgressName, tvLobbyBannerProgressDetail;
     private ProgressBar lobbyBannerProgressBar;
@@ -458,6 +463,8 @@ public class MainActivity extends Activity {
         pageSettings = findViewById(R.id.pageSettings);
         pageLibrary = findViewById(R.id.pageLibrary);
         lobbyPlayerContainer = findViewById(R.id.lobbyPlayerContainer);
+        btnLobbyChangeSkin = findViewById(R.id.btnLobbyChangeSkin);
+        btnLobbyResetSkin = findViewById(R.id.btnLobbyResetSkin);
         lobbyMissingFilesBanner = findViewById(R.id.lobbyMissingFilesBanner);
         lobbyBannerProgress = findViewById(R.id.lobbyBannerProgress);
         tvLobbyBannerProgressName = findViewById(R.id.tvLobbyBannerProgressName);
@@ -495,6 +502,9 @@ public class MainActivity extends Activity {
         lobbyPlayerContainer.addView(lobbyPlayerPreview,new FrameLayout.LayoutParams(
                 FrameLayout.LayoutParams.MATCH_PARENT,FrameLayout.LayoutParams.MATCH_PARENT,
                 Gravity.CENTER));
+        showLobbySceneLoadingOverlay();
+        lobbyPlayerPreview.setSceneLoadListener((progress, detail) -> postToUi(() ->
+                updateLobbySceneLoading(progress, detail)));
         if(tvLobbyBuild!=null)tvLobbyBuild.setText("LiteJava Launcher • V"+launcherVersionName());
         String player=prefs==null?"":prefs.getString(PREF_SELECTED_OFFLINE_ACCOUNT,"").trim();
         boolean hasRealPlayerName=!player.isEmpty()&&!"Player".equalsIgnoreCase(player);
@@ -508,9 +518,133 @@ public class MainActivity extends Activity {
             if(index>=0&&index<types.length)showContentCategory(types[index]);
         });
         lobbyPlayerPreview.setEffectsEnabled(prefs.getBoolean(PREF_LOBBY_EFFECTS,true));
-        lobbyPlayerPreview.setShadowsEnabled(prefs.getBoolean(PREF_LOBBY_SHADOWS,false));
+        lobbyPlayerPreview.setShadowsEnabled(prefs.getBoolean(PREF_LOBBY_SHADOWS,true));
         refreshLobbyStationData();
         updateLobbyPreviewLifecycle();
+    }
+
+    private void showLobbySceneLoadingOverlay() {
+        FrameLayout scene = findViewById(R.id.lobbyScene);
+        if (scene == null || lobbySceneLoadingOverlay != null) return;
+
+        FrameLayout overlay = new FrameLayout(this);
+        overlay.setBackgroundColor(0xB9060A16);
+        overlay.setClickable(true);
+        overlay.setFocusable(true);
+        overlay.setAlpha(1f);
+
+        LinearLayout panel = new LinearLayout(this);
+        panel.setOrientation(LinearLayout.VERTICAL);
+        panel.setGravity(Gravity.CENTER_HORIZONTAL);
+        panel.setPadding(uiDp(24), uiDp(22), uiDp(24), uiDp(20));
+        android.graphics.drawable.GradientDrawable glass = new android.graphics.drawable.GradientDrawable();
+        glass.setColor(0xE91A2036);
+        glass.setCornerRadius(uiDp(22));
+        glass.setStroke(uiDp(1), 0x997D91D8);
+        panel.setBackground(glass);
+        panel.setElevation(uiDp(18));
+
+        TextView mark = new TextView(this);
+        mark.setText("L");
+        mark.setTextColor(0xFFB8F4FF);
+        mark.setTextSize(28);
+        mark.setTypeface(android.graphics.Typeface.DEFAULT, android.graphics.Typeface.BOLD);
+        mark.setGravity(Gravity.CENTER);
+        panel.addView(mark, new LinearLayout.LayoutParams(uiDp(54), uiDp(54)));
+
+        TextView title = new TextView(this);
+        title.setText("بنجهّز عالم LiteJava");
+        title.setTextColor(0xFFFFFFFF);
+        title.setTextSize(19);
+        title.setTypeface(android.graphics.Typeface.DEFAULT, android.graphics.Typeface.BOLD);
+        title.setGravity(Gravity.CENTER);
+        LinearLayout.LayoutParams titleParams = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        titleParams.topMargin = uiDp(8);
+        panel.addView(title, titleParams);
+
+        tvLobbySceneLoadingDetail = new TextView(this);
+        tvLobbySceneLoadingDetail.setText("بنجهّز الإضاءة والجبال والتفاصيل...");
+        tvLobbySceneLoadingDetail.setTextColor(0xFFC8D2F2);
+        tvLobbySceneLoadingDetail.setTextSize(12);
+        tvLobbySceneLoadingDetail.setGravity(Gravity.CENTER);
+        LinearLayout.LayoutParams detailParams = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        detailParams.topMargin = uiDp(7);
+        panel.addView(tvLobbySceneLoadingDetail, detailParams);
+
+        lobbySceneLoadingProgress = new ProgressBar(this, null,
+                android.R.attr.progressBarStyleHorizontal);
+        lobbySceneLoadingProgress.setMax(100);
+        lobbySceneLoadingProgress.setProgress(2);
+        lobbySceneLoadingProgress.setProgressTintList(
+                android.content.res.ColorStateList.valueOf(0xFF72E5AA));
+        lobbySceneLoadingProgress.setProgressBackgroundTintList(
+                android.content.res.ColorStateList.valueOf(0x553E4965));
+        LinearLayout.LayoutParams progressParams = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, uiDp(7));
+        progressParams.topMargin = uiDp(18);
+        panel.addView(lobbySceneLoadingProgress, progressParams);
+
+        tvLobbySceneLoadingPercent = new TextView(this);
+        tvLobbySceneLoadingPercent.setText("2%");
+        tvLobbySceneLoadingPercent.setTextColor(0xFF8DEBC0);
+        tvLobbySceneLoadingPercent.setTextSize(11);
+        tvLobbySceneLoadingPercent.setGravity(Gravity.CENTER);
+        LinearLayout.LayoutParams percentParams = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        percentParams.topMargin = uiDp(8);
+        panel.addView(tvLobbySceneLoadingPercent, percentParams);
+
+        FrameLayout.LayoutParams panelParams = new FrameLayout.LayoutParams(
+                Math.min(uiDp(360), getResources().getDisplayMetrics().widthPixels - uiDp(40)),
+                ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.CENTER);
+        overlay.addView(panel, panelParams);
+        scene.addView(overlay, Math.min(1, scene.getChildCount()), new FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT));
+        lobbySceneLoadingOverlay = overlay;
+    }
+
+    private void updateLobbySceneLoading(int progress, String detail) {
+        View overlay = lobbySceneLoadingOverlay;
+        if (overlay == null) return;
+        int value = Math.max(0, Math.min(100, progress));
+        if (lobbySceneLoadingProgress != null) lobbySceneLoadingProgress.setProgress(value);
+        if (tvLobbySceneLoadingDetail != null && detail != null) {
+            tvLobbySceneLoadingDetail.setText(detail);
+        }
+        if (tvLobbySceneLoadingPercent != null) tvLobbySceneLoadingPercent.setText(value + "%");
+        if (value >= 100 && !Boolean.TRUE.equals(overlay.getTag())) {
+            overlay.setTag(Boolean.TRUE);
+            overlay.animate().alpha(0f).setDuration(520L).withEndAction(() -> {
+                if (overlay.getParent() instanceof ViewGroup) {
+                    ((ViewGroup) overlay.getParent()).removeView(overlay);
+                }
+                if (lobbySceneLoadingOverlay == overlay) {
+                    lobbySceneLoadingOverlay = null;
+                    lobbySceneLoadingProgress = null;
+                    tvLobbySceneLoadingDetail = null;
+                    tvLobbySceneLoadingPercent = null;
+                }
+            }).start();
+        }
+    }
+
+    private void resetLobbyPreviewSkin() {
+        if (prefs != null) prefs.edit().putBoolean(PREF_LOBBY_DEFAULT_SKIN, true).apply();
+        Bitmap original = createLobbyPreviewSkin();
+        lobbyPreviewSkin = original;
+        if (lobbyPlayerPreview != null) lobbyPlayerPreview.setTexture(original, false);
+        Toast.makeText(this, "رجّعنا السكن الأصلي للعرض.", Toast.LENGTH_SHORT).show();
+    }
+
+    private void refreshLobbyPreviewSkinFromLibrary() {
+        if (prefs != null) prefs.edit().putBoolean(PREF_LOBBY_DEFAULT_SKIN, false).apply();
+        lobbyPreviewSkin = null;
+        Bitmap updated = loadLobbyPreviewSkin();
+        if (updated == null) updated = createLobbyPreviewSkin();
+        lobbyPreviewSkin = updated;
+        if (lobbyPlayerPreview != null) lobbyPlayerPreview.setTexture(updated, false);
     }
 
     private void setupLobbyVisualSettings() {
@@ -543,10 +677,10 @@ public class MainActivity extends Activity {
         });
 
         CheckBox shadows = new CheckBox(this);
-        shadows.setText("ظل المنصة (قد يقلل الأداء)");
+        shadows.setText("ظلال الشخصية والأشجار");
         shadows.setTextColor(0xFFE5F2E9);
         shadows.setButtonTintList(android.content.res.ColorStateList.valueOf(0xFF8AE9AD));
-        shadows.setChecked(prefs.getBoolean(PREF_LOBBY_SHADOWS, false));
+        shadows.setChecked(prefs.getBoolean(PREF_LOBBY_SHADOWS, true));
         card.addView(shadows);
         shadows.setOnCheckedChangeListener((button, checked) -> {
             prefs.edit().putBoolean(PREF_LOBBY_SHADOWS, checked).apply();
@@ -554,7 +688,7 @@ public class MainActivity extends Activity {
         });
 
         TextView note = new TextView(this);
-        note.setText("المشهد محدود إلى 30 إطارًا في الثانية، ويخفّف اليراعات تلقائيًا عند بطء الإطارات.");
+        note.setText("إضاءة شمسية واتجاه ظلال ناعمة وتفاصيل عالم ثلاثي الأبعاد.");
         note.setTextColor(0xFF91AA99);
         note.setTextSize(10);
         card.addView(note);
@@ -600,72 +734,69 @@ public class MainActivity extends Activity {
     }
 
     private Bitmap createLobbyStationBitmap(String english, String arabic, File[] entries, int index) {
-        final int width = 320, height = 220;
+        // A compact, wide title plaque for the redesigned 3D category kiosks.
+        final int width = 512, height = 260;
         Bitmap bitmap = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888);
         android.graphics.Canvas canvas = new android.graphics.Canvas(bitmap);
-        android.graphics.Paint paint = new android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG);
-        int[] accents = {0xFF8AF0B0, 0xFFC39BFF, 0xFF91DFFF, 0xFFFFC878};
+        android.graphics.Paint paint = new android.graphics.Paint(
+                android.graphics.Paint.ANTI_ALIAS_FLAG | android.graphics.Paint.FILTER_BITMAP_FLAG);
+        int[] accents = {0xFFFFB34F, 0xFFC18BFF, 0xFF68DBA0, 0xFF55BFFF};
         int accent = accents[Math.max(0, Math.min(3, index))];
 
-        // Opaque slate/indigo face so the cards remain readable against the bright sunset.
+        android.graphics.RectF outer = new android.graphics.RectF(2, 2, width - 2, height - 2);
         paint.setShader(new android.graphics.LinearGradient(0, 0, width, height,
-                new int[] {0xFF526985, 0xFF30445F, 0xFF3D4169},
+                new int[] {0xFF171C33, 0xFF292B49, 0xFF171B31},
                 null, android.graphics.Shader.TileMode.CLAMP));
-        canvas.drawRoundRect(new android.graphics.RectF(3, 3, width - 3, height - 3),
-                22, 22, paint);
+        canvas.drawRoundRect(outer, 26, 26, paint);
         paint.setShader(null);
 
-        paint.setStyle(android.graphics.Paint.Style.FILL);
-        paint.setColor(0x663A244E);
-        canvas.drawRoundRect(new android.graphics.RectF(12, 12, width - 12, 76),
-                15, 15, paint);
-        paint.setColor(accent);
-        canvas.drawCircle(width / 2f, 43f, 25f, paint);
-        paint.setColor(0xFF24334A);
-        paint.setTypeface(android.graphics.Typeface.create("sans-serif", android.graphics.Typeface.BOLD));
-        paint.setTextAlign(android.graphics.Paint.Align.CENTER);
-        paint.setTextSize(29f);
-        String[] glyphs = {"M", "S", "R", "W"};
-        canvas.drawText(glyphs[Math.max(0, Math.min(3, index))], width / 2f, 53f, paint);
-
-        paint.setColor(accent);
         paint.setStyle(android.graphics.Paint.Style.STROKE);
-        paint.setStrokeWidth(5f);
-        canvas.drawRoundRect(new android.graphics.RectF(4, 4, width - 4, height - 4),
-                20, 20, paint);
+        paint.setStrokeWidth(7f);
+        paint.setColor(0xFF77758F);
+        canvas.drawRoundRect(new android.graphics.RectF(7, 7, width - 7, height - 7),
+                23, 23, paint);
+        paint.setStrokeWidth(2f);
+        paint.setColor(accent);
+        canvas.drawRoundRect(new android.graphics.RectF(17, 17, width - 17, height - 17),
+                18, 18, paint);
         paint.setStyle(android.graphics.Paint.Style.FILL);
-        paint.setTypeface(android.graphics.Typeface.create("sans-serif", android.graphics.Typeface.BOLD));
-        paint.setTextAlign(android.graphics.Paint.Align.CENTER);
-        paint.setColor(0xFFFFFFFF);
-        paint.setTextSize(english.length() > 12 ? 20f : 26f);
-        canvas.drawText(english, width / 2f, 105f, paint);
-        paint.setTextSize(21f);
-        paint.setColor(0xFFE9E2FF);
-        canvas.drawText(arabic, width / 2f, 133f, paint);
-        paint.setTextSize(18f);
-        paint.setColor(0xFFFFFFFF);
-        canvas.drawText("عدد العناصر: " + entries.length, width / 2f, 159f, paint);
 
-        paint.setTextAlign(android.graphics.Paint.Align.LEFT);
-        paint.setTextSize(12f);
-        paint.setTypeface(android.graphics.Typeface.create("sans-serif", android.graphics.Typeface.NORMAL));
-        paint.setColor(0xFFE0EAF7);
-        if (entries.length == 0) {
-            canvas.drawText("لا توجد ملفات في هذا القسم", 17f, 194f, paint);
-        } else {
-            String first = entries[0].getName();
-            while (paint.measureText(first) > width - 34 && first.length() > 8) {
-                first = first.substring(0, first.length() - 4) + "...";
-            }
-            canvas.drawText(first, 17f, 190f, paint);
-            if (entries.length > 1) {
-                String second = entries[1].getName();
-                while (paint.measureText(second) > width - 34 && second.length() > 8) {
-                    second = second.substring(0, second.length() - 4) + "...";
-                }
-                canvas.drawText(second, 17f, 208f, paint);
-            }
+        // Colored header rail and small metal studs.
+        paint.setColor(accent);
+        canvas.drawRoundRect(new android.graphics.RectF(44, 22, width - 44, 31),
+                5, 5, paint);
+        paint.setColor(0xFFB8B7C9);
+        for (int x : new int[] {31, width - 31}) {
+            canvas.drawCircle(x, 45, 5, paint);
+            canvas.drawCircle(x, height - 44, 5, paint);
         }
+
+        paint.setTextAlign(android.graphics.Paint.Align.CENTER);
+        paint.setTypeface(android.graphics.Typeface.create(
+                "sans-serif", android.graphics.Typeface.BOLD));
+        paint.setColor(0xFFFFFFFF);
+        paint.setTextSize(arabic.length() > 12 ? 43f : 49f);
+        canvas.drawText(arabic, width / 2f, 99f, paint);
+        paint.setColor(accent);
+        paint.setTextSize(25f);
+        canvas.drawText(english, width / 2f, 132f, paint);
+
+        File[] safeEntries = entries == null ? new File[0] : entries;
+        android.graphics.RectF countChip = new android.graphics.RectF(112, 153, width - 112, 207);
+        paint.setColor(0xFF34364F);
+        canvas.drawRoundRect(countChip, 20, 20, paint);
+        paint.setColor(accent);
+        canvas.drawRoundRect(new android.graphics.RectF(124, 164, 132, 196), 4, 4, paint);
+        paint.setColor(0xFFEAF0FF);
+        paint.setTextSize(23f);
+        String countText = safeEntries.length == 0
+                ? "جاهز لإضافة أول عنصر"
+                : safeEntries.length + " عنصر في مكتبتك";
+        canvas.drawText(countText, width / 2f + 5f, 188f, paint);
+
+        paint.setColor(0xFFB9C5E0);
+        paint.setTextSize(19f);
+        canvas.drawText("اضغط لفتح القسم", width / 2f, 237f, paint);
         return bitmap;
     }
 
@@ -682,6 +813,9 @@ public class MainActivity extends Activity {
     private Bitmap loadLobbyPreviewSkin() {
         if (lobbyPreviewSkin != null && !lobbyPreviewSkin.isRecycled()) {
             return lobbyPreviewSkin;
+        }
+        if (prefs != null && prefs.getBoolean(PREF_LOBBY_DEFAULT_SKIN, false)) {
+            return null;
         }
         try {
             if (cosmeticLibraryManager != null) {
@@ -746,36 +880,36 @@ public class MainActivity extends Activity {
         skinRect(canvas, paint, 56, 8, 64, 16, 0xFF241D19);
         skinRect(canvas, paint, 40, 0, 48, 8, 0xFF39291F);
         skinRect(canvas, paint, 48, 0, 56, 8, 0xFF39291F);
-        skinRect(canvas, paint, 20, 20, 28, 32, 0xFF286347);
-        skinRect(canvas, paint, 16, 20, 20, 32, 0xFF17432F);
-        skinRect(canvas, paint, 28, 20, 32, 32, 0xFF397B55);
-        skinRect(canvas, paint, 32, 20, 40, 32, 0xFF1D513A);
-        skinRect(canvas, paint, 20, 16, 28, 20, 0xFFB88A5C);
-        skinRect(canvas, paint, 28, 16, 36, 20, 0xFF286347);
-        skinRect(canvas, paint, 16, 36, 20, 48, 0xFF17432F);
-        skinRect(canvas, paint, 20, 36, 28, 48, 0xFF397B55);
-        skinRect(canvas, paint, 28, 36, 32, 48, 0xFF17432F);
-        skinRect(canvas, paint, 32, 36, 40, 48, 0xFF1D513A);
-        skinRect(canvas, paint, 40, 20, 44, 32, 0xFF17432F);
-        skinRect(canvas, paint, 44, 20, 48, 32, 0xFF286347);
-        skinRect(canvas, paint, 48, 20, 52, 32, 0xFF397B55);
-        skinRect(canvas, paint, 52, 20, 56, 32, 0xFF17432F);
-        skinRect(canvas, paint, 36, 52, 40, 64, 0xFF17432F);
-        skinRect(canvas, paint, 40, 52, 44, 64, 0xFF286347);
-        skinRect(canvas, paint, 44, 52, 48, 64, 0xFF397B55);
-        skinRect(canvas, paint, 48, 52, 52, 64, 0xFF17432F);
-        skinRect(canvas, paint, 4, 20, 8, 32, 0xFF354638);
-        skinRect(canvas, paint, 8, 20, 12, 32, 0xFF485A43);
-        skinRect(canvas, paint, 12, 20, 16, 32, 0xFF263A30);
-        skinRect(canvas, paint, 0, 20, 4, 32, 0xFF263A30);
-        skinRect(canvas, paint, 20, 52, 24, 64, 0xFF354638);
-        skinRect(canvas, paint, 24, 52, 28, 64, 0xFF485A43);
-        skinRect(canvas, paint, 28, 52, 32, 64, 0xFF263A30);
-        skinRect(canvas, paint, 16, 52, 20, 64, 0xFF263A30);
-        skinRect(canvas, paint, 21, 23, 22, 28, 0xFFD5B56D);
-        skinRect(canvas, paint, 25, 23, 26, 28, 0xFF8AA86A);
-        skinRect(canvas, paint, 45, 22, 46, 28, 0xFFD5B56D);
-        skinRect(canvas, paint, 49, 22, 50, 28, 0xFF8AA86A);
+        skinRect(canvas, paint, 20, 20, 28, 32, 0xFF172033);
+        skinRect(canvas, paint, 16, 20, 20, 32, 0xFF101827);
+        skinRect(canvas, paint, 28, 20, 32, 32, 0xFF26334B);
+        skinRect(canvas, paint, 32, 20, 40, 32, 0xFF1A2438);
+        skinRect(canvas, paint, 20, 16, 28, 20, 0xFF22BDF4);
+        skinRect(canvas, paint, 28, 16, 36, 20, 0xFF172033);
+        skinRect(canvas, paint, 16, 36, 20, 48, 0xFF101827);
+        skinRect(canvas, paint, 20, 36, 28, 48, 0xFF26334B);
+        skinRect(canvas, paint, 28, 36, 32, 48, 0xFF101827);
+        skinRect(canvas, paint, 32, 36, 40, 48, 0xFF1A2438);
+        skinRect(canvas, paint, 40, 20, 44, 32, 0xFF101827);
+        skinRect(canvas, paint, 44, 20, 48, 32, 0xFF172033);
+        skinRect(canvas, paint, 48, 20, 52, 32, 0xFF26334B);
+        skinRect(canvas, paint, 52, 20, 56, 32, 0xFF101827);
+        skinRect(canvas, paint, 36, 52, 40, 64, 0xFF101827);
+        skinRect(canvas, paint, 40, 52, 44, 64, 0xFF172033);
+        skinRect(canvas, paint, 44, 52, 48, 64, 0xFF26334B);
+        skinRect(canvas, paint, 48, 52, 52, 64, 0xFF101827);
+        skinRect(canvas, paint, 4, 20, 8, 32, 0xFF151D30);
+        skinRect(canvas, paint, 8, 20, 12, 32, 0xFF26334B);
+        skinRect(canvas, paint, 12, 20, 16, 32, 0xFF101827);
+        skinRect(canvas, paint, 0, 20, 4, 32, 0xFF101827);
+        skinRect(canvas, paint, 20, 52, 24, 64, 0xFF151D30);
+        skinRect(canvas, paint, 24, 52, 28, 64, 0xFF26334B);
+        skinRect(canvas, paint, 28, 52, 32, 64, 0xFF101827);
+        skinRect(canvas, paint, 16, 52, 20, 64, 0xFF101827);
+        skinRect(canvas, paint, 21, 23, 22, 28, 0xFF51DFFF);
+        skinRect(canvas, paint, 25, 23, 26, 28, 0xFF1689D8);
+        skinRect(canvas, paint, 45, 22, 46, 28, 0xFF51DFFF);
+        skinRect(canvas, paint, 49, 22, 50, 28, 0xFF1689D8);
         skinRect(canvas, paint, 10, 11, 11, 12, 0xFF352820);
         skinRect(canvas, paint, 13, 11, 14, 12, 0xFF352820);
         return bitmap;
@@ -1438,6 +1572,9 @@ public class MainActivity extends Activity {
         if (btnLobbyDownload != null) btnLobbyDownload.setOnClickListener(v -> playSelected());
         if (btnLobbyProfile != null) btnLobbyProfile.setOnClickListener(v -> showProfileQuickPicker());
         if (btnLobbyVersionPicker != null) btnLobbyVersionPicker.setOnClickListener(v -> showVersionManagerDialog());
+        if (btnLobbyChangeSkin != null) btnLobbyChangeSkin.setOnClickListener(
+                v -> openCosmeticPicker(CosmeticLibraryManager.SKINS));
+        if (btnLobbyResetSkin != null) btnLobbyResetSkin.setOnClickListener(v -> resetLobbyPreviewSkin());
         navAccounts.setContentDescription("فتح حسابات Offline والتبديل بينها");
         btnContentHub.setOnClickListener(v -> {
             showLauncherPage(PAGE_CONTENT);
@@ -6957,6 +7094,9 @@ public class MainActivity extends Activity {
                             appendLog("INFO", "Added " + type + " texture: " + queryDisplayName(uri));
                             Toast.makeText(this, "اتضافت الصورة للمكتبة بنجاح.",
                                     Toast.LENGTH_LONG).show();
+                            if (CosmeticLibraryManager.SKINS.equals(type)) {
+                                refreshLobbyPreviewSkinFromLibrary();
+                            }
                             showCosmeticLibrary(type);
                         });
                     } catch (Exception error) {
