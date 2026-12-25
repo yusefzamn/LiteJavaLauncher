@@ -232,21 +232,6 @@ public final class Cosmetic3DPreviewView extends GLSurfaceView {
         void setShadowsEnabled(boolean enabled) { shadowsEnabled = enabled; }
         void rotate(float dx, float dy, boolean player) {
             if (player) {
-                playerYaw += dx;
-                pitch = Math.max(-10f, Math.min(10f, pitch + dy * 0.18f));
-            } else {
-                worldYaw += dx;
-                worldPitch = Math.max(-2.5f, Math.min(2.5f, worldPitch + dy * 0.07f));
-            }
-        }
-        void setInertia(float velocity, boolean player) {
-            if (player) playerInertiaYaw = Math.max(-720f, Math.min(720f, velocity));
-            else worldInertiaYaw = Math.max(-720f, Math.min(720f, velocity));
-        }
-        void zoom(float factor) { zoom = Math.max(0.88f, Math.min(1.15f, zoom * factor)); }
-
-        void rotate(float dx, float dy, boolean player) {
-            if (player) {
                 playerYaw += dx * 0.75f;
                 pitch = Math.max(-10f, Math.min(10f, pitch + dy * 0.16f));
             } else {
