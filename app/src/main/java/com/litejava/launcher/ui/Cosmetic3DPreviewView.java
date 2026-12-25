@@ -380,7 +380,7 @@ public final class Cosmetic3DPreviewView extends GLSurfaceView {
             GLES20.glUseProgram(program);
             Matrix.setIdentityM(model, 0);
             Matrix.translateM(model, 0, 0f,
-                    0.77f + 0.012f * (float) Math.sin(idleTime * 1.15f), 0f);
+                    0.97f + 0.012f * (float) Math.sin(idleTime * 1.15f), 0f);
             Matrix.rotateM(model, 0, pitch, 1f, 0f, 0f);
             Matrix.rotateM(model, 0, playerYaw, 0f, 1f, 0f);
             Matrix.scaleM(model, 0, 1.50f * zoom, 1.50f * zoom, 1.50f * zoom);
@@ -572,8 +572,8 @@ public final class Cosmetic3DPreviewView extends GLSurfaceView {
                     cube(data,gx,-1.145f,gz,0.98f,0.16f,0.98f,gr,gg,gb);
                 }
             }
-            cube(data,-3.8f,-0.96f,-1.85f,2.7f,0.28f,2.6f,0.17f,0.39f,0.19f);
-            cube(data,3.9f,-0.98f,-2.15f,2.7f,0.28f,2.8f,0.16f,0.38f,0.18f);
+            cube(data,-3.8f,-1.065f,-1.85f,2.7f,0.28f,2.6f,0.17f,0.39f,0.19f);
+            cube(data,3.9f,-1.065f,-2.15f,2.7f,0.28f,2.8f,0.16f,0.38f,0.18f);
             cube(data,2.25f,-0.82f,-2.65f,3.8f,0.12f,2.5f,0.16f,0.53f,0.73f);
             cube(data,2.25f,-0.75f,-2.65f,3.15f,0.035f,2.1f,0.27f,0.72f,0.83f);
 
@@ -583,48 +583,49 @@ public final class Cosmetic3DPreviewView extends GLSurfaceView {
             cube(data,3.75f,-0.22f,-2.96f,0.95f,0.62f,0.68f,0.31f,0.31f,0.40f);
 
             // Central luminous pedestal; avatar is raised so feet rest on its surface.
-            cube(data,0f,-0.99f,0.12f,4.0f,0.28f,3.0f,0.19f,0.25f,0.34f);
-            cube(data,0f,-0.82f,0.12f,3.3f,0.10f,2.45f,0.38f,0.48f,0.56f);
-            cube(data,0f,-0.74f,0.12f,2.9f,0.07f,2.15f,0.53f,0.63f,0.64f);
-            cube(data,0f,-0.69f,0.12f,2.55f,0.04f,1.90f,0.73f,0.76f,0.62f);
+            // Two broad stone steps bring the podium top to 0.6 units above the plaza.
+            cube(data,0f,-0.915f,0.12f,4.0f,0.30f,3.0f,0.19f,0.25f,0.34f);
+            cube(data,0f,-0.615f,0.12f,3.3f,0.30f,2.45f,0.38f,0.48f,0.56f);
+            cube(data,0f,-0.485f,0.12f,2.55f,0.04f,1.90f,0.73f,0.76f,0.62f);
 
             // Glowing violet portal at the right edge of the distant plaza.
-            cube(data,9.0f,2.50f,-5.05f,1.0f,5.0f,0.30f,0.29f,0.24f,0.38f);
-            cube(data,13.0f,2.50f,-5.05f,1.0f,5.0f,0.30f,0.29f,0.24f,0.38f);
-            cube(data,11.0f,5.10f,-5.05f,5.0f,1.0f,0.30f,0.43f,0.36f,0.56f);
-            cube(data,11.0f,2.50f,-4.90f,3.0f,4.5f,0.045f,0.68f,0.35f,0.96f);
+            // Portal posts and energy field begin at the same level as the tiled ground.
+            cube(data,9.0f,1.935f,-5.05f,1.0f,6.0f,0.30f,0.29f,0.24f,0.38f);
+            cube(data,13.0f,1.935f,-5.05f,1.0f,6.0f,0.30f,0.29f,0.24f,0.38f);
+            cube(data,11.0f,4.435f,-5.05f,5.0f,1.0f,0.30f,0.43f,0.36f,0.56f);
+            cube(data,11.0f,1.685f,-4.90f,3.0f,5.5f,0.045f,0.68f,0.35f,0.96f);
 
             // Layered voxel trees alternate natural green and blossom-pink foliage like the reference.
-            voxelTree(data,-4.25f,-0.98f,-0.95f,1.05f,0.16f,0.43f,0.20f);
-            voxelTree(data,4.35f,-0.98f,-0.95f,1.10f,0.16f,0.43f,0.20f);
-            voxelTree(data,-4.65f,-0.98f,-3.05f,0.88f,0.62f,0.27f,0.47f);
-            voxelTree(data,4.55f,-0.98f,-3.40f,0.92f,0.62f,0.27f,0.47f);
-            voxelTree(data,-1.95f,-0.98f,-4.45f,0.78f,0.20f,0.49f,0.23f);
-            voxelTree(data,1.85f,-0.98f,-4.65f,0.86f,0.20f,0.49f,0.23f);
-            voxelTree(data,-12.0f,-0.98f,-3.0f,1.35f,0.16f,0.43f,0.20f);
-            voxelTree(data,-9.0f,-0.98f,-7.0f,1.05f,0.62f,0.27f,0.47f);
-            voxelTree(data,13.0f,-0.98f,4.0f,1.05f,0.62f,0.27f,0.47f);
-            voxelTree(data,14.0f,-0.98f,-6.0f,1.15f,0.16f,0.43f,0.20f);
-            voxelTree(data,-13.0f,-0.98f,5.0f,1.10f,0.62f,0.27f,0.47f);
-            voxelTree(data,-16.0f,-0.98f,-7.0f,1.35f,0.20f,0.49f,0.23f);
+            voxelTree(data,-4.25f,-1.065f,-0.95f,1.05f,0.16f,0.43f,0.20f);
+            voxelTree(data,4.35f,-1.065f,-0.95f,1.10f,0.16f,0.43f,0.20f);
+            voxelTree(data,-4.65f,-1.065f,-3.05f,0.88f,0.62f,0.27f,0.47f);
+            voxelTree(data,4.55f,-1.065f,-3.40f,0.92f,0.62f,0.27f,0.47f);
+            voxelTree(data,-1.95f,-1.065f,-4.45f,0.78f,0.20f,0.49f,0.23f);
+            voxelTree(data,1.85f,-1.065f,-4.65f,0.86f,0.20f,0.49f,0.23f);
+            voxelTree(data,-12.0f,-1.065f,-3.0f,1.35f,0.16f,0.43f,0.20f);
+            voxelTree(data,-9.0f,-1.065f,-7.0f,1.05f,0.62f,0.27f,0.47f);
+            voxelTree(data,13.0f,-1.065f,4.0f,1.05f,0.62f,0.27f,0.47f);
+            voxelTree(data,14.0f,-1.065f,-6.0f,1.15f,0.16f,0.43f,0.20f);
+            voxelTree(data,-13.0f,-1.065f,5.0f,1.10f,0.62f,0.27f,0.47f);
+            voxelTree(data,-16.0f,-1.065f,-7.0f,1.35f,0.20f,0.49f,0.23f);
 
             // Weathered stone pillars, flowers and path stones.
-            pillar(data,-4.85f,-0.98f,0.50f,0.80f);
-            pillar(data,4.88f,-0.98f,0.28f,0.92f);
-            pillar(data,-4.15f,-0.98f,-4.05f,0.66f);
-            pillar(data,4.18f,-0.98f,-4.20f,0.72f);
-            flower(data,-2.65f,-1.03f,0.96f,0.95f,0.34f,0.68f);
-            flower(data,2.55f,-1.03f,1.20f,1.00f,0.84f,0.32f);
-            flower(data,-4.15f,-1.03f,-1.10f,1.00f,0.88f,0.56f);
-            flower(data,4.10f,-1.03f,-1.46f,0.96f,0.46f,0.58f);
-            flower(data,-1.95f,-1.03f,-2.25f,0.98f,0.80f,0.38f);
-            flower(data,1.85f,-1.03f,-2.02f,0.94f,0.54f,0.76f);
+            pillar(data,-4.85f,-1.065f,0.50f,0.80f);
+            pillar(data,4.88f,-1.065f,0.28f,0.92f);
+            pillar(data,-4.15f,-1.065f,-4.05f,0.66f);
+            pillar(data,4.18f,-1.065f,-4.20f,0.72f);
+            flower(data,-2.65f,-1.065f,0.96f,0.95f,0.34f,0.68f);
+            flower(data,2.55f,-1.065f,1.20f,1.00f,0.84f,0.32f);
+            flower(data,-4.15f,-1.065f,-1.10f,1.00f,0.88f,0.56f);
+            flower(data,4.10f,-1.065f,-1.46f,0.96f,0.46f,0.58f);
+            flower(data,-1.95f,-1.065f,-2.25f,0.98f,0.80f,0.38f);
+            flower(data,1.85f,-1.065f,-2.02f,0.94f,0.54f,0.76f);
 
             // Four physical, tilted stone lecterns; the textured face is drawn separately on top.
             for (int i=0;i<4;i++) buildMenuBoard(data,i);
 
-            lantern(data,-4.15f,-0.96f,1.95f);
-            lantern(data,4.18f,-0.96f,1.85f);
+            lantern(data,-4.15f,-1.065f,1.95f);
+            lantern(data,4.18f,-1.065f,1.85f);
             lantern(data,-1.05f,-0.94f,-2.05f);
             lantern(data,1.05f,-0.94f,-2.10f);
 
