@@ -634,6 +634,7 @@ public final class Cosmetic3DPreviewView extends GLSurfaceView {
 
         private void buildMenuBoard(List<Float> out,int index) {
             float x=STATION_POSITIONS[index][0];
+            float y=STATION_POSITIONS[index][1];
             float z=STATION_POSITIONS[index][2];
             float yaw=STATION_YAWS[index];
             float[] accentsR={0.95f,0.70f,0.36f,0.22f};
@@ -654,22 +655,22 @@ public final class Cosmetic3DPreviewView extends GLSurfaceView {
                     yaw,0f,0.25f,0.24f,0.32f);
 
             // The upright slab is 3.4 x 4.5, like the native 3D menu panels in the HTML.
-            boardCube(out,x,3.10f,z,0f,0f,0f,3.4f,4.5f,0.22f,
+            boardCube(out,x,y,z,0f,0f,0f,3.4f,4.5f,0.22f,
                     yaw,STATION_PITCH,0.22f,0.23f,0.34f);
-            boardCube(out,x,3.10f,z,-1.75f,0f,0.02f,0.36f,4.38f,0.45f,
+            boardCube(out,x,y,z,-1.75f,0f,0.02f,0.36f,4.38f,0.45f,
                     yaw,STATION_PITCH,0.43f,0.42f,0.51f);
-            boardCube(out,x,3.10f,z, 1.75f,0f,0.02f,0.36f,4.38f,0.45f,
+            boardCube(out,x,y,z, 1.75f,0f,0.02f,0.36f,4.38f,0.45f,
                     yaw,STATION_PITCH,0.43f,0.42f,0.51f);
-            boardCube(out,x,3.10f,z,0f, 2.20f,0.02f,3.5f,0.30f,0.45f,
+            boardCube(out,x,y,z,0f, 2.20f,0.02f,3.5f,0.30f,0.45f,
                     yaw,STATION_PITCH,0.52f,0.49f,0.60f);
-            boardCube(out,x,3.10f,z,0f,-2.20f,0.02f,3.5f,0.30f,0.45f,
+            boardCube(out,x,y,z,0f,-2.20f,0.02f,3.5f,0.30f,0.45f,
                     yaw,STATION_PITCH,0.37f,0.35f,0.45f);
 
             // Colored inset line and stone corner caps frame the live content texture.
-            boardCube(out,x,3.10f,z,0f,1.95f,0.205f,2.95f,0.045f,0.035f,
+            boardCube(out,x,y,z,0f,1.95f,0.205f,2.95f,0.045f,0.035f,
                     yaw,STATION_PITCH,accentsR[index],accentsG[index],accentsB[index]);
             for (int side=-1; side<=1; side+=2) {
-                boardCube(out,x,3.10f,z,side*1.72f,2.34f,0.20f,0.42f,0.42f,0.48f,
+                boardCube(out,x,y,z,side*1.72f,2.34f,0.20f,0.42f,0.42f,0.48f,
                         yaw,STATION_PITCH,0.78f,0.76f,0.88f);
             }
         }
