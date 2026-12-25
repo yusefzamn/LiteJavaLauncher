@@ -190,8 +190,11 @@ public final class Cosmetic3DPreviewView extends GLSurfaceView {
                 + "void main(){gl_FragColor=vec4(vColor,1.0);}";
         private volatile Bitmap bitmap;
         private volatile boolean cape;
-        private volatile float cameraAzimuth = 0f, cameraElevation = 0.18f;
-        private volatile float cameraZoom = 1f, baseCameraDistance = 15f;
+        // The GL thread owns the rendered camera; touch input only updates these targets.
+        private float cameraAzimuth = 0f, cameraElevation = 0.18f, cameraZoom = 1f;
+        private volatile float targetCameraAzimuth = 0f, targetCameraElevation = 0.18f;
+        private volatile float targetCameraZoom = 1f;
+        private float baseCameraDistance = 15f;
         private volatile float playerYaw = 0f, pitch = 0f;
         private volatile boolean effectsEnabled = true, shadowsEnabled = false;
         private volatile Bitmap[] stationBitmaps = new Bitmap[4];
@@ -203,13 +206,13 @@ public final class Cosmetic3DPreviewView extends GLSurfaceView {
         private FloatBuffer buffer, worldBuffer, skyBuffer, panelBuffer, effectsBuffer, shadowBuffer;
         private int worldVertices, skyVertices, panelVertices, effectsVertices, shadowVertices;
         private long lastFrameNs;
-        private float cameraVelocityAzimuth, cameraVelocityElevation;
-        private float playerInertiaYaw, idleTime;
+        private float playerInertiaYaw;
         private static final float CAMERA_DRAG_X = 0.0048f;
         private static final float CAMERA_DRAG_Y = 0.0036f;
         private static final float CAMERA_MIN_ELEVATION = 0.045f;
         private static final float CAMERA_MAX_ELEVATION = 0.92f;
-        private static final float CAMERA_DAMPING = 0.025f;
+        private static final float CAMERA_SMOOTHING = 28f;
+        private static final float PLAYER_DAMPING = 0.025f;
         private int slowFrameCount;
         private final float[] worldModel=new float[16], worldMvp=new float[16];
         private final float[] projection=new float[16], view=new float[16],
@@ -241,8 +244,8 @@ public final class Cosmetic3DPreviewView extends GLSurfaceView {
                 pitch = Math.max(-10f, Math.min(10f, pitch + dy * 0.16f));
             } else {
                 // Orbit the camera around the scene target; do not rotate the world geometry.
-                cameraAzimuth -= dx * CAMERA_DRAG_X;
-                cameraElevation = clamp(cameraElevation - dy * CAMERA_DRAG_Y,
+                targetCameraAzimuth = wrapAngle(targetCameraAzimuth - dx * CAMERA_DRAG_X);
+                targetCameraElevation = clamp(targetCameraElevation - dy * CAMERA_DRAG_Y,
                         CAMERA_MIN_ELEVATION, CAMERA_MAX_ELEVATION);
             }
         }
@@ -251,26 +254,30 @@ public final class Cosmetic3DPreviewView extends GLSurfaceView {
             if (player) {
                 playerInertiaYaw = clamp(velocityX * 0.75f, -180f, 180f);
             } else {
-                // Keep release momentum small and bounded to prevent the lobby from spinning away.
-                cameraVelocityAzimuth = clamp(-velocityX * CAMERA_DRAG_X, -0.85f, 0.85f);
-                cameraVelocityElevation = clamp(-velocityY * CAMERA_DRAG_Y, -0.48f, 0.48f);
+                // Deliberately do not fling the scene: it settles exactly where the finger leaves it.
             }
         }
 
         void stopInertia() {
-            cameraVelocityAzimuth = 0f;
-            cameraVelocityElevation = 0f;
             playerInertiaYaw = 0f;
         }
 
         void zoom(float factor) {
             if (Float.isNaN(factor) || Float.isInfinite(factor) || factor <= 0f) return;
             // Pinch changes camera distance, not the size of the player model.
-            cameraZoom = clamp(cameraZoom * factor, 0.80f, 1.28f);
+            targetCameraZoom = clamp(targetCameraZoom * factor, 0.80f, 1.28f);
         }
 
         private static float clamp(float value, float minimum, float maximum) {
             return Math.max(minimum, Math.min(maximum, value));
+        }
+
+        private static float wrapAngle(float angle) {
+            final float fullTurn = (float) (Math.PI * 2.0);
+            angle %= fullTurn;
+            if (angle > Math.PI) angle -= fullTurn;
+            else if (angle < -Math.PI) angle += fullTurn;
+            return angle;
         }
 
         private void updateCameraView() {
@@ -433,24 +440,20 @@ public final class Cosmetic3DPreviewView extends GLSurfaceView {
             float dt = lastFrameNs == 0L ? 0.033f
                     : Math.min(0.08f, (now - lastFrameNs) / 1_000_000_000f);
             lastFrameNs = now;
-            idleTime += dt;
             if (dt > 0.048f) slowFrameCount = Math.min(12, slowFrameCount + 1);
             else slowFrameCount = Math.max(0, slowFrameCount - 1);
-            cameraAzimuth += cameraVelocityAzimuth * dt;
-            cameraElevation = clamp(cameraElevation + cameraVelocityElevation * dt,
-                    CAMERA_MIN_ELEVATION, CAMERA_MAX_ELEVATION);
+            // Smooth camera input on the render thread, independent of MotionEvent frequency.
+            // This avoids visible stepping when touch samples arrive faster than rendered frames.
+            float cameraBlend = 1f - (float) Math.exp(-CAMERA_SMOOTHING * dt);
+            float azimuthDelta = wrapAngle(targetCameraAzimuth - cameraAzimuth);
+            cameraAzimuth = wrapAngle(cameraAzimuth + azimuthDelta * cameraBlend);
+            cameraElevation += (targetCameraElevation - cameraElevation) * cameraBlend;
+            cameraZoom += (targetCameraZoom - cameraZoom) * cameraBlend;
             playerYaw += playerInertiaYaw * dt;
 
-            float damping = (float) Math.pow(CAMERA_DAMPING, dt);
-            cameraVelocityAzimuth *= damping;
-            cameraVelocityElevation *= damping;
-            playerInertiaYaw *= damping;
-            if (Math.abs(cameraVelocityAzimuth) < 0.0025f) cameraVelocityAzimuth = 0f;
-            if (Math.abs(cameraVelocityElevation) < 0.0025f) cameraVelocityElevation = 0f;
+            playerInertiaYaw *= (float) Math.pow(PLAYER_DAMPING, dt);
             if (Math.abs(playerInertiaYaw) < 0.45f) playerInertiaYaw = 0f;
 
-            if (cameraAzimuth > Math.PI) cameraAzimuth -= (float) (Math.PI * 2.0);
-            else if (cameraAzimuth < -Math.PI) cameraAzimuth += (float) (Math.PI * 2.0);
             updateCameraView();
 
             Matrix.setIdentityM(worldModel, 0);
@@ -472,8 +475,8 @@ public final class Cosmetic3DPreviewView extends GLSurfaceView {
             if (buffer == null || vertices <= 0) return;
             GLES20.glUseProgram(program);
             Matrix.setIdentityM(model, 0);
-            Matrix.translateM(model, 0, 0f,
-                    0.97f + 0.012f * (float) Math.sin(idleTime * 1.15f), 0f);
+            // Keep the avatar rigid and still while the camera moves around it.
+            Matrix.translateM(model, 0, 0f, 0.97f, 0f);
             Matrix.rotateM(model, 0, pitch, 1f, 0f, 0f);
             Matrix.rotateM(model, 0, playerYaw, 0f, 1f, 0f);
             Matrix.scaleM(model, 0, 1.50f, 1.50f, 1.50f);
