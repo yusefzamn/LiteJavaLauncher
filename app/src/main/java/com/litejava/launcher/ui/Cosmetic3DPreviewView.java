@@ -645,21 +645,14 @@ public final class Cosmetic3DPreviewView extends GLSurfaceView {
         private void buildWorld() {
             List<Float> data = new ArrayList<>();
 
-            // Three separate depths of stepped voxel mountains with snow-covered crowns.
-            voxelMountain(data,-4.15f,-1.05f,-10.5f,4.0f,8,0.28f,0.20f,0.46f,0.91f,0.91f,0.99f);
-            voxelMountain(data, 0.10f,-1.05f,-10.8f,3.5f,8,0.29f,0.19f,0.45f,0.95f,0.92f,1.00f);
-            voxelMountain(data, 4.10f,-1.05f,-10.4f,3.8f,8,0.25f,0.18f,0.43f,0.91f,0.92f,0.99f);
-            voxelMountain(data,-3.75f,-1.05f,-8.25f,3.5f,7,0.39f,0.22f,0.50f,0.97f,0.93f,1.00f);
-            voxelMountain(data, 0.25f,-1.05f,-8.05f,3.9f,7,0.42f,0.20f,0.50f,0.98f,0.94f,1.00f);
-            voxelMountain(data, 3.90f,-1.05f,-8.30f,3.4f,7,0.34f,0.20f,0.48f,0.96f,0.94f,1.00f);
-            voxelMountain(data,-3.75f,-1.05f,-6.45f,2.8f,6,0.30f,0.20f,0.43f,0.96f,0.94f,1.00f);
-            voxelMountain(data, 3.85f,-1.05f,-6.55f,2.8f,6,0.35f,0.20f,0.44f,0.97f,0.95f,1.00f);
-
-            // Taller side cliffs frame the valley, leaving a clear sunset opening behind the player.
-            voxelMountain(data,-12.0f,-1.05f,-13.8f,4.9f,10,0.25f,0.17f,0.42f,0.89f,0.91f,1.00f);
-            voxelMountain(data, 12.2f,-1.05f,-14.2f,5.2f,10,0.24f,0.16f,0.40f,0.92f,0.92f,1.00f);
-            voxelMountain(data,-16.0f,-1.05f,-9.8f,3.7f,8,0.31f,0.19f,0.48f,0.97f,0.93f,1.00f);
-            voxelMountain(data, 16.2f,-1.05f,-10.2f,3.8f,8,0.30f,0.18f,0.46f,0.96f,0.94f,1.00f);
+            // Snow-capped mountain walls are deliberately kept to the sides to open a valley
+            // behind the player instead of creating one solid wall across the horizon.
+            voxelMountain(data,-9.0f,-1.05f,-10.8f,8.8f,10,0.27f,0.18f,0.45f,0.93f,0.94f,1.00f);
+            voxelMountain(data, 9.0f,-1.05f,-10.8f,8.8f,10,0.26f,0.17f,0.43f,0.93f,0.94f,1.00f);
+            voxelMountain(data,-14.0f,-1.05f,-16.0f,7.6f,11,0.31f,0.20f,0.48f,0.98f,0.94f,1.00f);
+            voxelMountain(data, 14.0f,-1.05f,-16.0f,7.6f,11,0.30f,0.19f,0.47f,0.98f,0.95f,1.00f);
+            voxelMountain(data,-17.2f,-1.05f,-9.0f,5.0f,8,0.25f,0.17f,0.42f,0.91f,0.92f,1.00f);
+            voxelMountain(data, 17.2f,-1.05f,-9.0f,5.0f,8,0.24f,0.16f,0.41f,0.91f,0.92f,1.00f);
 
             // Layered block clouds catch the pink light above the valley.
             for(int cloud=0;cloud<6;cloud++) {
@@ -672,11 +665,11 @@ public final class Cosmetic3DPreviewView extends GLSurfaceView {
             }
 
             // Square orange sun, kept clear of the central mountain peaks.
-            cube(data,0.65f,2.10f,-16.35f,1.25f,1.25f,0.10f,1.00f,0.60f,0.42f);
-            cube(data,0.65f,2.10f,-16.28f,0.96f,0.96f,0.06f,1.00f,0.78f,0.53f);
+            cube(data,0.65f,2.10f,-13.35f,1.25f,1.25f,0.10f,1.00f,0.60f,0.42f);
+            cube(data,0.65f,2.10f,-13.28f,0.96f,0.96f,0.06f,1.00f,0.78f,0.53f);
 
             // Keep a backing ground plane, then tile the visible plaza with individual voxel blocks.
-            cube(data,0f,-1.18f,1.5f,30.0f,0.22f,18.0f,0.13f,0.34f,0.17f);
+            cube(data,0f,-1.18f,-4.2f,38.0f,0.22f,30.0f,0.13f,0.34f,0.17f);
             for (int gx=-14; gx<=14; gx++) {
                 for (int gz=-7; gz<=10; gz++) {
                     boolean stonePath = Math.abs(gx)<=2
@@ -696,10 +689,15 @@ public final class Cosmetic3DPreviewView extends GLSurfaceView {
             cube(data,-2.7f,-0.91f,-5.2f,3.2f,0.09f,1.5f,0.12f,0.48f,0.72f);
             cube(data,5.0f,-0.91f,-4.6f,2.6f,0.09f,1.6f,0.12f,0.48f,0.72f);
 
-            // Waterfall and terraced stone bank.
-            cube(data,3.32f,-0.04f,-2.88f,0.30f,1.58f,0.14f,0.34f,0.78f,0.90f);
-            cube(data,3.26f,-0.74f,-2.77f,0.44f,0.08f,0.36f,0.57f,0.88f,0.92f);
-            cube(data,3.75f,-0.22f,-2.96f,0.95f,0.62f,0.68f,0.31f,0.31f,0.40f);
+            // Paired waterfalls pour from the side cliffs into the valley pool.
+            for(int side=-1;side<=1;side+=2) {
+                float fx=side*7.35f;
+                cube(data,fx,0.40f,-8.55f,0.34f,3.20f,0.20f,0.34f,0.78f,0.91f);
+                cube(data,fx+side*0.30f,-0.28f,-8.50f,0.20f,1.70f,0.18f,0.52f,0.88f,0.98f);
+                cube(data,fx,-0.82f,-8.25f,1.60f,0.12f,1.25f,0.14f,0.52f,0.75f);
+                cube(data,fx+side*0.75f,-0.89f,-8.12f,1.15f,0.10f,0.90f,0.28f,0.58f,0.66f);
+                cube(data,fx-side*0.58f,-0.70f,-8.75f,0.92f,0.48f,0.84f,0.32f,0.31f,0.40f);
+            }
 
             // Central luminous pedestal; avatar is raised so feet rest on its surface.
             // Two broad stone steps bring the podium top to 0.6 units above the plaza.
@@ -973,7 +971,7 @@ public final class Cosmetic3DPreviewView extends GLSurfaceView {
         private void voxelMountain(List<Float> out,float x,float baseY,float z,
                                    float width,int levels,float r,float g,float b,
                                    float snowR,float snowG,float snowB) {
-            float layerH = 0.36f;
+            float layerH = 0.48f;
             float stepW = width / (levels * 2.0f + 1.0f);
             for (int row = 0; row < levels; row++) {
                 int columns = levels * 2 + 1 - row * 2;
