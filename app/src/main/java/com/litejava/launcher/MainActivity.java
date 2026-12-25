@@ -555,7 +555,7 @@ public class MainActivity extends Activity {
         });
 
         TextView note = new TextView(this);
-        note.setText("المشهد محدود إلى 30 إطارًا في الثانية، ويخفّف التأثيرات تلقائيًا عند بطء الإطارات.");
+        note.setText("إضاءة غروب، جبال متدرجة، مياه متحركة وظلال ناعمة داخل عالم ثلاثي الأبعاد.");
         note.setTextColor(0xFF91AA99);
         note.setTextSize(10);
         card.addView(note);
