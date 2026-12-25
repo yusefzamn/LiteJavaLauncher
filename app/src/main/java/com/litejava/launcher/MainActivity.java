@@ -190,7 +190,7 @@ public class MainActivity extends Activity {
     private String lobbyStationProfileId = "";
     private String lobbyStationSignature = "";
     private static final String PREF_LOBBY_EFFECTS = "lobby_effects_enabled";
-    private static final String PREF_LOBBY_SHADOWS = "lobby_shadows_enabled";
+    private static final String PREF_LOBBY_SHADOWS = "lobby_shadows_enabled_v2";
     private static final String PREF_LOBBY_DEFAULT_SKIN = "lobby_default_skin";
     private LinearLayout lobbyBannerProgress;
     private TextView tvLobbyBannerProgressName, tvLobbyBannerProgressDetail;
