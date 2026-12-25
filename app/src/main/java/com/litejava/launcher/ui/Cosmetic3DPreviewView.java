@@ -119,9 +119,8 @@ public final class Cosmetic3DPreviewView extends GLSurfaceView {
             filteredVelocityX = filteredVelocityX * 0.58f + instantVelocityX * 0.42f;
             filteredVelocityY = filteredVelocityY * 0.58f + instantVelocityY * 0.42f;
 
+            // Apply only the finger delta while the finger is down; fling is applied on release.
             renderer.rotate(dx, dy, touchStartedOnCharacter);
-            renderer.setInertia(filteredVelocityX, filteredVelocityY,
-                    touchStartedOnCharacter);
 
             previousMoveNs = now;
             lastX = x;
@@ -149,7 +148,13 @@ public final class Cosmetic3DPreviewView extends GLSurfaceView {
                 } else {
                     performClick();
                 }
+            } else if (!multiTouchGesture) {
+                renderer.setInertia(filteredVelocityX, filteredVelocityY,
+                        touchStartedOnCharacter);
+                requestRender();
+                performClick();
             } else {
+                renderer.stopInertia();
                 performClick();
             }
             multiTouchGesture = false;
