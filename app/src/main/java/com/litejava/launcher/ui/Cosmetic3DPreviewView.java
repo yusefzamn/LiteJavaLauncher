@@ -765,8 +765,8 @@ public final class Cosmetic3DPreviewView extends GLSurfaceView {
                 float red=path?0.34f+variation:0.10f+variation;
                 float green=path?0.35f+variation:0.34f+variation*1.4f;
                 float blue=path?0.42f+variation:0.15f+variation;
-                colorTriangle(out,x0,y00,z0,x1,y10,z0,x1,y11,z1,red,green,blue);
-                colorTriangle(out,x0,y00,z0,x1,y11,z1,x0,y01,z1,red+0.01f,green+0.015f,blue+0.01f);
+                colorTriangle(out,x0,y00,z0,x1,y11,z1,x1,y10,z0,red,green,blue);
+                colorTriangle(out,x0,y00,z0,x0,y01,z1,x1,y11,z1,red+0.01f,green+0.015f,blue+0.01f);
             }
         }
 
@@ -792,15 +792,15 @@ public final class Cosmetic3DPreviewView extends GLSurfaceView {
                 float red=ring>=2?0.75f:0.23f+ring*0.055f;
                 float green=ring>=2?0.78f:0.20f+ring*0.055f;
                 float blue=ring>=2?0.89f:0.36f+ring*0.06f;
-                colorTriangle(out,q[0][0],q[0][1],q[0][2],q[1][0],q[1][1],q[1][2],q[2][0],q[2][1],q[2][2],red*shade,green*shade,blue*shade);
-                colorTriangle(out,q[0][0],q[0][1],q[0][2],q[2][0],q[2][1],q[2][2],q[3][0],q[3][1],q[3][2],red*shade*0.96f,green*shade*0.97f,blue*shade*1.02f);
+                colorTriangle(out,q[0][0],q[0][1],q[0][2],q[2][0],q[2][1],q[2][2],q[1][0],q[1][1],q[1][2],red*shade,green*shade,blue*shade);
+                colorTriangle(out,q[0][0],q[0][1],q[0][2],q[3][0],q[3][1],q[3][2],q[2][0],q[2][1],q[2][2],red*shade*0.96f,green*shade*0.97f,blue*shade*1.02f);
             }
             float ax=x+(float)Math.sin(seed*0.37f)*width*0.025f;
             float az=z+(float)Math.cos(seed*0.29f)*depth*0.025f;
             for(int i=0;i<sides;i++){
                 int j=(i+1)%sides;
                 colorTriangle(out,px[rings-1][i],py[rings-1][i],pz[rings-1][i],
-                        px[rings-1][j],py[rings-1][j],pz[rings-1][j],ax,baseY+height,az,0.90f,0.92f,0.98f);
+                        ax,baseY+height,az,px[rings-1][j],py[rings-1][j],pz[rings-1][j],0.90f,0.92f,0.98f);
             }
         }
 
