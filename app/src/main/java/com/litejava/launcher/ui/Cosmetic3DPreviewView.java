@@ -156,12 +156,13 @@ public final class Cosmetic3DPreviewView extends GLSurfaceView {
         private final float[] projection=new float[16], view=new float[16],
                 model=new float[16], panelModel=new float[16], vp=new float[16], mvp=new float[16];
         // Stations are staged to either side of the player, never in front of the pedestal.
+        // Positions, yaw and board pitch follow the supplied Three.js lobby coordinates.
         private static final float[][] STATION_POSITIONS = {
-            {-3.55f, 1.18f, -0.45f}, {-2.05f, 1.18f, -2.25f},
-            { 2.05f, 1.18f, -2.25f}, { 3.55f, 1.18f, -0.45f}
+            {-7.5f, 3.10f, 1.0f}, {-4.0f, 3.10f, -0.6f},
+            { 4.0f, 3.10f, -0.6f}, { 7.5f, 3.10f, 1.0f}
         };
-        private static final float[] STATION_YAWS = {16f, 8f, -8f, -16f};
-        private static final float STATION_PITCH = -14f;
+        private static final float[] STATION_YAWS = {21.5f, 11.5f, -11.5f, -21.5f};
+        private static final float STATION_PITCH = -17f;
 
         PreviewRenderer(Bitmap image, boolean isCape) { bitmap=image; cape=isCape; }
         void setTexture(Bitmap image, boolean isCape) {
@@ -276,12 +277,12 @@ public final class Cosmetic3DPreviewView extends GLSurfaceView {
         @Override public void onSurfaceChanged(GL10 gl,int width,int height) {
             GLES20.glViewport(0,0,width,height);
             float aspect = width / (float) Math.max(1, height);
-            Matrix.perspectiveM(projection, 0, 42f, aspect, 0.1f, 100f);
-            // Match the reference lobby's responsive camera: wide on tablets, farther back on phones.
-            float distance = Math.max(13.5f, 23.5f / Math.max(0.45f, aspect));
-            float targetY = 1.15f;
-            float targetZ = -1.55f;
-            float cameraPitch = 0.20f;
+            Matrix.perspectiveM(projection, 0, 42f, aspect, 0.1f, 120f);
+            // Same perspective framing as the reference: wider devices keep the four outer boards visible.
+            float distance = Math.max(15f, 24f / Math.max(0.45f, aspect));
+            float targetY = 2.8f;
+            float targetZ = 0f;
+            float cameraPitch = 0.18f;
             Matrix.setLookAtM(view, 0,
                     0f,
                     targetY + (float) Math.sin(cameraPitch) * distance,
@@ -327,7 +328,7 @@ public final class Cosmetic3DPreviewView extends GLSurfaceView {
             GLES20.glUseProgram(program);
             Matrix.setIdentityM(model, 0);
             Matrix.translateM(model, 0, 0f,
-                    0.15f + 0.012f * (float) Math.sin(idleTime * 1.15f), 0f);
+                    0.02f + 0.012f * (float) Math.sin(idleTime * 1.15f), 0f);
             Matrix.rotateM(model, 0, pitch, 1f, 0f, 0f);
             Matrix.rotateM(model, 0, playerYaw, 0f, 1f, 0f);
             Matrix.scaleM(model, 0, 0.72f * zoom, 0.72f * zoom, 0.72f * zoom);
@@ -507,10 +508,11 @@ public final class Cosmetic3DPreviewView extends GLSurfaceView {
             cube(data,0.65f,2.10f,-11.28f,0.80f,0.80f,0.06f,1.00f,0.78f,0.53f);
 
             // Keep a backing ground plane, then tile the visible plaza with individual voxel blocks.
-            cube(data,0f,-1.18f,0.95f,14.0f,0.22f,8.2f,0.13f,0.34f,0.17f);
-            for (int gx=-7; gx<=7; gx++) {
-                for (int gz=-4; gz<=4; gz++) {
-                    boolean stonePath = Math.abs(gx)<=1 || (gz>=-1 && gz<=0);
+            cube(data,0f,-1.18f,1.5f,30.0f,0.22f,18.0f,0.13f,0.34f,0.17f);
+            for (int gx=-14; gx<=14; gx++) {
+                for (int gz=-7; gz<=10; gz++) {
+                    boolean stonePath = Math.abs(gx)<=2
+                            || (gz>-2 && gz<2 && Math.abs(gx)<9);
                     int shade = Math.abs(gx*13 + gz*7) % 3;
                     float gr = stonePath ? 0.39f + shade*0.025f : 0.12f + shade*0.025f;
                     float gg = stonePath ? 0.38f + shade*0.025f : 0.32f + shade*0.035f;
@@ -529,16 +531,16 @@ public final class Cosmetic3DPreviewView extends GLSurfaceView {
             cube(data,3.75f,-0.22f,-2.96f,0.95f,0.62f,0.68f,0.31f,0.31f,0.40f);
 
             // Central luminous pedestal; avatar is raised so feet rest on its surface.
-            cube(data,0f,-0.99f,0.12f,2.35f,0.28f,2.35f,0.19f,0.25f,0.34f);
-            cube(data,0f,-0.82f,0.12f,2.08f,0.10f,2.08f,0.38f,0.48f,0.56f);
-            cube(data,0f,-0.74f,0.12f,1.72f,0.07f,1.72f,0.53f,0.63f,0.64f);
-            cube(data,0f,-0.69f,0.12f,1.42f,0.04f,1.42f,0.73f,0.76f,0.62f);
+            cube(data,0f,-0.99f,0.12f,4.0f,0.28f,3.0f,0.19f,0.25f,0.34f);
+            cube(data,0f,-0.82f,0.12f,3.3f,0.10f,2.45f,0.38f,0.48f,0.56f);
+            cube(data,0f,-0.74f,0.12f,2.9f,0.07f,2.15f,0.53f,0.63f,0.64f);
+            cube(data,0f,-0.69f,0.12f,2.55f,0.04f,1.90f,0.73f,0.76f,0.62f);
 
             // Glowing violet portal at the right edge of the distant plaza.
-            cube(data,3.82f,0.05f,-5.05f,0.24f,1.82f,0.24f,0.29f,0.24f,0.38f);
-            cube(data,4.62f,0.05f,-5.05f,0.24f,1.82f,0.24f,0.29f,0.24f,0.38f);
-            cube(data,4.22f,0.92f,-5.05f,1.04f,0.24f,0.24f,0.43f,0.36f,0.56f);
-            cube(data,4.22f,0.02f,-4.90f,0.61f,1.48f,0.045f,0.68f,0.35f,0.96f);
+            cube(data,9.0f,2.50f,-5.05f,1.0f,5.0f,0.30f,0.29f,0.24f,0.38f);
+            cube(data,13.0f,2.50f,-5.05f,1.0f,5.0f,0.30f,0.29f,0.24f,0.38f);
+            cube(data,11.0f,5.10f,-5.05f,5.0f,1.0f,0.30f,0.43f,0.36f,0.56f);
+            cube(data,11.0f,2.50f,-4.90f,3.0f,4.5f,0.045f,0.68f,0.35f,0.96f);
 
             // Layered voxel trees alternate natural green and blossom-pink foliage like the reference.
             voxelTree(data,-4.25f,-0.98f,-0.95f,1.05f,0.16f,0.43f,0.20f);
@@ -547,6 +549,12 @@ public final class Cosmetic3DPreviewView extends GLSurfaceView {
             voxelTree(data,4.55f,-0.98f,-3.40f,0.92f,0.62f,0.27f,0.47f);
             voxelTree(data,-1.95f,-0.98f,-4.45f,0.78f,0.20f,0.49f,0.23f);
             voxelTree(data,1.85f,-0.98f,-4.65f,0.86f,0.20f,0.49f,0.23f);
+            voxelTree(data,-12.0f,-0.98f,-3.0f,1.35f,0.16f,0.43f,0.20f);
+            voxelTree(data,-9.0f,-0.98f,-7.0f,1.05f,0.62f,0.27f,0.47f);
+            voxelTree(data,13.0f,-0.98f,4.0f,1.05f,0.62f,0.27f,0.47f);
+            voxelTree(data,14.0f,-0.98f,-6.0f,1.15f,0.16f,0.43f,0.20f);
+            voxelTree(data,-13.0f,-0.98f,5.0f,1.10f,0.62f,0.27f,0.47f);
+            voxelTree(data,-16.0f,-0.98f,-7.0f,1.35f,0.20f,0.49f,0.23f);
 
             // Weathered stone pillars, flowers and path stones.
             pillar(data,-4.85f,-0.98f,0.50f,0.80f);
@@ -574,33 +582,41 @@ public final class Cosmetic3DPreviewView extends GLSurfaceView {
 
         private void buildMenuBoard(List<Float> out,int index) {
             float x=STATION_POSITIONS[index][0];
-            float y=STATION_POSITIONS[index][1];
             float z=STATION_POSITIONS[index][2];
             float yaw=STATION_YAWS[index];
             float[] accentsR={0.95f,0.70f,0.36f,0.22f};
             float[] accentsG={0.57f,0.36f,0.86f,0.66f};
             float[] accentsB={0.18f,0.98f,0.32f,0.96f};
 
-            // Heavy stone foot, two stepped tiers and rear braces.
-            boardCube(out,x,-0.96f,z,0f,0f,0f,1.78f,0.20f,1.02f,yaw,0f,0.28f,0.27f,0.35f);
-            boardCube(out,x,-0.81f,z,0f,0f,0f,1.52f,0.12f,0.82f,yaw,0f,0.43f,0.40f,0.48f);
-            boardCube(out,x,-0.38f,z,-0.50f,0f,-0.30f,0.13f,1.08f,0.13f,yaw,0f,0.25f,0.24f,0.32f);
-            boardCube(out,x,-0.38f,z, 0.50f,0f,-0.30f,0.13f,1.08f,0.13f,yaw,0f,0.25f,0.24f,0.32f);
-
-            // Thick slab, side pillars and caps make the menu a real 3D object, not a floating card.
-            boardCube(out,x,y,z,0f,0f,0f,1.52f,2.12f,0.27f,yaw,STATION_PITCH,0.22f,0.23f,0.34f);
-            boardCube(out,x,y,z,-0.69f,0f,0.02f,0.16f,2.13f,0.35f,yaw,STATION_PITCH,0.43f,0.42f,0.51f);
-            boardCube(out,x,y,z, 0.69f,0f,0.02f,0.16f,2.13f,0.35f,yaw,STATION_PITCH,0.43f,0.42f,0.51f);
-            boardCube(out,x,y,z,0f,1.00f,0.02f,1.48f,0.16f,0.35f,yaw,STATION_PITCH,0.52f,0.49f,0.60f);
-            boardCube(out,x,y,z,0f,-1.00f,0.02f,1.48f,0.16f,0.35f,yaw,STATION_PITCH,0.37f,0.35f,0.45f);
-
-            // Small colored edge inlays identify each station while keeping the stone body dominant.
-            boardCube(out,x,y,z,0f,0.83f,0.205f,1.18f,0.045f,0.035f,yaw,STATION_PITCH,
+            // Broad stepped stone lectern base, matching the 3.8 x 2 footprint in the reference.
+            boardCube(out,x,0f,z,0f,0.18f,0f,3.8f,0.35f,2.0f,yaw,0f,0.36f,0.34f,0.43f);
+            boardCube(out,x,0f,z,0f,0.50f,0f,3.3f,0.30f,1.5f,yaw,0f,0.47f,0.44f,0.55f);
+            boardCube(out,x,0f,z,0f,0.68f,0f,3.35f,0.08f,1.55f,yaw,0f,
                     accentsR[index],accentsG[index],accentsB[index]);
+
+            // Rear braces rise from the base to the bottom of the tilted board.
+            boardCube(out,x,0f,z,-0.50f,0.43f,-0.30f,0.13f,0.92f,0.13f,
+                    yaw,0f,0.25f,0.24f,0.32f);
+            boardCube(out,x,0f,z, 0.50f,0.43f,-0.30f,0.13f,0.92f,0.13f,
+                    yaw,0f,0.25f,0.24f,0.32f);
+
+            // The upright slab is 3.4 x 4.5, like the native 3D menu panels in the HTML.
+            boardCube(out,x,3.10f,z,0f,0f,0f,3.4f,4.5f,0.22f,
+                    yaw,STATION_PITCH,0.22f,0.23f,0.34f);
+            boardCube(out,x,3.10f,z,-1.75f,0f,0.02f,0.36f,4.38f,0.45f,
+                    yaw,STATION_PITCH,0.43f,0.42f,0.51f);
+            boardCube(out,x,3.10f,z, 1.75f,0f,0.02f,0.36f,4.38f,0.45f,
+                    yaw,STATION_PITCH,0.43f,0.42f,0.51f);
+            boardCube(out,x,3.10f,z,0f, 2.20f,0.02f,3.5f,0.30f,0.45f,
+                    yaw,STATION_PITCH,0.52f,0.49f,0.60f);
+            boardCube(out,x,3.10f,z,0f,-2.20f,0.02f,3.5f,0.30f,0.45f,
+                    yaw,STATION_PITCH,0.37f,0.35f,0.45f);
+
+            // Colored inset line and stone corner caps frame the live content texture.
+            boardCube(out,x,3.10f,z,0f,1.95f,0.205f,2.95f,0.045f,0.035f,
+                    yaw,STATION_PITCH,accentsR[index],accentsG[index],accentsB[index]);
             for (int side=-1; side<=1; side+=2) {
-                boardCube(out,x,y,z,side*0.65f,0.91f,0.22f,0.055f,0.055f,0.045f,
-                        yaw,STATION_PITCH,0.78f,0.76f,0.88f);
-                boardCube(out,x,y,z,side*0.65f,-0.91f,0.22f,0.055f,0.055f,0.045f,
+                boardCube(out,x,3.10f,z,side*1.72f,2.34f,0.20f,0.42f,0.42f,0.48f,
                         yaw,STATION_PITCH,0.78f,0.76f,0.88f);
             }
         }
@@ -649,13 +665,14 @@ public final class Cosmetic3DPreviewView extends GLSurfaceView {
         }
 
         private void buildPanelBuffer() {
+            // Front texture area follows the 2.95 x ~4.4 faces in the HTML reference.
             float[] v={
-                -0.62f,-0.88f,0.035f,0f,1f, 0.62f,-0.88f,0.035f,1f,1f,
-                 0.62f, 0.88f,0.035f,1f,0f,-0.62f,-0.88f,0.035f,0f,1f,
-                 0.62f, 0.88f,0.035f,1f,0f,-0.62f, 0.88f,0.035f,0f,0f,
-                 0.62f,-0.88f,-0.035f,0f,1f,-0.62f,-0.88f,-0.035f,1f,1f,
-                -0.62f, 0.88f,-0.035f,1f,0f, 0.62f,-0.88f,-0.035f,0f,1f,
-                -0.62f, 0.88f,-0.035f,1f,0f, 0.62f, 0.88f,-0.035f,0f,0f
+                -1.475f,-2.19f,0.145f,0f,1f, 1.475f,-2.19f,0.145f,1f,1f,
+                 1.475f, 2.19f,0.145f,1f,0f,-1.475f,-2.19f,0.145f,0f,1f,
+                 1.475f, 2.19f,0.145f,1f,0f,-1.475f, 2.19f,0.145f,0f,0f,
+                 1.475f,-2.19f,-0.145f,0f,1f,-1.475f,-2.19f,-0.145f,1f,1f,
+                -1.475f, 2.19f,-0.145f,1f,0f, 1.475f,-2.19f,-0.145f,0f,1f,
+                -1.475f, 2.19f,-0.145f,1f,0f, 1.475f, 2.19f,-0.145f,0f,0f
             };
             ByteBuffer bytes=ByteBuffer.allocateDirect(v.length*4).order(ByteOrder.nativeOrder());
             panelBuffer=bytes.asFloatBuffer();
