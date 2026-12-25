@@ -608,7 +608,7 @@ public final class Lobby3DSceneView extends GLSurfaceView {
                 + "  vec3 sky = mix(horizon, rose, smoothstep(0.08, 0.42, h));"
                 + "  sky = mix(sky, twilight, smoothstep(0.36, 0.72, h));"
                 + "  sky = mix(sky, deepNight, smoothstep(0.68, 1.00, h));"
-                + "  vec2 sunPos = vec2(-0.42 + uYawOffset * 0.18, -0.50);"
+                + "  vec2 sunPos = vec2(-0.42 + uYawOffset * 0.18, -0.12);"
                 + "  vec2 d = vec2((vScreen.x - sunPos.x) * uAspect, vScreen.y - sunPos.y);"
                 + "  float dist = length(d);"
                 + "  float halo = exp(-dist * 3.1) * 0.65 + exp(-dist * 9.0) * 0.45;"
