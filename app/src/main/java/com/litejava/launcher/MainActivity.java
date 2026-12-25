@@ -575,7 +575,7 @@ public class MainActivity extends Activity {
         });
 
         TextView note = new TextView(this);
-        note.setText("المشهد محدود إلى 30 إطارًا في الثانية، ويخفّف اليراعات تلقائيًا عند بطء الإطارات.");
+        note.setText("المشهد بيتزامن مع تحديث الشاشة، ويخفّف التفاصيل المتحركة تلقائيًا لو الجهاز بطّأ.");
         note.setTextColor(0xFF91AA99);
         note.setTextSize(10);
         card.addView(note);
@@ -621,8 +621,8 @@ public class MainActivity extends Activity {
     }
 
     private Bitmap createLobbyStationBitmap(String english, String arabic, File[] entries, int index) {
-        // Portrait texture for a proper 3D stone menu board, matching the supplied Three.js reference.
-        final int width = 512, height = 760;
+        // A compact, wide title plaque for the redesigned 3D category kiosks.
+        final int width = 512, height = 260;
         Bitmap bitmap = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888);
         android.graphics.Canvas canvas = new android.graphics.Canvas(bitmap);
         android.graphics.Paint paint = new android.graphics.Paint(
@@ -630,105 +630,60 @@ public class MainActivity extends Activity {
         int[] accents = {0xFFFFB34F, 0xFFC18BFF, 0xFF68DBA0, 0xFF55BFFF};
         int accent = accents[Math.max(0, Math.min(3, index))];
 
+        android.graphics.RectF outer = new android.graphics.RectF(2, 2, width - 2, height - 2);
         paint.setShader(new android.graphics.LinearGradient(0, 0, width, height,
-                new int[] {0xFF242337, 0xFF34364D, 0xFF24283B},
+                new int[] {0xFF171C33, 0xFF292B49, 0xFF171B31},
                 null, android.graphics.Shader.TileMode.CLAMP));
-        canvas.drawRect(0, 0, width, height, paint);
+        canvas.drawRoundRect(outer, 26, 26, paint);
         paint.setShader(null);
 
-        // A restrained stone border, inset bevel and corner rivets.
-        paint.setColor(0xFF65647A);
-        canvas.drawRoundRect(new android.graphics.RectF(3, 3, width - 3, height - 3),
-                20, 20, paint);
-        paint.setColor(0xFF25263A);
-        canvas.drawRoundRect(new android.graphics.RectF(13, 13, width - 13, height - 13),
-                15, 15, paint);
+        paint.setStyle(android.graphics.Paint.Style.STROKE);
+        paint.setStrokeWidth(7f);
+        paint.setColor(0xFF77758F);
+        canvas.drawRoundRect(new android.graphics.RectF(7, 7, width - 7, height - 7),
+                23, 23, paint);
+        paint.setStrokeWidth(2f);
         paint.setColor(accent);
-        canvas.drawRoundRect(new android.graphics.RectF(18, 18, width - 18, 28),
+        canvas.drawRoundRect(new android.graphics.RectF(17, 17, width - 17, height - 17),
+                18, 18, paint);
+        paint.setStyle(android.graphics.Paint.Style.FILL);
+
+        // Colored header rail and small metal studs.
+        paint.setColor(accent);
+        canvas.drawRoundRect(new android.graphics.RectF(44, 22, width - 44, 31),
                 5, 5, paint);
-        paint.setColor(0xFF9A98A9);
-        for (int x : new int[] {30, width - 30}) {
-            canvas.drawCircle(x, 48, 6, paint);
-            canvas.drawCircle(x, height - 48, 6, paint);
+        paint.setColor(0xFFB8B7C9);
+        for (int x : new int[] {31, width - 31}) {
+            canvas.drawCircle(x, 45, 5, paint);
+            canvas.drawCircle(x, height - 44, 5, paint);
         }
 
-        // Title panel.
-        paint.setColor(0xFF171A2A);
-        canvas.drawRoundRect(new android.graphics.RectF(28, 45, width - 28, 145),
-                15, 15, paint);
         paint.setTextAlign(android.graphics.Paint.Align.CENTER);
         paint.setTypeface(android.graphics.Typeface.create(
                 "sans-serif", android.graphics.Typeface.BOLD));
         paint.setColor(0xFFFFFFFF);
-        paint.setTextSize(arabic.length() > 13 ? 31f : 36f);
-        canvas.drawText(arabic, width / 2f, 88f, paint);
+        paint.setTextSize(arabic.length() > 12 ? 43f : 49f);
+        canvas.drawText(arabic, width / 2f, 99f, paint);
         paint.setColor(accent);
-        paint.setTextSize(22f);
-        canvas.drawText(english, width / 2f, 121f, paint);
-        paint.setColor(accent);
-        canvas.drawRect(52, 155, width - 52, 161, paint);
+        paint.setTextSize(25f);
+        canvas.drawText(english, width / 2f, 132f, paint);
 
         File[] safeEntries = entries == null ? new File[0] : entries;
-        paint.setColor(0xFFE4E1F3);
-        paint.setTextSize(20f);
-        canvas.drawText("عدد العناصر: " + safeEntries.length, width / 2f, 187f, paint);
+        android.graphics.RectF countChip = new android.graphics.RectF(112, 153, width - 112, 207);
+        paint.setColor(0xFF34364F);
+        canvas.drawRoundRect(countChip, 20, 20, paint);
+        paint.setColor(accent);
+        canvas.drawRoundRect(new android.graphics.RectF(124, 164, 132, 196), 4, 4, paint);
+        paint.setColor(0xFFEAF0FF);
+        paint.setTextSize(23f);
+        String countText = safeEntries.length == 0
+                ? "جاهز لإضافة أول عنصر"
+                : safeEntries.length + " عنصر في مكتبتك";
+        canvas.drawText(countText, width / 2f + 5f, 188f, paint);
 
-        // Four raised-looking rows; the names are taken from this profile's real folders.
-        final int rowTop = 211, rowHeight = 112, rowGap = 12;
-        for (int row = 0; row < 4; row++) {
-            int top = rowTop + row * (rowHeight + rowGap);
-            android.graphics.RectF rect = new android.graphics.RectF(31, top, width - 31, top + rowHeight);
-            paint.setColor(row % 2 == 0 ? 0xFF45465E : 0xFF393B53);
-            canvas.drawRoundRect(rect, 13, 13, paint);
-            paint.setStyle(android.graphics.Paint.Style.STROKE);
-            paint.setStrokeWidth(3f);
-            paint.setColor(0x885C617D);
-            canvas.drawRoundRect(rect, 13, 13, paint);
-            paint.setStyle(android.graphics.Paint.Style.FILL);
-
-            paint.setColor(accent);
-            canvas.drawRoundRect(new android.graphics.RectF(43, top + 18, 52, top + rowHeight - 18),
-                    5, 5, paint);
-            paint.setColor(0xFF202238);
-            canvas.drawCircle(width - 79, top + rowHeight / 2f, 25f, paint);
-            paint.setColor(accent);
-            paint.setTextSize(24f);
-            paint.setTextAlign(android.graphics.Paint.Align.CENTER);
-            canvas.drawText(String.valueOf(row + 1), width - 79, top + rowHeight / 2f + 8f, paint);
-
-            String itemName;
-            if (row < safeEntries.length && safeEntries[row] != null) {
-                itemName = safeEntries[row].getName();
-                int dot = itemName.lastIndexOf('.');
-                if (dot > 0) itemName = itemName.substring(0, dot);
-            } else if (safeEntries.length == 0) {
-                itemName = row == 0 ? "القسم فاضي حاليًا" :
-                        (row == 1 ? "افتح القسم لإضافة ملفات" :
-                        (row == 2 ? "كل نسخة ليها ملفاتها" : "اضغط هنا لفتح المكتبة"));
-            } else if (row == 3 && safeEntries.length > 4) {
-                itemName = "+ " + (safeEntries.length - 3) + " عناصر تانية";
-            } else {
-                itemName = "اضغط لفتح القسم";
-            }
-
-            paint.setTextAlign(android.graphics.Paint.Align.CENTER);
-            paint.setTypeface(android.graphics.Typeface.create(
-                    "sans-serif", android.graphics.Typeface.BOLD));
-            paint.setColor(0xFFFFFFFF);
-            float textSize = itemName.length() > 23 ? 22f : (itemName.length() > 15 ? 26f : 30f);
-            paint.setTextSize(textSize);
-            while (paint.measureText(itemName) > width - 150 && itemName.length() > 9) {
-                itemName = itemName.substring(0, itemName.length() - 4) + "...";
-            }
-            canvas.drawText(itemName, width / 2f - 8f, top + 66f, paint);
-        }
-
-        paint.setTypeface(android.graphics.Typeface.create(
-                "sans-serif", android.graphics.Typeface.NORMAL));
-        paint.setTextAlign(android.graphics.Paint.Align.CENTER);
-        paint.setTextSize(18f);
-        paint.setColor(0xFFBFC5DA);
-        canvas.drawText("اضغط على اللوحة لفتح القسم", width / 2f, 735f, paint);
+        paint.setColor(0xFFB9C5E0);
+        paint.setTextSize(19f);
+        canvas.drawText("اضغط لفتح القسم", width / 2f, 237f, paint);
         return bitmap;
     }
 
@@ -812,36 +767,36 @@ public class MainActivity extends Activity {
         skinRect(canvas, paint, 56, 8, 64, 16, 0xFF241D19);
         skinRect(canvas, paint, 40, 0, 48, 8, 0xFF39291F);
         skinRect(canvas, paint, 48, 0, 56, 8, 0xFF39291F);
-        skinRect(canvas, paint, 20, 20, 28, 32, 0xFF286347);
-        skinRect(canvas, paint, 16, 20, 20, 32, 0xFF17432F);
-        skinRect(canvas, paint, 28, 20, 32, 32, 0xFF397B55);
-        skinRect(canvas, paint, 32, 20, 40, 32, 0xFF1D513A);
-        skinRect(canvas, paint, 20, 16, 28, 20, 0xFFB88A5C);
-        skinRect(canvas, paint, 28, 16, 36, 20, 0xFF286347);
-        skinRect(canvas, paint, 16, 36, 20, 48, 0xFF17432F);
-        skinRect(canvas, paint, 20, 36, 28, 48, 0xFF397B55);
-        skinRect(canvas, paint, 28, 36, 32, 48, 0xFF17432F);
-        skinRect(canvas, paint, 32, 36, 40, 48, 0xFF1D513A);
-        skinRect(canvas, paint, 40, 20, 44, 32, 0xFF17432F);
-        skinRect(canvas, paint, 44, 20, 48, 32, 0xFF286347);
-        skinRect(canvas, paint, 48, 20, 52, 32, 0xFF397B55);
-        skinRect(canvas, paint, 52, 20, 56, 32, 0xFF17432F);
-        skinRect(canvas, paint, 36, 52, 40, 64, 0xFF17432F);
-        skinRect(canvas, paint, 40, 52, 44, 64, 0xFF286347);
-        skinRect(canvas, paint, 44, 52, 48, 64, 0xFF397B55);
-        skinRect(canvas, paint, 48, 52, 52, 64, 0xFF17432F);
-        skinRect(canvas, paint, 4, 20, 8, 32, 0xFF354638);
-        skinRect(canvas, paint, 8, 20, 12, 32, 0xFF485A43);
-        skinRect(canvas, paint, 12, 20, 16, 32, 0xFF263A30);
-        skinRect(canvas, paint, 0, 20, 4, 32, 0xFF263A30);
-        skinRect(canvas, paint, 20, 52, 24, 64, 0xFF354638);
-        skinRect(canvas, paint, 24, 52, 28, 64, 0xFF485A43);
-        skinRect(canvas, paint, 28, 52, 32, 64, 0xFF263A30);
-        skinRect(canvas, paint, 16, 52, 20, 64, 0xFF263A30);
-        skinRect(canvas, paint, 21, 23, 22, 28, 0xFFD5B56D);
-        skinRect(canvas, paint, 25, 23, 26, 28, 0xFF8AA86A);
-        skinRect(canvas, paint, 45, 22, 46, 28, 0xFFD5B56D);
-        skinRect(canvas, paint, 49, 22, 50, 28, 0xFF8AA86A);
+        skinRect(canvas, paint, 20, 20, 28, 32, 0xFF172033);
+        skinRect(canvas, paint, 16, 20, 20, 32, 0xFF101827);
+        skinRect(canvas, paint, 28, 20, 32, 32, 0xFF26334B);
+        skinRect(canvas, paint, 32, 20, 40, 32, 0xFF1A2438);
+        skinRect(canvas, paint, 20, 16, 28, 20, 0xFF22BDF4);
+        skinRect(canvas, paint, 28, 16, 36, 20, 0xFF172033);
+        skinRect(canvas, paint, 16, 36, 20, 48, 0xFF101827);
+        skinRect(canvas, paint, 20, 36, 28, 48, 0xFF26334B);
+        skinRect(canvas, paint, 28, 36, 32, 48, 0xFF101827);
+        skinRect(canvas, paint, 32, 36, 40, 48, 0xFF1A2438);
+        skinRect(canvas, paint, 40, 20, 44, 32, 0xFF101827);
+        skinRect(canvas, paint, 44, 20, 48, 32, 0xFF172033);
+        skinRect(canvas, paint, 48, 20, 52, 32, 0xFF26334B);
+        skinRect(canvas, paint, 52, 20, 56, 32, 0xFF101827);
+        skinRect(canvas, paint, 36, 52, 40, 64, 0xFF101827);
+        skinRect(canvas, paint, 40, 52, 44, 64, 0xFF172033);
+        skinRect(canvas, paint, 44, 52, 48, 64, 0xFF26334B);
+        skinRect(canvas, paint, 48, 52, 52, 64, 0xFF101827);
+        skinRect(canvas, paint, 4, 20, 8, 32, 0xFF151D30);
+        skinRect(canvas, paint, 8, 20, 12, 32, 0xFF26334B);
+        skinRect(canvas, paint, 12, 20, 16, 32, 0xFF101827);
+        skinRect(canvas, paint, 0, 20, 4, 32, 0xFF101827);
+        skinRect(canvas, paint, 20, 52, 24, 64, 0xFF151D30);
+        skinRect(canvas, paint, 24, 52, 28, 64, 0xFF26334B);
+        skinRect(canvas, paint, 28, 52, 32, 64, 0xFF101827);
+        skinRect(canvas, paint, 16, 52, 20, 64, 0xFF101827);
+        skinRect(canvas, paint, 21, 23, 22, 28, 0xFF51DFFF);
+        skinRect(canvas, paint, 25, 23, 26, 28, 0xFF1689D8);
+        skinRect(canvas, paint, 45, 22, 46, 28, 0xFF51DFFF);
+        skinRect(canvas, paint, 49, 22, 50, 28, 0xFF1689D8);
         skinRect(canvas, paint, 10, 11, 11, 12, 0xFF352820);
         skinRect(canvas, paint, 13, 11, 14, 12, 0xFF352820);
         return bitmap;
