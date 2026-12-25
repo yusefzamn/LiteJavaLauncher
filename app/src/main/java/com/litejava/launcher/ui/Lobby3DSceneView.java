@@ -778,7 +778,7 @@ public final class Lobby3DSceneView extends GLSurfaceView {
         private volatile boolean shadowsEnabled = true;
         private volatile OnSceneLoadListener sceneLoadListener;
         private volatile boolean firstSceneFrame = false;
-        private volatile int sceneLoadProgress = 0;
+        private volatile int sceneLoadProgress = 2;
         private volatile String sceneLoadDetail = "بنجهّز عالم Minecraft...";
         private volatile Bitmap[] stationBitmaps = new Bitmap[4];
         private volatile boolean stationTexturesDirty = true;
@@ -946,13 +946,13 @@ public final class Lobby3DSceneView extends GLSurfaceView {
             GLES20.glEnable(GLES20.GL_BLEND);
             GLES20.glBlendFunc(GLES20.GL_SRC_ALPHA, GLES20.GL_ONE_MINUS_SRC_ALPHA);
 
-            reportSceneLoad(6, "بنجهّز محرك العالم...");
+            reportSceneLoad(4, "بنجهّز محرك العالم...");
             compilePrograms();
-            reportSceneLoad(20, "بنحمّل خامات Minecraft والإضاءة...");
+            reportSceneLoad(14, "بنحمّل خامات Minecraft والإضاءة...");
             uploadAtlasTexture();
             createSkinAndStationTextures();
             buildSkyAndQuads();
-            reportSceneLoad(48, "بنرسم الوادي والجبال الثلجية...");
+            reportSceneLoad(30, "بنرسم الوادي والجبال الثلجية...");
             buildWorldGeometry();
             reportSceneLoad(92, "بنجهّز الشخصية والظلال...");
             uploadedSkin = null;
@@ -1184,9 +1184,9 @@ public final class Lobby3DSceneView extends GLSurfaceView {
             List<Float> portal = new ArrayList<>();
             List<Float> clouds = new ArrayList<>();
 
-            reportSceneLoad(8, "بنجهّز السماء والإضاءة...");
+            reportSceneLoad(36, "بنجهّز سطح الوادي...");
             addValleyTerrain(solid);
-            reportSceneLoad(32, "بنشكّل الوادي وسلاسل الجبال...");
+            reportSceneLoad(52, "بنشكّل الوادي وسلاسل الجبال...");
 
             // Distant snow ranges: overlapping ridge profiles create several peaks,
             // uneven shoulders and a continuous mountain horizon instead of stacked cubes.
