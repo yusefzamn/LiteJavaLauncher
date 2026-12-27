@@ -944,17 +944,14 @@ public class MainActivity extends Activity {
     private void showShaderPresetConfirmation(String profileName, int resolutionPercent, int fps) {
         String profileLabel = "shadowless_low".equals(profileName)
                 ? "بدون ظلال — أداء أعلى" : "بدون مؤثرات — أقصى توفير";
-        new AlertDialog.Builder(this)
-                .setTitle("تطبيق تحسين الشيدر")
-                .setMessage("هيتم تطبيق ملف " + profileLabel
+        showV3ConfirmDialog("تطبيق تحسين الشيدر",
+                "هيتم تطبيق ملف " + profileLabel
                         + " من MakeUp UltraFast، وضبط دقة الرسم على " + resolutionPercent
                         + "% وحد الإطارات على " + fps
-                        + " FPS، مع تقليل بعض مؤثرات Minecraft الأساسية. هنعمل نسخة احتياطية من إعدادات Iris الحالية قبل التعديل.")
-                .setNegativeButton("إلغاء", null)
-                .setPositiveButton("تطبيق", (dialog, which) ->
-                        applyShaderPerformancePreset(profileName, resolutionPercent, fps))
-                .show();
+                        + " FPS، مع تقليل بعض مؤثرات Minecraft الأساسية. هنعمل نسخة احتياطية من إعدادات Iris الحالية قبل التعديل.",
+                "تطبيق", () -> applyShaderPerformancePreset(profileName, resolutionPercent, fps));
     }
+
 
     private void applyShaderPerformancePreset(String profileName, int resolutionPercent, int fps) {
         String profileId = prefs.getString(PREF_INSTANCE_ID, "default");
@@ -1794,6 +1791,66 @@ public class MainActivity extends Activity {
                     Math.max(uiDp(340), Math.min(maxHeight, uiDp(740))));
         }
         return dialog;
+    }
+
+
+    private interface V3ChoiceHandler {
+        void onSelected(int position);
+    }
+
+    private void showV3ChoiceDialog(String title, String subtitle,
+                                    List<String> labels, V3ChoiceHandler handler) {
+        LinearLayout body = new LinearLayout(this);
+        body.setOrientation(LinearLayout.VERTICAL);
+        body.setPadding(0, 0, 0, uiDp(6));
+        final Dialog[] ref = new Dialog[1];
+        for (int i = 0; i < labels.size(); i++) {
+            final int index = i;
+            String label = labels.get(i);
+            LinearLayout choice = createV3SectionCard("›", label, "اختيار هذا العنصر");
+            choice.setClickable(true);
+            choice.setFocusable(true);
+            LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+            params.bottomMargin = uiDp(7);
+            body.addView(choice, params);
+            choice.setOnClickListener(v -> {
+                if (ref[0] != null) ref[0].dismiss();
+                if (handler != null) handler.onSelected(index);
+            });
+        }
+        if (labels.isEmpty()) body.addView(createV3Caption("لا توجد عناصر متاحة."));
+        ref[0] = showV3Panel(title, subtitle, body);
+    }
+
+    private void showV3MessageDialog(String title, String subtitle, String message) {
+        LinearLayout body = new LinearLayout(this);
+        body.setOrientation(LinearLayout.VERTICAL);
+        body.setPadding(0, 0, 0, uiDp(6));
+        TextView content = new TextView(this);
+        content.setText(message == null || message.isEmpty() ? "لا توجد نتائج." : message);
+        content.setTextColor(0xFFE3F1E7);
+        content.setTextSize(11);
+        content.setTextIsSelectable(true);
+        content.setPadding(uiDp(14), uiDp(12), uiDp(14), uiDp(12));
+        content.setBackground(v3InputBackground());
+        body.addView(content);
+        showV3Panel(title, subtitle, body);
+    }
+
+    private Dialog showV3FormPanel(String title, String subtitle, LinearLayout form,
+                                   String actionLabel, Runnable action) {
+        final Dialog[] ref = new Dialog[1];
+        Button submit = createScreenButton(actionLabel, true, v -> {
+            if (ref[0] != null) ref[0].dismiss();
+            if (action != null) action.run();
+        });
+        LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, uiDp(48));
+        params.topMargin = uiDp(12);
+        form.addView(submit, params);
+        ref[0] = showV3Panel(title, subtitle, form);
+        return ref[0];
     }
 
     private void showV3ConfirmDialog(String title, String message,
@@ -3426,11 +3483,9 @@ public class MainActivity extends Activity {
     }
 
     private void confirmCosmeticDelete(String type, File item) {
-        new AlertDialog.Builder(this)
-                .setTitle("حذف العنصر؟")
-                .setMessage("هيتم حذف " + item.getName() + " من مكتبة اللانشر.")
-                .setNegativeButton("إلغاء", null)
-                .setPositiveButton("حذف", (dialog, which) -> {
+        showV3ConfirmDialog("حذف العنصر؟",
+                "هيتم حذف " + item.getName() + " من مكتبة اللانشر.",
+                "حذف", () -> {
                     try {
                         cosmeticLibraryManager.delete(type, item);
                         showCosmeticLibrary(type);
@@ -3439,8 +3494,9 @@ public class MainActivity extends Activity {
                         Toast.makeText(this, "تعذر الحذف: " + error.getMessage(),
                                 Toast.LENGTH_LONG).show();
                     }
-                }).show();
+                });
     }
+
 
     private void previewCosmetic(File item, String type) {
         Bitmap texture = decodeCosmeticPreview(item, 512);
@@ -3800,15 +3856,11 @@ public class MainActivity extends Activity {
         String message = "هيتم تنزيل " + title + " (" + versionNumber + ") داخل البروفايل الحالي."
                 + (dependencies > 0 ? "\nهيتم تنزيل " + dependencies + " اعتماد مطلوب كمان." : "")
                 + "\nكل الملفات هتتراجع ببصمتها قبل التثبيت.";
-        new AlertDialog.Builder(this)
-                .setTitle("تأكيد التنزيل")
-                .setMessage(message)
-                .setNegativeButton("إلغاء", null)
-                .setPositiveButton("تنزيل وتثبيت", (dialog, which) ->
-                        downloadModrinthVersion(contentType, title, projectId, iconUrl,
-                                gameVersion, loader, version))
-                .show();
+        showV3ConfirmDialog("تأكيد التنزيل", message, "تنزيل وتثبيت",
+                () -> downloadModrinthVersion(contentType, title, projectId, iconUrl,
+                        gameVersion, loader, version));
     }
+
 
     private void downloadModrinthVersion(String contentType, String title, String projectId,
                                         String iconUrl, String gameVersion,
@@ -4469,11 +4521,9 @@ public class MainActivity extends Activity {
     }
 
     private void confirmDeleteProfileContent(String type, File entry, String profileId) {
-        new AlertDialog.Builder(this)
-                .setTitle("حذف العنصر؟")
-                .setMessage("هيتم حذف " + contentEntryKey(entry) + " من البروفايل " + profileId + ".")
-                .setNegativeButton("إلغاء", null)
-                .setPositiveButton("حذف", (dialog, which) -> {
+        showV3ConfirmDialog("حذف العنصر؟",
+                "هيتم حذف " + contentEntryKey(entry) + " من البروفايل " + profileId + ".",
+                "حذف", () -> {
                     setBusy(true);
                     executor.execute(() -> {
                         try {
@@ -4502,8 +4552,9 @@ public class MainActivity extends Activity {
                             });
                         }
                     });
-                }).show();
+                });
     }
+
 
     private void toggleProfileContent(String type, File entry, String profileId) {
         if (busy) return;
@@ -4771,19 +4822,16 @@ public class MainActivity extends Activity {
     }
 
     private void chooseContentRemoval(String type, File[] entries, String profileId) {
-        String[] names = new String[entries.length];
-        for (int i = 0; i < entries.length; i++) names[i] = entries[i].getName();
-        new AlertDialog.Builder(this)
-                .setTitle("اختار العنصر المراد حذفه")
-                .setItems(names, (dialog, which) -> {
+        List<String> names = new ArrayList<>();
+        for (File entry : entries) names.add(entry.getName());
+        showV3ChoiceDialog("اختار العنصر المراد حذفه",
+                "سيتم حذف العنصر المحدد من البروفايل الحالي.", names, which -> {
                     if (which < 0 || which >= entries.length) return;
                     File target = entries[which];
-                    new AlertDialog.Builder(this)
-                            .setTitle("تأكيد الحذف")
-                            .setMessage("هيتم حذف " + target.getName()
-                                    + " من البروفايل " + profileId + ".")
-                            .setNegativeButton("إلغاء", null)
-                            .setPositiveButton("حذف", (confirm, selected) -> {
+                    showV3ConfirmDialog("تأكيد الحذف",
+                            "هيتم حذف " + target.getName()
+                                    + " من البروفايل " + profileId + ".",
+                            "حذف", () -> {
                                 setBusy(true);
                                 executor.execute(() -> {
                                     try {
@@ -4816,11 +4864,10 @@ public class MainActivity extends Activity {
                                         });
                                     }
                                 });
-                            }).show();
-                })
-                .setNegativeButton("إلغاء", null)
-                .show();
+                            });
+                });
     }
+
 
     private void deleteContentTree(File file) throws IOException {
         // Never recurse through a symbolic link into data outside the profile.
@@ -5833,29 +5880,24 @@ public class MainActivity extends Activity {
     private void runDiagnostics() {
         String selected = profileString("javaRuntime", "auto");
         MinecraftInstaller.VersionInfo choice = selectedVersion();
-
         if ("auto".equals(selected) && choice == null) {
             Toast.makeText(this, "اختار إصدار Minecraft أولاً للفحص التلقائي.", Toast.LENGTH_LONG).show();
             return;
         }
-
-        int javaVersion = selectedJavaVersion(choice == null ? null : choice.id, choice == null ? null : choice.type);
-
+        int javaVersion = selectedJavaVersion(choice == null ? null : choice.id,
+                choice == null ? null : choice.type);
         if (busy) {
             Toast.makeText(this, "انتظر انتهاء العملية الحالية أولاً.", Toast.LENGTH_SHORT).show();
             return;
         }
-
         if (!javaInstalled(javaVersion)) {
             tvJavaStatus.setText("Java " + javaVersion + " غير مثبتة.");
             Toast.makeText(this, "ثبّت Java " + javaVersion + " أولاً ثم أعد الفحص.", Toast.LENGTH_LONG).show();
             appendLog("WARN", "تعذر فحص Java " + javaVersion + ": النسخة غير مثبتة.");
             return;
         }
-
         setBusy(true);
         appendLog("INFO", "بدء فحص Java " + javaVersion + "...");
-
         executor.execute(() -> {
             StringBuilder report = new StringBuilder();
             try {
@@ -5866,17 +5908,14 @@ public class MainActivity extends Activity {
             } finally {
                 postToUi(() -> {
                     setBusy(false);
-                    new AlertDialog.Builder(this)
-                            .setTitle("نتيجة فحص Java " + javaVersion)
-                            .setMessage(report.length() == 0 ? "لا توجد نتائج." : report.toString())
-                            .setPositiveButton("حسناً", null)
-                            .show();
+                    showV3MessageDialog("نتيجة فحص Java " + javaVersion,
+                            "تقرير حالة بيئة Java المختارة.", report.toString());
                 });
             }
         });
     }
 
-    /** Reads inherited version metadata so Fabric keeps the vanilla rendering backend. */
+
     private boolean usesLwjgl3Version(String versionId) {
         return metadataUsesLibrary(versionId, "org.lwjgl:lwjgl:3.", 0);
     }
@@ -6612,12 +6651,10 @@ public class MainActivity extends Activity {
             displayName = instanceManager.getMetadata(profileId).optString("name", profileId);
         } catch (Exception ignored) { }
         final String confirmedName = displayName;
-        new AlertDialog.Builder(this)
-                .setTitle("حذف البروفايل")
-                .setMessage("هتحذف نهائيًا بروفايل " + confirmedName + " (" + profileId + ")"
-                        + " وكل العوالم والمودات والإعدادات الموجودة جواه. مش هتقدر ترجع البيانات دي إلا لو عندك نسخة ZIP.")
-                .setNegativeButton("إلغاء", null)
-                .setPositiveButton("حذف نهائي", (dialog, which) -> {
+        showV3ConfirmDialog("حذف البروفايل",
+                "هتحذف نهائيًا بروفايل " + confirmedName + " (" + profileId + ")"
+                        + " وكل العوالم والمودات والإعدادات الموجودة جواه. مش هتقدر ترجع البيانات دي إلا لو عندك نسخة ZIP.",
+                "حذف نهائي", () -> {
                     setBusy(true);
                     executor.execute(() -> {
                         try {
@@ -6633,9 +6670,7 @@ public class MainActivity extends Activity {
                                 appendLog("INFO", "Deleted profile: " + profileId);
                                 setBusy(false);
                                 Toast.makeText(this, "تم حذف البروفايل.", Toast.LENGTH_LONG).show();
-                                if (currentPage == PAGE_PROFILES) {
-                                    showInstanceManager();
-                                }
+                                if (currentPage == PAGE_PROFILES) showInstanceManager();
                             });
                         } catch (Exception error) {
                             postToUi(() -> {
@@ -6645,9 +6680,9 @@ public class MainActivity extends Activity {
                             });
                         }
                     });
-                })
-                .show();
+                });
     }
+
 
     private void chooseProfileExport(String profileId) {
         pendingProfileExportId = profileId;
@@ -6955,13 +6990,11 @@ public class MainActivity extends Activity {
     }
 
     private void confirmClearLogs() {
-        new AlertDialog.Builder(this)
-                .setTitle("مسح سجلات التشخيص")
-                .setMessage("هيتم مسح سجل اللانشر وسجل البروفايل الحالي والنسخ القديمة. مش هتقدر تسترجعهم بعد المسح.")
-                .setNegativeButton("إلغاء", null)
-                .setPositiveButton("مسح السجلات", (dialog, which) -> clearLogs())
-                .show();
+        showV3ConfirmDialog("مسح سجلات التشخيص",
+                "هيتم مسح سجل اللانشر وسجل البروفايل الحالي والنسخ القديمة. مش هتقدر تسترجعهم بعد المسح.",
+                "مسح السجلات", () -> clearLogs());
     }
+
 
     private void simulateCrashForLogs() {
         String simulated = "تم تسجيل خطأ تجريبي لعرض شكل سجل الأعطال. التطبيق نفسه ما اتقفلش.";
@@ -6988,13 +7021,11 @@ public class MainActivity extends Activity {
     }
 
     private void confirmShareCrashReport() {
-        new AlertDialog.Builder(this)
-                .setTitle("مشاركة تقرير الأعطال")
-                .setMessage("سيتم تجهيز تقرير مختصر من jvm.log بعد تنقية القيم الحساسة. لن يُرسل تلقائياً؛ اختر أنت تطبيق المشاركة. إذا نشرت التقرير في GitHub فسيكون مرئياً للعامة.")
-                .setNegativeButton("إلغاء", null)
-                .setPositiveButton("متابعة", (dialog, which) -> shareCrashReport())
-                .show();
+        showV3ConfirmDialog("مشاركة تقرير الأعطال",
+                "سيتم تجهيز تقرير مختصر من jvm.log بعد تنقية القيم الحساسة. لن يُرسل تلقائياً؛ اختر أنت تطبيق المشاركة. إذا نشرت التقرير في GitHub فسيكون مرئياً للعامة.",
+                "متابعة", () -> shareCrashReport());
     }
+
 
     private void shareCrashReport() {
         final File log = new File(android.os.Environment.getExternalStorageDirectory(),
