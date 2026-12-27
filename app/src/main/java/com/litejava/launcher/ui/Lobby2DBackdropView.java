@@ -35,7 +35,13 @@ public final class Lobby2DBackdropView extends View {
         if (width <= 0 || height <= 0) return;
 
         int save = canvas.save();
-        canvas.scale(width / 1000f, height / 600f);
+        // Center-crop without distorting the landscape. Bias slightly left so the
+        // sunset and open valley remain visible behind the launch card on portrait screens.
+        float scale = Math.max(width / 1000f, height / 600f);
+        float offsetX = (width - 1000f * scale) * 0.28f;
+        float offsetY = height - 600f * scale;
+        canvas.translate(offsetX, offsetY);
+        canvas.scale(scale, scale);
 
         // Sunset sky.
         paint.setShader(new LinearGradient(0f, 0f, 0f, 600f,
