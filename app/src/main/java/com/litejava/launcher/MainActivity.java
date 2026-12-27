@@ -2158,8 +2158,6 @@ public class MainActivity extends Activity {
         form.setOrientation(LinearLayout.VERTICAL);
         int pad = uiDp(18);
         form.setPadding(pad, uiDp(6), pad, 0);
-        ScrollView scroll = new ScrollView(this);
-        scroll.addView(form);
 
         EditText name = new EditText(this);
         name.setSingleLine(true);
@@ -2314,11 +2312,9 @@ public class MainActivity extends Activity {
         note.setPadding(0, uiDp(8), 0, 0);
         form.addView(note);
 
-        new AlertDialog.Builder(this)
-                .setTitle("إضافة بروفايل")
-                .setView(scroll)
-                .setNegativeButton("إلغاء", null)
-                .setPositiveButton("إنشاء", (dialog, which) -> {
+        final Dialog[] dialogRef = new Dialog[1];
+        Button createProfile = createScreenButton("إنشاء البروفايل", true, v -> {
+            if (dialogRef[0] != null) dialogRef[0].dismiss();
                     String displayName = name.getText().toString().trim();
                     String rawId = displayName.toLowerCase(Locale.ROOT)
                             .replaceAll("[^a-z0-9._-]+", "-").replaceAll("^-+|-+$", "");
@@ -2362,8 +2358,14 @@ public class MainActivity extends Activity {
                             });
                         }
                     });
-                })
-                .show();
+                
+        });
+        LinearLayout.LayoutParams createParams = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, uiDp(48));
+        createParams.topMargin = uiDp(12);
+        form.addView(createProfile, createParams);
+        dialogRef[0] = showV3Panel("إنشاء بروفايل جديد",
+                "حدد الإصدار واللودر؛ سيتم إنشاء مجلدات مستقلة للمودات والإعدادات والعوالم.", form);
     }
 
     private void showProfileIsolationDetails() {
@@ -2407,7 +2409,7 @@ public class MainActivity extends Activity {
                 panel.addView(row, rowParams);
             }
 
-            final AlertDialog[] dialogRef = new AlertDialog[1];
+            final Dialog[] dialogRef = new Dialog[1];
             LinearLayout actions = new LinearLayout(this);
             actions.setOrientation(LinearLayout.HORIZONTAL);
             actions.setPadding(0, uiDp(12), 0, 0);
@@ -2440,14 +2442,8 @@ public class MainActivity extends Activity {
                 actions.addView(button, p);
             }
             panel.addView(actions);
-            ScrollView scroll = new ScrollView(this);
-            scroll.addView(panel);
-            dialogRef[0] = new AlertDialog.Builder(this)
-                    .setTitle(metadata.optString("name", id) + " • العزل المستقل")
-                    .setView(scroll)
-                    .setNegativeButton("إغلاق", null)
-                    .create();
-            dialogRef[0].show();
+            dialogRef[0] = showV3Panel(metadata.optString("name", id) + " • العزل المستقل",
+                    "محتويات البروفايل ومساراته مستقلة عن باقي النسخ.", panel);
         } catch (Exception error) {
             Toast.makeText(this, "تعذر فتح تفاصيل العزل: " + error.getMessage(),
                     Toast.LENGTH_LONG).show();
@@ -2473,6 +2469,7 @@ public class MainActivity extends Activity {
 
     }
 
+
     private void addScreenIntro(LinearLayout parent, String title, String subtitle) {
         if (parent == profileScreenContent) {
             tvProfilesPageTitle.setText(title);
@@ -2487,7 +2484,24 @@ public class MainActivity extends Activity {
             tvLibraryPageSubtitle.setText(subtitle);
             tvLibraryPageTitle.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
         }
+        TextView heading = parent == profileScreenContent ? tvProfilesPageTitle
+                : parent == contentScreenContent ? tvContentPageTitle
+                : parent == libraryScreenContent ? tvLibraryPageTitle : null;
+        TextView detail = parent == profileScreenContent ? tvProfilesPageSubtitle
+                : parent == contentScreenContent ? tvContentPageSubtitle
+                : parent == libraryScreenContent ? tvLibraryPageSubtitle : null;
+        if (heading != null) {
+            heading.setTextColor(0xFFF4FBF6);
+            heading.setTextSize(25);
+            heading.setTypeface(android.graphics.Typeface.DEFAULT, android.graphics.Typeface.BOLD);
+            heading.setLetterSpacing(-0.01f);
+        }
+        if (detail != null) {
+            detail.setTextColor(0xFFA9C0B0);
+            detail.setTextSize(12);
+        }
     }
+
 
     private Button createScreenButton(String label, boolean primary, View.OnClickListener listener) {
         Button button = new Button(this);
@@ -2507,8 +2521,8 @@ public class MainActivity extends Activity {
         return button;
     }
 
+
     private void selectNavigation(TextView selected) {
-        int accent = profileAccentColor();
         TextView[] tabs = {navHome, navContent, navAccounts, navSettings};
         for (TextView tab : tabs) {
             if (tab == null) continue;
@@ -2516,20 +2530,21 @@ public class MainActivity extends Activity {
             if (active) {
                 android.graphics.drawable.GradientDrawable activeBg =
                         new android.graphics.drawable.GradientDrawable();
-                activeBg.setColor(0x1CFFFFFF);
-                activeBg.setCornerRadius(uiDp(12));
-                activeBg.setStroke(uiDp(1), accent);
+                activeBg.setColor(0x3329A85D);
+                activeBg.setCornerRadius(uiDp(15));
+                activeBg.setStroke(uiDp(1), 0xAA78DFA0);
                 tab.setBackground(activeBg);
             } else {
-                tab.setBackgroundResource(R.drawable.bg_nav_idle);
+                tab.setBackground(v3SurfaceBackground(false));
             }
-            tab.setTextColor(active ? accent : 0xFF9EB5A5);
-            Drawable[] icons = tab.getCompoundDrawables();
-            if (icons[1] != null) icons[1].setTint(active ? accent : 0xFF789281);
-            tab.setAlpha(active ? 1.0f : 0.88f);
+            tab.setTextColor(active ? 0xFFBFF6CE : 0xFF9FB5A5);
+            tab.setTypeface(android.graphics.Typeface.DEFAULT,
+                    active ? android.graphics.Typeface.BOLD : android.graphics.Typeface.NORMAL);
+            tab.setAlpha(active ? 1.0f : 0.92f);
             tab.setSelected(active);
         }
     }
+
 
     private MinecraftInstaller createMinecraftInstaller() {
         return createMinecraftInstaller(prefs.getString(PREF_INSTANCE_ID, "default"));
@@ -2789,38 +2804,39 @@ public class MainActivity extends Activity {
         return (int) (value * getResources().getDisplayMetrics().density + 0.5f);
     }
 
+
     private LinearLayout createLauncherPickerCard(String glyph, String title, String subtitle) {
         LinearLayout card = new LinearLayout(this);
         card.setOrientation(LinearLayout.HORIZONTAL);
         card.setGravity(Gravity.CENTER_VERTICAL);
         card.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);
-        card.setPadding(uiDp(13), uiDp(12), uiDp(13), uiDp(12));
-        card.setBackgroundResource(R.drawable.bg_picker_card);
+        card.setPadding(uiDp(15), uiDp(14), uiDp(15), uiDp(14));
+        card.setBackground(v3SurfaceBackground(false));
+        card.setElevation(uiDp(3));
+        card.setMinimumHeight(uiDp(82));
         card.setClickable(false);
         card.setFocusable(false);
-
         TextView icon = new TextView(this);
         icon.setText(glyph);
-        icon.setTextSize(24);
+        icon.setTextSize(23);
         icon.setGravity(Gravity.CENTER);
         icon.setTextColor(0xFFD5F5DF);
-        icon.setBackgroundResource(R.drawable.bg_nav_selected);
+        icon.setBackground(v3SurfaceBackground(true));
         LinearLayout.LayoutParams iconParams =
                 new LinearLayout.LayoutParams(uiDp(48), uiDp(48));
-        iconParams.setMargins(0, 0, uiDp(12), 0);
+        iconParams.setMargins(0, 0, uiDp(13), 0);
         card.addView(icon, iconParams);
-
         LinearLayout labels = new LinearLayout(this);
         labels.setOrientation(LinearLayout.VERTICAL);
         labels.setGravity(Gravity.CENTER_VERTICAL);
         TextView heading = new TextView(this);
         heading.setText(title);
-        heading.setTextColor(0xFFF1F8F2);
+        heading.setTextColor(0xFFF4FBF6);
         heading.setTextSize(14);
         heading.setTypeface(android.graphics.Typeface.DEFAULT, android.graphics.Typeface.BOLD);
         TextView detail = new TextView(this);
         detail.setText(subtitle);
-        detail.setTextColor(0xFF9FB5A4);
+        detail.setTextColor(0xFFA5BAAC);
         detail.setTextSize(11);
         detail.setMaxLines(2);
         detail.setEllipsize(android.text.TextUtils.TruncateAt.END);
