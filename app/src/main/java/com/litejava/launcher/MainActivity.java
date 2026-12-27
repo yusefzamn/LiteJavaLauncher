@@ -544,7 +544,7 @@ public class MainActivity extends Activity {
         LinearLayout card = new LinearLayout(this);
         card.setOrientation(LinearLayout.VERTICAL);
         card.setPadding(uiDp(15), uiDp(12), uiDp(15), uiDp(12));
-        card.setBackgroundResource(R.drawable.bg_card_minecraft);
+        card.setBackgroundResource(R.drawable.bg_v4_card);
         LinearLayout.LayoutParams cardParams = new LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
         cardParams.bottomMargin = uiDp(12);
@@ -1232,7 +1232,7 @@ public class MainActivity extends Activity {
         accountCard.addView(accountLabel);
 
         offlineAccountsPicker = new Spinner(this);
-        offlineAccountsPicker.setBackgroundResource(R.drawable.bg_input_minecraft);
+        offlineAccountsPicker.setBackgroundResource(R.drawable.bg_v4_input);
         offlineAccountsPicker.setPadding(uiDp(10), 0, uiDp(10), 0);
         offlineAccountsPicker.setContentDescription("اختيار حساب Offline محفوظ.");
         accountCard.addView(offlineAccountsPicker, new LinearLayout.LayoutParams(
@@ -1765,7 +1765,7 @@ public class MainActivity extends Activity {
         installedTitle.setTextSize(13);
         form.addView(installedTitle);
         Spinner installedSpinner = new Spinner(this);
-        installedSpinner.setBackgroundResource(R.drawable.bg_input_minecraft);
+        installedSpinner.setBackgroundResource(R.drawable.bg_v4_input);
         installedSpinner.setAdapter(versionLabelsAdapter(installed));
         form.addView(installedSpinner, new LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT, uiDp(48)));
@@ -1799,7 +1799,7 @@ public class MainActivity extends Activity {
         releaseTitle.setTextSize(13);
         form.addView(releaseTitle);
         Spinner releaseSpinner = new Spinner(this);
-        releaseSpinner.setBackgroundResource(R.drawable.bg_input_minecraft);
+        releaseSpinner.setBackgroundResource(R.drawable.bg_v4_input);
         releaseSpinner.setAdapter(versionLabelsAdapter(releases));
         form.addView(releaseSpinner, new LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT, uiDp(48)));
@@ -1816,7 +1816,7 @@ public class MainActivity extends Activity {
         experimentalTitle.setTextSize(13);
         form.addView(experimentalTitle);
         Spinner experimentalSpinner = new Spinner(this);
-        experimentalSpinner.setBackgroundResource(R.drawable.bg_input_minecraft);
+        experimentalSpinner.setBackgroundResource(R.drawable.bg_v4_input);
         experimentalSpinner.setAdapter(versionLabelsAdapter(experimental));
         form.addView(experimentalSpinner, new LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT, uiDp(48)));
@@ -1940,7 +1940,7 @@ public class MainActivity extends Activity {
                 row.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);
                 row.setPadding(uiDp(11), uiDp(9), uiDp(11), uiDp(9));
                 row.setBackgroundResource(id.equals(selected)
-                        ? R.drawable.bg_nav_selected : R.drawable.bg_picker_card);
+                        ? R.drawable.bg_v4_nav_selected : R.drawable.bg_v4_card);
 
                 ImageView icon = new ImageView(this);
                 icon.setImageResource(loaderIconResource(loader));
@@ -2075,7 +2075,7 @@ public class MainActivity extends Activity {
         form.addView(installedLabel);
         List<MinecraftInstaller.VersionInfo> installed = findInstalledVersions();
         Spinner installedSpinner = new Spinner(this);
-        installedSpinner.setBackgroundResource(R.drawable.bg_input_minecraft);
+        installedSpinner.setBackgroundResource(R.drawable.bg_v4_input);
         installedSpinner.setAdapter(versionLabelsAdapter(installed));
         form.addView(installedSpinner, new LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT, uiDp(48)));
@@ -2094,7 +2094,7 @@ public class MainActivity extends Activity {
         form.addView(newVersionLabel);
         List<MinecraftInstaller.VersionInfo> releases = versionsOfType("release", false);
         Spinner releaseSpinner = new Spinner(this);
-        releaseSpinner.setBackgroundResource(R.drawable.bg_input_minecraft);
+        releaseSpinner.setBackgroundResource(R.drawable.bg_v4_input);
         releaseSpinner.setAdapter(versionLabelsAdapter(releases));
         form.addView(releaseSpinner, new LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT, uiDp(48)));
@@ -2106,7 +2106,7 @@ public class MainActivity extends Activity {
                 this, android.R.layout.simple_spinner_item, loaderLabels);
         loaderAdapter.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item);
         loader.setAdapter(loaderAdapter);
-        loader.setBackgroundResource(R.drawable.bg_input_minecraft);
+        loader.setBackgroundResource(R.drawable.bg_v4_input);
 
         Button installRelease = createScreenButton("تنزيل الإصدار المحدد", true, v -> {
             int pos = releaseSpinner.getSelectedItemPosition();
@@ -2136,7 +2136,7 @@ public class MainActivity extends Activity {
             }
         }
         Spinner experimentalSpinner = new Spinner(this);
-        experimentalSpinner.setBackgroundResource(R.drawable.bg_input_minecraft);
+        experimentalSpinner.setBackgroundResource(R.drawable.bg_v4_input);
         experimentalSpinner.setAdapter(versionLabelsAdapter(experimental));
         form.addView(experimentalSpinner, new LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT, uiDp(48)));
@@ -2188,7 +2188,7 @@ public class MainActivity extends Activity {
         pathPreview.setTextColor(0xFF7FE2A5);
         pathPreview.setTextSize(10);
         pathPreview.setPadding(uiDp(10), uiDp(9), uiDp(10), uiDp(9));
-        pathPreview.setBackgroundResource(R.drawable.bg_input_minecraft);
+        pathPreview.setBackgroundResource(R.drawable.bg_v4_input);
         form.addView(pathPreview);
         Runnable updatePath = () -> {
             String raw = name.getText().toString().trim().toLowerCase(Locale.ROOT)
@@ -2297,7 +2297,7 @@ public class MainActivity extends Activity {
                 row.setTextColor(0xFFE5F2E9);
                 row.setTextSize(11);
                 row.setPadding(uiDp(10), uiDp(8), uiDp(10), uiDp(8));
-                row.setBackgroundResource(R.drawable.bg_dashboard_tile);
+                row.setBackgroundResource(R.drawable.bg_v4_card);
                 LinearLayout.LayoutParams rowParams = new LinearLayout.LayoutParams(
                         LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
                 rowParams.topMargin = uiDp(5);
@@ -2328,7 +2328,7 @@ public class MainActivity extends Activity {
                 dialogRef[0].dismiss();
                 confirmDeleteProfile(id);
             });
-            delete.setBackgroundResource(R.drawable.bg_dashboard_tile_danger);
+            delete.setBackgroundResource(R.drawable.bg_v4_card_danger);
             Button[] buttons = {edit, clone, exportJson, export, delete};
             for (Button button : buttons) {
                 LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(0, uiDp(44), 1f);
@@ -2396,7 +2396,7 @@ public class MainActivity extends Activity {
         button.setTextSize(12);
         button.setTypeface(android.graphics.Typeface.DEFAULT, android.graphics.Typeface.BOLD);
         button.setTextColor(primary ? 0xFF07150D : 0xFFC6E8CF);
-        button.setBackgroundResource(primary ? R.drawable.bg_btn_play : R.drawable.bg_btn_secondary);
+        button.setBackgroundResource(primary ? R.drawable.bg_v4_button_primary : R.drawable.bg_v4_button_secondary);
         button.setMinHeight(uiDp(48));
         button.setPadding(uiDp(10), uiDp(6), uiDp(10), uiDp(6));
         button.setAlpha(busy ? 0.55f : 1.0f);
@@ -2421,7 +2421,7 @@ public class MainActivity extends Activity {
                 activeBg.setStroke(uiDp(1), accent);
                 tab.setBackground(activeBg);
             } else {
-                tab.setBackgroundResource(R.drawable.bg_nav_idle);
+                tab.setBackgroundResource(R.drawable.bg_v4_nav_idle);
             }
             tab.setTextColor(active ? accent : 0xFF9EB5A5);
             Drawable[] icons = tab.getCompoundDrawables();
@@ -2695,7 +2695,7 @@ public class MainActivity extends Activity {
         card.setGravity(Gravity.CENTER_VERTICAL);
         card.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);
         card.setPadding(uiDp(13), uiDp(12), uiDp(13), uiDp(12));
-        card.setBackgroundResource(R.drawable.bg_picker_card);
+        card.setBackgroundResource(R.drawable.bg_v4_card);
         card.setClickable(false);
         card.setFocusable(false);
 
@@ -2704,7 +2704,7 @@ public class MainActivity extends Activity {
         icon.setTextSize(24);
         icon.setGravity(Gravity.CENTER);
         icon.setTextColor(0xFFD5F5DF);
-        icon.setBackgroundResource(R.drawable.bg_nav_selected);
+        icon.setBackgroundResource(R.drawable.bg_v4_nav_selected);
         LinearLayout.LayoutParams iconParams =
                 new LinearLayout.LayoutParams(uiDp(48), uiDp(48));
         iconParams.setMargins(0, 0, uiDp(12), 0);
@@ -3244,7 +3244,7 @@ public class MainActivity extends Activity {
         card.setGravity(Gravity.CENTER_VERTICAL);
         card.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);
         card.setPadding(uiDp(10), uiDp(10), uiDp(10), uiDp(10));
-        card.setBackgroundResource(R.drawable.bg_picker_card);
+        card.setBackgroundResource(R.drawable.bg_v4_card);
         card.setAlpha(busy ? 0.55f : 1.0f);
 
         String filename = item.getName();
@@ -3444,7 +3444,7 @@ public class MainActivity extends Activity {
         queryInput.setHintTextColor(0xFF819889);
         queryInput.setTextSize(14);
         queryInput.setPadding(uiDp(14), uiDp(10), uiDp(14), uiDp(10));
-        queryInput.setBackgroundResource(R.drawable.bg_input_minecraft);
+        queryInput.setBackgroundResource(R.drawable.bg_v4_input);
         queryInput.setContentDescription("اكتب اسم المود أو حزمة الموارد أو الشيدر للبحث في Modrinth.");
         queryInput.setImeOptions(android.view.inputmethod.EditorInfo.IME_ACTION_SEARCH);
         contentScreenContent.addView(queryInput);
@@ -3814,7 +3814,7 @@ public class MainActivity extends Activity {
         query.setHintTextColor(0xFF819889);
         query.setTextSize(14);
         query.setPadding(uiDp(14), uiDp(10), uiDp(14), uiDp(10));
-        query.setBackgroundResource(R.drawable.bg_input_minecraft);
+        query.setBackgroundResource(R.drawable.bg_v4_input);
         libraryScreenContent.addView(query);
 
         Button search = createScreenButton("بحث", true, null);
@@ -3956,7 +3956,7 @@ public class MainActivity extends Activity {
                         row.setGravity(Gravity.CENTER_VERTICAL);
                         row.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);
                         row.setPadding(uiDp(10), uiDp(8), uiDp(10), uiDp(8));
-                        row.setBackgroundResource(R.drawable.bg_picker_card);
+                        row.setBackgroundResource(R.drawable.bg_v4_card);
 
                         Button download = createScreenButton("تنزيل", true,
                                 v -> downloadCosmeticFromCatalog(category, name, png, id));
@@ -3985,7 +3985,7 @@ public class MainActivity extends Activity {
 
                         ImageView image = new ImageView(this);
                         image.setScaleType(ImageView.ScaleType.FIT_CENTER);
-                        image.setBackgroundResource(R.drawable.bg_input_minecraft);
+                        image.setBackgroundResource(R.drawable.bg_v4_input);
                         LinearLayout.LayoutParams imageParams =
                                 new LinearLayout.LayoutParams(uiDp(60), uiDp(60));
                         imageParams.setMargins(uiDp(10), 0, 0, 0);
@@ -4268,7 +4268,7 @@ public class MainActivity extends Activity {
         card.setGravity(Gravity.CENTER_VERTICAL);
         card.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);
         card.setPadding(uiDp(10), uiDp(9), uiDp(10), uiDp(9));
-        card.setBackgroundResource(R.drawable.bg_picker_card);
+        card.setBackgroundResource(R.drawable.bg_v4_card);
 
         boolean enabled = !entry.getName().endsWith(".disabled");
         String baseName = contentEntryKey(entry);
@@ -4287,7 +4287,7 @@ public class MainActivity extends Activity {
         delete.setTextColor(0xFFFFC2C2);
         delete.setMinWidth(0);
         delete.setPadding(uiDp(5), 0, uiDp(5), 0);
-        delete.setBackgroundResource(R.drawable.bg_dashboard_tile_danger);
+        delete.setBackgroundResource(R.drawable.bg_v4_card_danger);
         LinearLayout.LayoutParams deleteParams = new LinearLayout.LayoutParams(uiDp(54), uiDp(42));
         deleteParams.setMargins(0, 0, uiDp(6), 0);
         card.addView(delete, deleteParams);
@@ -4299,7 +4299,7 @@ public class MainActivity extends Activity {
         toggle.setTextColor(0xFFBFEBCB);
         toggle.setMinWidth(0);
         toggle.setPadding(uiDp(4), 0, uiDp(4), 0);
-        toggle.setBackgroundResource(R.drawable.bg_dashboard_tile);
+        toggle.setBackgroundResource(R.drawable.bg_v4_card);
         LinearLayout.LayoutParams toggleParams = new LinearLayout.LayoutParams(uiDp(62), uiDp(42));
         toggleParams.setMargins(0, 0, uiDp(7), 0);
         card.addView(toggle, toggleParams);
@@ -4328,7 +4328,7 @@ public class MainActivity extends Activity {
 
         ImageView preview = new ImageView(this);
         preview.setScaleType(ImageView.ScaleType.FIT_CENTER);
-        preview.setBackgroundResource(R.drawable.bg_input_minecraft);
+        preview.setBackgroundResource(R.drawable.bg_v4_input);
         preview.setPadding(uiDp(3), uiDp(3), uiDp(3), uiDp(3));
         LinearLayout.LayoutParams imageParams = new LinearLayout.LayoutParams(uiDp(58), uiDp(58));
         imageParams.setMargins(uiDp(10), 0, 0, 0);
@@ -4417,7 +4417,7 @@ public class MainActivity extends Activity {
         if (glyph != null) glyph.setVisibility(View.GONE);
         ImageView preview = new ImageView(this);
         preview.setScaleType(ImageView.ScaleType.CENTER_CROP);
-        preview.setBackgroundResource(R.drawable.bg_input_minecraft);
+        preview.setBackgroundResource(R.drawable.bg_v4_input);
         LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(uiDp(48), uiDp(48));
         params.setMargins(0, 0, uiDp(12), 0);
         card.addView(preview, 0, params);
@@ -6300,7 +6300,7 @@ public class MainActivity extends Activity {
                         + (active ? "  •  محدد دلوقتي" : "");
                 LinearLayout card = createLauncherPickerCard(
                         active ? "✓" : "▣", name, details);
-                if (active) card.setBackgroundResource(R.drawable.bg_dashboard_tile_accent);
+                if (active) card.setBackgroundResource(R.drawable.bg_v4_card_accent);
                 makeCardActionable(card, name, details, v -> {
                     prefs.edit().putString(PREF_INSTANCE_ID, id).apply();
                     applySelectedProfileSettingsToUi();
@@ -6351,7 +6351,7 @@ public class MainActivity extends Activity {
             for (int i = 0; i < titles.length; i++) {
                 final int action = i;
                 LinearLayout card = createLauncherPickerCard(glyphs[i], titles[i], subtitles[i]);
-                if (i == 3) card.setBackgroundResource(R.drawable.bg_dashboard_tile_danger);
+                if (i == 3) card.setBackgroundResource(R.drawable.bg_v4_card_danger);
                 makeCardActionable(card, titles[i], subtitles[i], v -> {
                     if (action == 0) editProfileMetadata(profileId);
                     else if (action == 1) promptInstanceName(true, profileId);
@@ -6409,7 +6409,7 @@ public class MainActivity extends Activity {
                     this, android.R.layout.simple_spinner_item, loaderLabels);
             loaderAdapter.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item);
             loader.setAdapter(loaderAdapter);
-            loader.setBackgroundResource(R.drawable.bg_input_minecraft);
+            loader.setBackgroundResource(R.drawable.bg_v4_input);
             loader.setPadding(uiDp(10), 0, uiDp(10), 0);
             loader.setContentDescription(
                     "اختيار نوع اللودر. Vanilla وFabric وQuilt متاحة حسب الإصدار؛ Forge وNeoForge غير مدعومين للتشغيل.");
