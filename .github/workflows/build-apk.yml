@@ -4,6 +4,7 @@ on:
   pull_request:
     branches:
       - main
+      - feat/upgraded-3d-voxel-lobby
   push:
     branches:
       - main
@@ -391,14 +392,16 @@ jobs:
               "fprintf(stdout,",
               "[PERF] LWJGL3 10s stats:",
               "fflush(stdout)",
-              "record_frame_metrics(frame_swap_ns)",
+              "record_frame_metrics(frame_swap_ns, frame_swap_ns - swap_start_ns)",
           ]:
               if needle not in perf_section:
                   raise SystemExit("Missing lightweight 10-second frame metrics: " + needle)
           swap_body = glfw[glfw.index("GLFW_EXPORT void glfwSwapBuffers"):glfw.index("GLFW_EXPORT void glfwSwapInterval")]
-          if not (swap_body.index("eglSwapBuffers") < swap_body.index("perf_now_ns()")
-                  < swap_body.index("record_frame_metrics(frame_swap_ns)")):
-              raise SystemExit("Frame timing must be sampled after each EGL buffer swap")
+          if not (swap_body.index("swap_start_ns = perf_now_ns()")
+                  < swap_body.index("eglSwapBuffers")
+                  < swap_body.index("frame_swap_ns = perf_now_ns()")
+                  < swap_body.index("record_frame_metrics(frame_swap_ns, frame_swap_ns - swap_start_ns)")):
+              raise SystemExit("Frame and EGL swap-wait timing must surround each successful buffer swap")
           for forbidden in ["__android_log_print(ANDROID_LOG_INFO, \"litejava-perf\"",
                             "glGetIntegerv(", "glIsEnabled(", "eglQuerySurface(",
                             "perf_touch_motion_events", "perf_previous_viewport"]:
@@ -1062,6 +1065,117 @@ jobs:
               if missing:
                   raise SystemExit(f"{name} missing runtime guard: {missing}")
               print(f"Verified runtime contract: {name}")
+          PY
+
+      - name: Verify shader performance assistant and effective FPS settings
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          helper = Path("app/src/main/java/com/litejava/launcher/performance/ShaderPackPerformanceAssistant.java").read_text()
+          activity = Path("app/src/main/java/com/litejava/launcher/MainActivity.java").read_text()
+          required_helper = [
+              'getActiveShaderPackName(File configDirectory)',
+              '"shadowless_low".equals(profileName)',
+              '"no_effects".equals(profileName)',
+              'configFile = new File(root, packName + ".txt")',
+              'createShaderBackup',
+              'writePropertiesSafely',
+              '"maxFps"',
+              '"enableVsync"',
+              '"renderDistance"',
+              '"simulationDistance"',
+              '"particles"',
+              '"renderClouds"',
+              '"entityDistanceScaling"',
+              'options.txt.litejava-backup',
+          ]
+          missing = [needle for needle in required_helper if needle not in helper]
+          required_activity = [
+              'setupShaderPerformanceAssistant()',
+              'applyMakeUpProfile(',
+              'applyMinecraftOptions(',
+              'saveProfileSetting("resolutionScalePercent", resolutionPercent)',
+              'saveProfileSetting("fpsLimit", fps)',
+              'launchFpsLimit',
+              'launchFpsVsync',
+          ]
+          missing += [needle for needle in required_activity if needle not in activity]
+          if missing:
+              raise SystemExit("Shader performance assistant contract missing: " + repr(missing))
+          print("Verified profile-scoped MakeUp presets, backups, scaled rendering and effective Minecraft FPS/VSync options.")
+          PY
+
+      - name: Verify V3 launcher UI contract
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+
+          activity = Path("app/src/main/java/com/litejava/launcher/MainActivity.java").read_text()
+          layout = Path("app/src/main/res/layout/activity_main.xml").read_text()
+          required = [
+              "private Dialog showV3Panel(",
+              "private void buildVersionManagerDialog(",
+              "private void showProfileQuickPicker()",
+              "private void showOfflineAccountsDialog()",
+              "private void showAddOfflineAccountDialog()",
+              "private void showCreateProfileDialog()",
+              "private void showProfileIsolationDetails()",
+              "private void showInstalledVersionsQuickPicker()",
+              "LITEJAVA  /  V3 WORKSPACE",
+              "v3SurfaceBackground",
+          ]
+          missing = [value for value in required if value not in activity]
+          if missing:
+              raise SystemExit("V3 UI methods missing: " + repr(missing))
+
+          def method_body(signature):
+              start = activity.index(signature)
+              end = activity.find("\n    private ", start + len(signature))
+              return activity[start:] if end < 0 else activity[start:end]
+
+          if "new AlertDialog.Builder" in activity or "android.app.AlertDialog" in activity:
+              raise SystemExit("Legacy Android AlertDialog usage remains in MainActivity")
+
+          for signature in [
+              "private void buildVersionManagerDialog(",
+              "private void showProfileQuickPicker()",
+              "private void showOfflineAccountsDialog()",
+              "private void showAddOfflineAccountDialog()",
+              "private void showCreateProfileDialog()",
+              "private void showProfileIsolationDetails()",
+              "private void showInstalledVersionsQuickPicker()",
+              "private void installFabricForSelectedVersion()",
+              "private void installQuiltForSelectedVersion()",
+              "private void showCosmetic3DPreview(",
+              "private void confirmCosmeticDelete(",
+              "private void confirmModrinthInstall(",
+              "private void confirmDeleteProfileContent(",
+              "private void chooseContentRemoval(",
+              "private void editProfileMetadata(",
+              "private void confirmDeleteProfile(",
+              "private void promptProfileImportName(",
+              "private void promptInstanceName(boolean clone, String cloneSourceId)",
+              "private void runDiagnostics(",
+              "private void confirmClearLogs(",
+              "private void confirmShareCrashReport(",
+              "private void showShaderPresetConfirmation(",
+          ]:
+              body = method_body(signature)
+              if "new AlertDialog.Builder" in body:
+                  raise SystemExit("Legacy dialog remains in " + signature)
+
+          for label in ["⌂  اللعب", "▦  المكتبة", "♙  الحسابات",
+                        '@drawable/bg_v3_topbar', '@drawable/bg_v3_page']:
+              if label not in layout:
+                  raise SystemExit("V3 navigation/page layout missing: " + label)
+
+          for drawable in ["bg_v3_topbar.xml", "bg_v3_page.xml"]:
+              if not Path("app/src/main/res/drawable/" + drawable).is_file():
+                  raise SystemExit("V3 drawable missing: " + drawable)
+
+          if "PREF_SELECTED_OFFLINE_ACCOUNT" not in activity:
+              raise SystemExit("Offline account selection contract missing")
+          print("Verified V3 dialogs, profile/account flows, navigation and internal page styling.")
           PY
 
       - name: Build Debug APK

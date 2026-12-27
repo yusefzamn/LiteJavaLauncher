@@ -9,7 +9,7 @@ import com.litejava.launcher.ui.Lobby2DBackdropView;
 import android.Manifest;
 import android.app.Activity;
 import android.app.ActivityManager;
-import android.app.AlertDialog;
+import android.app.Dialog;
 import android.content.Intent;
 import android.content.SharedPreferences;
 import android.content.pm.PackageManager;
@@ -51,6 +51,7 @@ import com.litejava.launcher.minecraft.MinecraftInstaller;
 import com.litejava.launcher.minecraft.RuntimeProbe;
 import com.litejava.launcher.minecraft.RuntimeStatus;
 import com.litejava.launcher.performance.WeakDeviceConfig;
+import com.litejava.launcher.performance.ShaderPackPerformanceAssistant;
 import org.json.JSONArray;
 import org.json.JSONObject;
 import java.io.File;
@@ -82,7 +83,7 @@ import java.util.Set;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
-/** LiteJava V2 dashboard and launcher controls. */
+/** LiteJava V3 native launcher interface and controls. */
 public class MainActivity extends Activity {
     private static final int REQ_EXPORT_LOG = 104;
     private static final int REQ_STORAGE_PERMISSION = 705;
@@ -140,6 +141,7 @@ public class MainActivity extends Activity {
     private static final String WORLD_RESERVATION_MAGIC = "LITEJAVA_WORLD_RESERVATION_V1\\n";
 
     private TextView tvDeviceInfo, tvJavaStatus, tvPlayStatus, tvRamValue, tvConfigSummary, tvLogs;
+    private TextView tvShaderPerformanceStatus;
     private TextView tvDashboardProfile, tvDashboardVersion, tvDashboardRam, tvDashboardJava;
     private LinearLayout pageHome, pageProfiles, pageContent, pageSettings, pageLibrary;
     private LinearLayout profileScreenContent, contentScreenContent, libraryScreenContent;
@@ -271,6 +273,7 @@ public class MainActivity extends Activity {
         setupGraphicsApi();
         setupHudControlsSettings();
         setupPresets();
+        setupShaderPerformanceAssistant();
         setupAccount();
         setupActions();
         setupLobbyV3Backdrop();
@@ -851,6 +854,168 @@ public class MainActivity extends Activity {
         renderConfig();
     }
 
+    /**
+     * A profile-scoped MakeUp UltraFast helper. It writes only Iris' external
+     * shader settings file and leaves the original shader ZIP untouched.
+     */
+    private void setupShaderPerformanceAssistant() {
+        if (pageSettings == null) return;
+        LinearLayout card = new LinearLayout(this);
+        card.setOrientation(LinearLayout.VERTICAL);
+        card.setPadding(uiDp(15), uiDp(14), uiDp(15), uiDp(14));
+        card.setBackgroundResource(R.drawable.bg_card_minecraft);
+
+        TextView heading = new TextView(this);
+        heading.setText("مساعد أداء الشيدرز");
+        heading.setTextColor(0xFF8AE9AD);
+        heading.setTextSize(15);
+        heading.setTypeface(android.graphics.Typeface.DEFAULT, android.graphics.Typeface.BOLD);
+        card.addView(heading);
+
+        TextView description = new TextView(this);
+        description.setText("إعدادات جاهزة لتخفيف حمل الظلال والمؤثرات، مع تقليل دقة الرسم. التغييرات تخص البروفايل الحالي فقط.");
+        description.setTextColor(0xFFB8CDBE);
+        description.setTextSize(11);
+        description.setPadding(0, uiDp(6), 0, uiDp(8));
+        card.addView(description);
+
+        tvShaderPerformanceStatus = new TextView(this);
+        tvShaderPerformanceStatus.setTextColor(0xFFE5F2E9);
+        tvShaderPerformanceStatus.setTextSize(11);
+        tvShaderPerformanceStatus.setPadding(0, uiDp(3), 0, uiDp(10));
+        card.addView(tvShaderPerformanceStatus);
+
+        Button balanced = createScreenButton("أداء أعلى — بدون ظلال (موصى به)", true,
+                v -> showShaderPresetConfirmation("shadowless_low", 50, 30));
+        card.addView(balanced, new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT));
+
+        Button maximum = createScreenButton("أقصى توفير — بدون مؤثرات", false,
+                v -> showShaderPresetConfirmation("no_effects", 40, 30));
+        LinearLayout.LayoutParams maximumParams = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        maximumParams.topMargin = uiDp(7);
+        card.addView(maximum, maximumParams);
+
+        Button restore = createScreenButton("استعادة آخر إعدادات شيدر محفوظة", false,
+                v -> restoreShaderPerformanceBackup());
+        LinearLayout.LayoutParams restoreParams = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        restoreParams.topMargin = uiDp(7);
+        card.addView(restore, restoreParams);
+
+        TextView note = new TextView(this);
+        note.setText("بعد التطبيق اقفل اللعبة وافتحها من جديد. لو الأداء ما زال منخفضًا، جرّب ملف «أقصى توفير». حد FPS سيُطبّق فعليًا عند التشغيل.");
+        note.setTextColor(0xFF91AA99);
+        note.setTextSize(10);
+        note.setPadding(0, uiDp(9), 0, 0);
+        card.addView(note);
+
+        LinearLayout.LayoutParams cardParams = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        cardParams.topMargin = uiDp(14);
+        cardParams.bottomMargin = uiDp(10);
+        int insertAt = Math.min(2, pageSettings.getChildCount());
+        pageSettings.addView(card, insertAt, cardParams);
+        refreshShaderPerformanceStatus();
+    }
+
+    private void refreshShaderPerformanceStatus() {
+        if (tvShaderPerformanceStatus == null || prefs == null) return;
+        String profileId = prefs.getString(PREF_INSTANCE_ID, "default");
+        try {
+            File configDirectory = profileContentDirectory(profileId, "config");
+            String activePack = ShaderPackPerformanceAssistant.getActiveShaderPackName(configDirectory);
+            if (activePack == null) {
+                tvShaderPerformanceStatus.setText("الشيدر النشط: غير محدد في Iris. اختار الشيدر من داخل اللعبة مرة واحدة، وبعدها استخدم المساعد.");
+            } else {
+                tvShaderPerformanceStatus.setText("الشيدر النشط: " + activePack
+                        + (activePack.toLowerCase(Locale.ROOT).contains("makeup")
+                        ? "\nملفات تحسين MakeUp جاهزة للتطبيق."
+                        : "\nالمساعد التلقائي الحالي مخصص لـ MakeUp UltraFast."));
+            }
+        } catch (Exception error) {
+            tvShaderPerformanceStatus.setText("تعذر قراءة إعدادات Iris لهذا البروفايل: "
+                    + error.getClass().getSimpleName());
+        }
+    }
+
+    private void showShaderPresetConfirmation(String profileName, int resolutionPercent, int fps) {
+        String profileLabel = "shadowless_low".equals(profileName)
+                ? "بدون ظلال — أداء أعلى" : "بدون مؤثرات — أقصى توفير";
+        showV3ConfirmDialog("تطبيق تحسين الشيدر",
+                "هيتم تطبيق ملف " + profileLabel
+                        + " من MakeUp UltraFast، وضبط دقة الرسم على " + resolutionPercent
+                        + "% وحد الإطارات على " + fps
+                        + " FPS، مع تقليل بعض مؤثرات Minecraft الأساسية. هنعمل نسخة احتياطية من إعدادات Iris الحالية قبل التعديل.",
+                "تطبيق", () -> applyShaderPerformancePreset(profileName, resolutionPercent, fps));
+    }
+
+
+    private void applyShaderPerformancePreset(String profileName, int resolutionPercent, int fps) {
+        String profileId = prefs.getString(PREF_INSTANCE_ID, "default");
+        try {
+            File configDirectory = profileContentDirectory(profileId, "config");
+            File shaderpacksDirectory = profileContentDirectory(profileId, "shaderpacks");
+            String shaderResult = ShaderPackPerformanceAssistant.applyMakeUpProfile(
+                    configDirectory, shaderpacksDirectory, profileName);
+
+            saveProfileSetting("resolutionScalePercent", resolutionPercent);
+            saveProfileSetting("fpsLimit", fps);
+            saveProfileSetting("fpsVsync", false);
+            seekScale.setProgress(resolutionPercent - SCALE_MIN_PERCENT);
+            updateScaleFactorValue(resolutionPercent);
+            for (int i = 0; i < FPS_LIMITS.length; i++) {
+                if (FPS_LIMITS[i] == fps) {
+                    seekFps.setProgress(i);
+                    break;
+                }
+            }
+            checkVsync.setChecked(false);
+            updateFpsSummary();
+
+            File gameDirectory = instanceManager.getGameDirectory(profileId);
+            boolean optionsFileExists = new File(gameDirectory, "options.txt").isFile();
+            int changedOptions = ShaderPackPerformanceAssistant.applyMinecraftOptions(
+                    gameDirectory, fps, false, true);
+
+            String status = shaderResult + "\nدقة الرسم: " + resolutionPercent
+                    + "% • حد الإطارات: " + fps + " FPS"
+                    + (optionsFileExists ? "\nتم تحديث " + changedOptions + " إعداد داخل options.txt."
+                    : "\nإعدادات Minecraft الإضافية ستتطبق بعد إنشاء options.txt.");
+            if (tvShaderPerformanceStatus != null) tvShaderPerformanceStatus.setText(status);
+            appendLogToProfile("INFO", "تم تطبيق تحسين MakeUp " + profileName
+                    + " مع دقة " + resolutionPercent + "% وحد " + fps + " FPS.", profileId);
+            Toast.makeText(this, "تم حفظ تحسين الشيدر. أعد تشغيل Minecraft لتطبيقه.",
+                    Toast.LENGTH_LONG).show();
+        } catch (Exception error) {
+            String message = error.getMessage() == null
+                    ? error.getClass().getSimpleName() : error.getMessage();
+            if (tvShaderPerformanceStatus != null) {
+                tvShaderPerformanceStatus.setText("لم يتم تطبيق التحسين: " + message);
+            }
+            appendLogToProfile("WARN", "تعذر تطبيق تحسين الشيدر: " + message, profileId);
+            Toast.makeText(this, "تعذر تطبيق تحسين الشيدر: " + message,
+                    Toast.LENGTH_LONG).show();
+        }
+    }
+
+    private void restoreShaderPerformanceBackup() {
+        String profileId = prefs.getString(PREF_INSTANCE_ID, "default");
+        try {
+            String restored = ShaderPackPerformanceAssistant.restoreLatestShaderBackup(
+                    profileContentDirectory(profileId, "config"),
+                    profileContentDirectory(profileId, "shaderpacks"));
+            if (tvShaderPerformanceStatus != null) tvShaderPerformanceStatus.setText(restored);
+            appendLogToProfile("INFO", restored, profileId);
+            Toast.makeText(this, restored + "؛ أعد تشغيل Minecraft.", Toast.LENGTH_LONG).show();
+        } catch (Exception error) {
+            String message = error.getMessage() == null
+                    ? error.getClass().getSimpleName() : error.getMessage();
+            Toast.makeText(this, "تعذرت الاستعادة: " + message, Toast.LENGTH_LONG).show();
+        }
+    }
+
     private void renderConfig() {
         tvConfigSummary.setText(currentConfig.getSummary());
     }
@@ -1016,7 +1181,13 @@ public class MainActivity extends Activity {
         bindingOfflineAccount = false;
     }
 
+
     private void showAddOfflineAccountDialog() {
+        LinearLayout form = new LinearLayout(this);
+        form.setOrientation(LinearLayout.VERTICAL);
+        form.setPadding(0, uiDp(4), 0, uiDp(8));
+        form.addView(createV3SectionCard("♙", "حساب Offline جديد",
+                "لا يحتاج إلى اتصال أو تسجيل دخول Microsoft."));
         EditText nameInput = new EditText(this);
         nameInput.setSingleLine(true);
         nameInput.setMaxLines(1);
@@ -1026,35 +1197,44 @@ public class MainActivity extends Activity {
         nameInput.setHint("مثال: Steve_2026");
         nameInput.setInputType(android.text.InputType.TYPE_CLASS_TEXT
                 | android.text.InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS);
-        nameInput.setTextColor(android.graphics.Color.WHITE);
-        nameInput.setHintTextColor(android.graphics.Color.GRAY);
-        int pad = uiDp(18);
-        nameInput.setPadding(pad, uiDp(12), pad, uiDp(12));
-        new AlertDialog.Builder(this)
-                .setTitle("إضافة حساب Offline")
-                .setMessage("اكتب اسم من 3 إلى 16 حرف إنجليزي أو رقم أو _")
-                .setView(nameInput)
-                .setNegativeButton("إلغاء", null)
-                .setPositiveButton("إضافة", (dialog, which) -> {
-                    String name = nameInput.getText().toString().trim();
-                    if (!isValidOfflineName(name)) {
-                        Toast.makeText(this, "الاسم لازم يكون من 3 إلى 16 حرف إنجليزي أو رقم أو _", Toast.LENGTH_LONG).show();
-                        return;
-                    }
-                    if (offlineAccounts.contains(name)) {
-                        Toast.makeText(this, "الحساب ده موجود بالفعل.", Toast.LENGTH_SHORT).show();
-                        return;
-                    }
-                    offlineAccounts.add(name);
-                    prefs.edit().putString(PREF_SELECTED_OFFLINE_ACCOUNT, name)
-                            .putString(PREF_PLAYER, name).apply();
-                    persistOfflineAccounts();
-                    refreshOfflineAccountPicker();
-                    offlinePlayerName.setText(name);
-                    updateProfileDockSummary();
-                    appendLog("INFO", "تمت إضافة حساب Offline: " + name);
-                }).show();
+        nameInput.setTextColor(0xFFF4FBF6);
+        nameInput.setHintTextColor(0xFF789382);
+        nameInput.setPadding(uiDp(14), uiDp(12), uiDp(14), uiDp(12));
+        nameInput.setBackground(v3InputBackground());
+        LinearLayout.LayoutParams inputParams = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, uiDp(50));
+        inputParams.topMargin = uiDp(12);
+        form.addView(nameInput, inputParams);
+        final Dialog[] dialogRef = new Dialog[1];
+        Button add = createScreenButton("إضافة وتفعيل الحساب", true, v -> {
+            String name = nameInput.getText().toString().trim();
+            if (!isValidOfflineName(name)) {
+                Toast.makeText(this, "الاسم لازم يكون من 3 إلى 16 حرف إنجليزي أو رقم أو _", Toast.LENGTH_LONG).show();
+                return;
+            }
+            if (offlineAccounts.contains(name)) {
+                Toast.makeText(this, "الحساب ده موجود بالفعل.", Toast.LENGTH_SHORT).show();
+                return;
+            }
+            offlineAccounts.add(name);
+            prefs.edit().putString(PREF_SELECTED_OFFLINE_ACCOUNT, name)
+                    .putString(PREF_PLAYER, name).apply();
+            persistOfflineAccounts();
+            refreshOfflineAccountPicker();
+            if (offlinePlayerName != null) offlinePlayerName.setText(name);
+            updateProfileDockSummary();
+            appendLog("INFO", "تمت إضافة حساب Offline: " + name);
+            if (dialogRef[0] != null) dialogRef[0].dismiss();
+        });
+        LinearLayout.LayoutParams addParams = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, uiDp(46));
+        addParams.topMargin = uiDp(12);
+        form.addView(add, addParams);
+        dialogRef[0] = showV3Panel("إضافة حساب Offline",
+                "اكتب اسمًا من 3 إلى 16 حرفًا إنجليزيًا أو رقمًا أو _.", form);
+        nameInput.requestFocus();
     }
+
 
     private void confirmDeleteOfflineAccount() {
         String selected = prefs.getString(PREF_SELECTED_OFFLINE_ACCOUNT, "");
@@ -1062,21 +1242,19 @@ public class MainActivity extends Activity {
             Toast.makeText(this, "لازم تسيب حساب Offline واحد على الأقل.", Toast.LENGTH_SHORT).show();
             return;
         }
-        new AlertDialog.Builder(this)
-                .setTitle("حذف حساب Offline")
-                .setMessage("متأكد إنك عايز تحذف الحساب " + selected + " من قائمة اللانشر؟")
-                .setNegativeButton("إلغاء", null)
-                .setPositiveButton("حذف", (dialog, which) -> {
+        showV3ConfirmDialog("حذف حساب Offline",
+                "هل تريد حذف الحساب " + selected + " من قائمة اللانشر؟ لن يتم حذف أي ملفات لعبة.",
+                "حذف الحساب", () -> {
                     offlineAccounts.remove(selected);
                     String next = offlineAccounts.get(0);
                     prefs.edit().putString(PREF_SELECTED_OFFLINE_ACCOUNT, next)
                             .putString(PREF_PLAYER, next).apply();
                     persistOfflineAccounts();
                     refreshOfflineAccountPicker();
-                    offlinePlayerName.setText(next);
+                    if (offlinePlayerName != null) offlinePlayerName.setText(next);
                     updateProfileDockSummary();
                     appendLog("INFO", "تم حذف حساب Offline من القائمة: " + selected);
-                }).show();
+                });
     }
 
     private void saveOfflinePlayerName() {
@@ -1214,31 +1392,60 @@ public class MainActivity extends Activity {
         if (activeTab != null) selectNavigation(activeTab);
     }
 
+
     private void showOfflineAccountsDialog() {
         if (offlineAccounts.isEmpty()) loadOfflineAccounts();
         String selected = prefs.getString(PREF_SELECTED_OFFLINE_ACCOUNT, "Player");
-        String[] labels = new String[offlineAccounts.size()];
-        for (int i = 0; i < offlineAccounts.size(); i++) {
-            String name = offlineAccounts.get(i);
-            labels[i] = (name.equals(selected) ? "✓  " : "") + name + "  •  Offline";
+        LinearLayout body = new LinearLayout(this);
+        body.setOrientation(LinearLayout.VERTICAL);
+        body.setPadding(0, 0, 0, uiDp(6));
+        final Dialog[] dialogRef = new Dialog[1];
+        for (String name : offlineAccounts) {
+            boolean active = name.equals(selected);
+            LinearLayout row = createV3SectionCard(active ? "✓" : "♙", name,
+                    active ? "الحساب النشط • Offline" : "حساب Offline محفوظ على الجهاز");
+            row.setBackground(v3SurfaceBackground(active));
+            row.setClickable(true);
+            row.setFocusable(true);
+            LinearLayout.LayoutParams rowParams = new LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+            rowParams.bottomMargin = uiDp(8);
+            body.addView(row, rowParams);
+            row.setOnClickListener(v -> {
+                prefs.edit().putString(PREF_SELECTED_OFFLINE_ACCOUNT, name)
+                        .putString(PREF_PLAYER, name).apply();
+                if (offlinePlayerName != null) offlinePlayerName.setText(name);
+                refreshOfflineAccountPicker();
+                updateProfileDockSummary();
+                appendLog("INFO", "تم اختيار حساب Offline: " + name);
+                if (dialogRef[0] != null) dialogRef[0].dismiss();
+                Toast.makeText(this, "تم تفعيل حساب " + name, Toast.LENGTH_SHORT).show();
+            });
         }
-        new AlertDialog.Builder(this)
-                .setTitle("حسابات Offline")
-                .setItems(labels, (dialog, which) -> {
-                    if (which < 0 || which >= offlineAccounts.size()) return;
-                    String name = offlineAccounts.get(which);
-                    prefs.edit().putString(PREF_SELECTED_OFFLINE_ACCOUNT, name)
-                            .putString(PREF_PLAYER, name).apply();
-                    if (offlinePlayerName != null) offlinePlayerName.setText(name);
-                    refreshOfflineAccountPicker();
-                    updateProfileDockSummary();
-                    dialog.dismiss();
-                    postToUi(this::showOfflineAccountsDialog);
-                })
-                .setPositiveButton("＋ إضافة حساب", (dialog, which) -> showAddOfflineAccountDialog())
-                .setNeutralButton("حذف الحساب الحالي", (dialog, which) -> confirmDeleteOfflineAccount())
-                .setNegativeButton("إغلاق", null)
-                .show();
+        LinearLayout actions = new LinearLayout(this);
+        actions.setOrientation(LinearLayout.HORIZONTAL);
+        Button add = createScreenButton("＋ إضافة حساب", true, v -> {
+            if (dialogRef[0] != null) dialogRef[0].dismiss();
+            showAddOfflineAccountDialog();
+        });
+        Button delete = createScreenButton("حذف الحالي", false, v -> {
+            if (dialogRef[0] != null) dialogRef[0].dismiss();
+            confirmDeleteOfflineAccount();
+        });
+        LinearLayout.LayoutParams addParams = new LinearLayout.LayoutParams(0, uiDp(46), 1f);
+        addParams.leftMargin = uiDp(4);
+        addParams.rightMargin = uiDp(4);
+        actions.addView(add, addParams);
+        LinearLayout.LayoutParams deleteParams = new LinearLayout.LayoutParams(0, uiDp(46), 1f);
+        deleteParams.leftMargin = uiDp(4);
+        deleteParams.rightMargin = uiDp(4);
+        actions.addView(delete, deleteParams);
+        body.addView(actions);
+        if (offlineAccounts.isEmpty()) {
+            body.addView(createV3Caption("أضف حساب Offline لبدء اللعب باسمك."));
+        }
+        dialogRef[0] = showV3Panel("حسابات Offline",
+                "حساباتك المحلية تظل متاحة ويمكن التبديل بينها في أي وقت.", body);
     }
 
     private Set<String> findInstalledVersionIds(List<MinecraftInstaller.VersionInfo> source) {
@@ -1385,6 +1592,295 @@ public class MainActivity extends Activity {
         return R.drawable.ic_loader_vanilla;
     }
 
+
+    // V3 shared visual system for dialogs and internal launcher surfaces.
+    private android.graphics.drawable.Drawable v3SurfaceBackground(boolean selected) {
+        int[] colors = selected ? new int[] {0xFF183B29, 0xFF10261B}
+                : new int[] {0xFF17251C, 0xFF101B14};
+        android.graphics.drawable.GradientDrawable shape =
+                new android.graphics.drawable.GradientDrawable(
+                        android.graphics.drawable.GradientDrawable.Orientation.TOP_BOTTOM, colors);
+        shape.setCornerRadius(uiDp(18));
+        shape.setStroke(uiDp(1), selected ? 0xFF69D892 : 0xFF355640);
+        return shape;
+    }
+
+    private android.graphics.drawable.Drawable v3InputBackground() {
+        android.graphics.drawable.GradientDrawable shape =
+                new android.graphics.drawable.GradientDrawable();
+        shape.setColor(0xFF0C1710);
+        shape.setCornerRadius(uiDp(13));
+        shape.setStroke(uiDp(1), 0xFF41634B);
+        return shape;
+    }
+
+    private LinearLayout createV3SectionCard(String glyph, String title, String subtitle) {
+        LinearLayout card = new LinearLayout(this);
+        card.setOrientation(LinearLayout.VERTICAL);
+        card.setPadding(uiDp(13), uiDp(12), uiDp(13), uiDp(12));
+        card.setBackground(v3SurfaceBackground(false));
+        card.setElevation(uiDp(3));
+        LinearLayout header = new LinearLayout(this);
+        header.setOrientation(LinearLayout.HORIZONTAL);
+        header.setGravity(Gravity.CENTER_VERTICAL);
+        header.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);
+        TextView icon = new TextView(this);
+        icon.setText(glyph);
+        icon.setTextColor(0xFFBDF4CE);
+        icon.setTextSize(19);
+        icon.setGravity(Gravity.CENTER);
+        icon.setBackground(v3SurfaceBackground(true));
+        header.addView(icon, new LinearLayout.LayoutParams(uiDp(42), uiDp(42)));
+        LinearLayout labels = new LinearLayout(this);
+        labels.setOrientation(LinearLayout.VERTICAL);
+        labels.setGravity(Gravity.CENTER_VERTICAL);
+        labels.setPadding(0, 0, uiDp(11), 0);
+        TextView heading = new TextView(this);
+        heading.setText(title);
+        heading.setTextColor(0xFFF1F8F2);
+        heading.setTextSize(13);
+        heading.setTypeface(android.graphics.Typeface.DEFAULT, android.graphics.Typeface.BOLD);
+        TextView detail = new TextView(this);
+        detail.setText(subtitle == null ? "" : subtitle);
+        detail.setTextColor(0xFF9CB5A3);
+        detail.setTextSize(10);
+        detail.setMaxLines(2);
+        detail.setEllipsize(android.text.TextUtils.TruncateAt.END);
+        labels.addView(heading);
+        LinearLayout.LayoutParams detailParams = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        detailParams.topMargin = uiDp(3);
+        labels.addView(detail, detailParams);
+        header.addView(labels, new LinearLayout.LayoutParams(0,
+                LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
+        card.addView(header);
+        View separator = new View(this);
+        separator.setBackgroundColor(0x343F7653);
+        LinearLayout.LayoutParams separatorParams = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, uiDp(1));
+        separatorParams.topMargin = uiDp(10);
+        separatorParams.bottomMargin = uiDp(10);
+        card.addView(separator);
+        return card;
+    }
+
+    private TextView createV3Caption(String text) {
+        TextView label = new TextView(this);
+        label.setText(text);
+        label.setTextColor(0xFF9DB5A4);
+        label.setTextSize(10);
+        label.setPadding(uiDp(2), uiDp(4), uiDp(2), uiDp(5));
+        return label;
+    }
+
+    private void styleV3Spinner(Spinner spinner) {
+        spinner.setBackground(v3InputBackground());
+        spinner.setPadding(uiDp(10), 0, uiDp(10), 0);
+        if (android.os.Build.VERSION.SDK_INT >= 16) {
+            spinner.setPopupBackgroundDrawable(v3SurfaceBackground(false));
+        }
+    }
+
+    private void addV3SectionSpace(LinearLayout parent) {
+        View gap = new View(this);
+        parent.addView(gap, new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, uiDp(11)));
+    }
+
+    private Dialog showV3Panel(String title, String subtitle, View body) {
+        final Dialog dialog = new Dialog(this, R.style.LiteJavaDialogTheme);
+        LinearLayout shell = new LinearLayout(this);
+        shell.setOrientation(LinearLayout.VERTICAL);
+        shell.setPadding(uiDp(18), uiDp(16), uiDp(18), uiDp(12));
+        android.graphics.drawable.GradientDrawable background =
+                new android.graphics.drawable.GradientDrawable(
+                        android.graphics.drawable.GradientDrawable.Orientation.TOP_BOTTOM,
+                        new int[] {0xF016281D, 0xF00B140F});
+        background.setCornerRadius(uiDp(26));
+        background.setStroke(uiDp(1), 0xFF4A8B61);
+        shell.setBackground(background);
+        LinearLayout heading = new LinearLayout(this);
+        heading.setOrientation(LinearLayout.HORIZONTAL);
+        heading.setGravity(Gravity.CENTER_VERTICAL);
+        heading.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);
+        LinearLayout titleStack = new LinearLayout(this);
+        titleStack.setOrientation(LinearLayout.VERTICAL);
+        TextView brand = new TextView(this);
+        brand.setText("LITEJAVA  /  V3 WORKSPACE");
+        brand.setTextColor(0xFF80DFA0);
+        brand.setTextSize(8);
+        brand.setLetterSpacing(0.16f);
+        TextView headingTitle = new TextView(this);
+        headingTitle.setText(title == null ? "" : title);
+        headingTitle.setTextColor(0xFFF4FBF6);
+        headingTitle.setTextSize(20);
+        headingTitle.setTypeface(android.graphics.Typeface.DEFAULT, android.graphics.Typeface.BOLD);
+        TextView headingSubtitle = new TextView(this);
+        headingSubtitle.setText(subtitle == null ? "" : subtitle);
+        headingSubtitle.setTextColor(0xFF9FB9A8);
+        headingSubtitle.setTextSize(10);
+        headingSubtitle.setMaxLines(2);
+        titleStack.addView(brand);
+        LinearLayout.LayoutParams titleParams = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        titleParams.topMargin = uiDp(3);
+        titleStack.addView(headingTitle, titleParams);
+        LinearLayout.LayoutParams subtitleParams = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        subtitleParams.topMargin = uiDp(3);
+        titleStack.addView(headingSubtitle, subtitleParams);
+        heading.addView(titleStack, new LinearLayout.LayoutParams(0,
+                LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
+        TextView close = new TextView(this);
+        close.setText("×");
+        close.setTextColor(0xFFB8E9C8);
+        close.setTextSize(25);
+        close.setGravity(Gravity.CENTER);
+        close.setBackground(v3SurfaceBackground(false));
+        close.setOnClickListener(v -> dialog.dismiss());
+        LinearLayout.LayoutParams closeParams = new LinearLayout.LayoutParams(uiDp(42), uiDp(42));
+        closeParams.leftMargin = uiDp(10);
+        heading.addView(close, closeParams);
+        shell.addView(heading);
+        View divider = new View(this);
+        divider.setBackgroundColor(0x554A8B61);
+        LinearLayout.LayoutParams dividerParams = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, uiDp(1));
+        dividerParams.topMargin = uiDp(13);
+        dividerParams.bottomMargin = uiDp(4);
+        shell.addView(divider);
+        ScrollView scroll = new ScrollView(this);
+        scroll.setFillViewport(false);
+        scroll.setClipToPadding(false);
+        scroll.setVerticalScrollBarEnabled(true);
+        scroll.setPadding(0, uiDp(8), uiDp(3), uiDp(8));
+        if (body.getParent() instanceof android.view.ViewGroup) {
+            ((android.view.ViewGroup) body.getParent()).removeView(body);
+        }
+        scroll.addView(body, new ScrollView.LayoutParams(
+                ScrollView.LayoutParams.MATCH_PARENT, ScrollView.LayoutParams.WRAP_CONTENT));
+        shell.addView(scroll, new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f));
+        LinearLayout footer = new LinearLayout(this);
+        footer.setOrientation(LinearLayout.HORIZONTAL);
+        footer.setGravity(Gravity.CENTER_VERTICAL);
+        footer.setPadding(0, uiDp(8), 0, 0);
+        TextView footerNote = new TextView(this);
+        footerNote.setText("MINECRAFT JAVA  •  ANDROID");
+        footerNote.setTextColor(0xFF6E927B);
+        footerNote.setTextSize(8);
+        footer.addView(footerNote, new LinearLayout.LayoutParams(0,
+                LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
+        Button closeButton = createScreenButton("إغلاق", false, v -> dialog.dismiss());
+        footer.addView(closeButton, new LinearLayout.LayoutParams(uiDp(112), uiDp(42)));
+        shell.addView(footer);
+        dialog.setContentView(shell);
+        dialog.show();
+        android.view.Window window = dialog.getWindow();
+        if (window != null) {
+            window.setBackgroundDrawable(new android.graphics.drawable.ColorDrawable(
+                    android.graphics.Color.TRANSPARENT));
+            window.addFlags(android.view.WindowManager.LayoutParams.FLAG_DIM_BEHIND);
+            android.view.WindowManager.LayoutParams attrs = window.getAttributes();
+            attrs.dimAmount = 0.80f;
+            window.setAttributes(attrs);
+            int maxWidth = getResources().getDisplayMetrics().widthPixels - uiDp(34);
+            int maxHeight = getResources().getDisplayMetrics().heightPixels - uiDp(44);
+            window.setLayout(Math.max(uiDp(280), Math.min(maxWidth, uiDp(900))),
+                    Math.max(uiDp(340), Math.min(maxHeight, uiDp(740))));
+        }
+        return dialog;
+    }
+
+
+    private interface V3ChoiceHandler {
+        void onSelected(int position);
+    }
+
+    private void showV3ChoiceDialog(String title, String subtitle,
+                                    List<String> labels, V3ChoiceHandler handler) {
+        LinearLayout body = new LinearLayout(this);
+        body.setOrientation(LinearLayout.VERTICAL);
+        body.setPadding(0, 0, 0, uiDp(6));
+        final Dialog[] ref = new Dialog[1];
+        for (int i = 0; i < labels.size(); i++) {
+            final int index = i;
+            String label = labels.get(i);
+            LinearLayout choice = createV3SectionCard("›", label, "اختيار هذا العنصر");
+            choice.setClickable(true);
+            choice.setFocusable(true);
+            LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+            params.bottomMargin = uiDp(7);
+            body.addView(choice, params);
+            choice.setOnClickListener(v -> {
+                if (ref[0] != null) ref[0].dismiss();
+                if (handler != null) handler.onSelected(index);
+            });
+        }
+        if (labels.isEmpty()) body.addView(createV3Caption("لا توجد عناصر متاحة."));
+        ref[0] = showV3Panel(title, subtitle, body);
+    }
+
+    private void showV3MessageDialog(String title, String subtitle, String message) {
+        LinearLayout body = new LinearLayout(this);
+        body.setOrientation(LinearLayout.VERTICAL);
+        body.setPadding(0, 0, 0, uiDp(6));
+        TextView content = new TextView(this);
+        content.setText(message == null || message.isEmpty() ? "لا توجد نتائج." : message);
+        content.setTextColor(0xFFE3F1E7);
+        content.setTextSize(11);
+        content.setTextIsSelectable(true);
+        content.setPadding(uiDp(14), uiDp(12), uiDp(14), uiDp(12));
+        content.setBackground(v3InputBackground());
+        body.addView(content);
+        showV3Panel(title, subtitle, body);
+    }
+
+    private Dialog showV3FormPanel(String title, String subtitle, LinearLayout form,
+                                   String actionLabel, Runnable action) {
+        final Dialog[] ref = new Dialog[1];
+        Button submit = createScreenButton(actionLabel, true, v -> {
+            if (ref[0] != null) ref[0].dismiss();
+            if (action != null) action.run();
+        });
+        LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, uiDp(48));
+        params.topMargin = uiDp(12);
+        form.addView(submit, params);
+        ref[0] = showV3Panel(title, subtitle, form);
+        return ref[0];
+    }
+
+    private void showV3ConfirmDialog(String title, String message,
+                                    String positiveLabel, Runnable positiveAction) {
+        LinearLayout body = new LinearLayout(this);
+        body.setOrientation(LinearLayout.VERTICAL);
+        body.setPadding(0, uiDp(4), 0, uiDp(8));
+        body.addView(createV3SectionCard("!", "تأكيد الإجراء", message));
+        LinearLayout actions = new LinearLayout(this);
+        actions.setOrientation(LinearLayout.HORIZONTAL);
+        actions.setPadding(0, uiDp(12), 0, 0);
+        final Dialog[] ref = new Dialog[1];
+        Button cancel = createScreenButton("رجوع", false, v -> {
+            if (ref[0] != null) ref[0].dismiss();
+        });
+        Button accept = createScreenButton(positiveLabel, true, v -> {
+            if (ref[0] != null) ref[0].dismiss();
+            if (positiveAction != null) positiveAction.run();
+        });
+        LinearLayout.LayoutParams left = new LinearLayout.LayoutParams(0, uiDp(46), 1f);
+        left.leftMargin = uiDp(5);
+        left.rightMargin = uiDp(5);
+        actions.addView(cancel, left);
+        LinearLayout.LayoutParams right = new LinearLayout.LayoutParams(0, uiDp(46), 1f);
+        right.leftMargin = uiDp(5);
+        right.rightMargin = uiDp(5);
+        actions.addView(accept, right);
+        body.addView(actions);
+        ref[0] = showV3Panel(title, "راجع التفاصيل قبل تنفيذ الإجراء.", body);
+    }
+
     private void showVersionManagerDialog() {
         if (versionManagerLoading) return;
         if (versions.isEmpty()) {
@@ -1406,26 +1902,20 @@ public class MainActivity extends Activity {
         });
     }
 
+
     private void buildVersionManagerDialog(
             List<MinecraftInstaller.VersionInfo> snapshot, Set<String> installedIds) {
         LinearLayout form = new LinearLayout(this);
         form.setOrientation(LinearLayout.VERTICAL);
-        int pad = uiDp(16);
-        form.setPadding(pad, uiDp(8), pad, uiDp(4));
-        ScrollView scroll = new ScrollView(this);
-        scroll.addView(form);
-
+        form.setPadding(0, 0, 0, uiDp(4));
         List<MinecraftInstaller.VersionInfo> installed = new ArrayList<>();
         List<MinecraftInstaller.VersionInfo> releases = new ArrayList<>();
         List<MinecraftInstaller.VersionInfo> experimental = new ArrayList<>();
         for (MinecraftInstaller.VersionInfo version : snapshot) {
             if (version == null) continue;
-            boolean local = installedIds.contains(version.id);
-            if (local) {
+            if (installedIds.contains(version.id)) {
                 installed.add(version);
-                continue;
-            }
-            if ("release".equals(version.type)) {
+            } else if ("release".equals(version.type)) {
                 releases.add(version);
             } else if ("snapshot".equals(version.type)
                     || "old_beta".equals(version.type)
@@ -1434,16 +1924,13 @@ public class MainActivity extends Activity {
             }
         }
 
-        TextView installedTitle = new TextView(this);
-        installedTitle.setText("الإصدارات المثبتة على الجهاز");
-        installedTitle.setTextColor(0xFFB9D4C1);
-        installedTitle.setTextSize(13);
-        form.addView(installedTitle);
+        LinearLayout installedCard = createV3SectionCard("✓", "إصدارات على جهازك",
+                "اختار نسخة مثبتة بالفعل وربطها بالبروفايل الحالي.");
         Spinner installedSpinner = new Spinner(this);
-        installedSpinner.setBackgroundResource(R.drawable.bg_input_minecraft);
+        styleV3Spinner(installedSpinner);
         installedSpinner.setAdapter(versionLabelsAdapter(installed));
-        form.addView(installedSpinner, new LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT, uiDp(48)));
+        installedCard.addView(installedSpinner, new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, uiDp(50)));
         String activeId = profileString("minecraftVersion", "");
         for (int i = 0; i < installed.size(); i++) {
             if (installed.get(i).id.equals(activeId)) {
@@ -1451,60 +1938,67 @@ public class MainActivity extends Activity {
                 break;
             }
         }
-        Button chooseInstalled = createScreenButton("اختيار الإصدار المثبت", true, v -> {
+        Button chooseInstalled = createScreenButton("استخدام الإصدار المثبت", true, v -> {
             int pos = installedSpinner.getSelectedItemPosition();
-            if (pos >= 0 && pos < installed.size()) {
-                selectInstalledVersionForProfile(installed.get(pos));
-            }
+            if (pos >= 0 && pos < installed.size()) selectInstalledVersionForProfile(installed.get(pos));
+            else Toast.makeText(this, "لا توجد نسخة مثبتة للاختيار.", Toast.LENGTH_SHORT).show();
         });
-        form.addView(chooseInstalled);
+        LinearLayout.LayoutParams installedButtonParams = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, uiDp(46));
+        installedButtonParams.topMargin = uiDp(8);
+        installedCard.addView(chooseInstalled, installedButtonParams);
         if (installed.isEmpty()) {
-            TextView emptyInstalled = new TextView(this);
-            emptyInstalled.setText("لسه مفيش إصدارات مثبتة متاحة.");
-            emptyInstalled.setTextColor(0xFF91AA99);
-            emptyInstalled.setTextSize(11);
-            emptyInstalled.setPadding(0, uiDp(6), 0, uiDp(4));
-            form.addView(emptyInstalled);
+            installedCard.addView(createV3Caption("لم يتم العثور على إصدارات مكتملة محليًا."));
+            installedSpinner.setEnabled(false);
+            chooseInstalled.setEnabled(false);
+            chooseInstalled.setAlpha(0.55f);
         }
-        addPickerCardGap(form);
+        form.addView(installedCard);
+        addV3SectionSpace(form);
 
-        TextView releaseTitle = new TextView(this);
-        releaseTitle.setText("تثبيت إصدار جديد • من الأحدث للأقدم");
-        releaseTitle.setTextColor(0xFFB9D4C1);
-        releaseTitle.setTextSize(13);
-        form.addView(releaseTitle);
+        LinearLayout releaseCard = createV3SectionCard("◆", "إصدارات مستقرة جديدة",
+                "الإصدارات الرسمية مرتبة من الأحدث إلى الأقدم.");
         Spinner releaseSpinner = new Spinner(this);
-        releaseSpinner.setBackgroundResource(R.drawable.bg_input_minecraft);
+        styleV3Spinner(releaseSpinner);
         releaseSpinner.setAdapter(versionLabelsAdapter(releases));
-        form.addView(releaseSpinner, new LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT, uiDp(48)));
+        releaseCard.addView(releaseSpinner, new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, uiDp(50)));
         Button installRelease = createScreenButton("تنزيل الإصدار المحدد", true, v -> {
             int pos = releaseSpinner.getSelectedItemPosition();
             if (pos >= 0 && pos < releases.size()) installVersionOnly(releases.get(pos), true);
         });
-        form.addView(installRelease);
-        addPickerCardGap(form);
+        LinearLayout.LayoutParams releaseButtonParams = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, uiDp(46));
+        releaseButtonParams.topMargin = uiDp(8);
+        releaseCard.addView(installRelease, releaseButtonParams);
+        form.addView(releaseCard);
+        addV3SectionSpace(form);
 
-        TextView experimentalTitle = new TextView(this);
-        experimentalTitle.setText("الإصدارات التجريبية");
-        experimentalTitle.setTextColor(0xFFB9D4C1);
-        experimentalTitle.setTextSize(13);
-        form.addView(experimentalTitle);
+        LinearLayout experimentalCard = createV3SectionCard("✦", "إصدارات تجريبية",
+                "Snapshots وإصدارات Beta وAlpha القديمة.");
         Spinner experimentalSpinner = new Spinner(this);
-        experimentalSpinner.setBackgroundResource(R.drawable.bg_input_minecraft);
+        styleV3Spinner(experimentalSpinner);
         experimentalSpinner.setAdapter(versionLabelsAdapter(experimental));
-        form.addView(experimentalSpinner, new LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT, uiDp(48)));
+        experimentalCard.addView(experimentalSpinner, new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, uiDp(50)));
         Button installExperimental = createScreenButton("تنزيل الإصدار التجريبي", false, v -> {
             int pos = experimentalSpinner.getSelectedItemPosition();
-            if (pos >= 0 && pos < experimental.size()) {
-                installVersionOnly(experimental.get(pos), false);
-            }
+            if (pos >= 0 && pos < experimental.size()) installVersionOnly(experimental.get(pos), false);
         });
-        form.addView(installExperimental);
-
-        new AlertDialog.Builder(this).setTitle("إصدارات Minecraft")
-                .setView(scroll).setNegativeButton("إغلاق", null).show();
+        LinearLayout.LayoutParams experimentalButtonParams = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, uiDp(46));
+        experimentalButtonParams.topMargin = uiDp(8);
+        experimentalCard.addView(installExperimental, experimentalButtonParams);
+        form.addView(experimentalCard);
+        if (releases.isEmpty()) {
+            installRelease.setEnabled(false);
+            installRelease.setAlpha(0.55f);
+        }
+        if (experimental.isEmpty()) {
+            installExperimental.setEnabled(false);
+            installExperimental.setAlpha(0.55f);
+        }
+        showV3Panel("إصدارات Minecraft", "إدارة النسخ المحلية وتنزيل الإصدارات الجديدة.", form);
     }
 
     private void selectInstalledVersionForProfile(MinecraftInstaller.VersionInfo version) {
@@ -1589,6 +2083,7 @@ public class MainActivity extends Activity {
         });
     }
 
+
     private void showProfileQuickPicker() {
         if (instanceManager == null) return;
         try {
@@ -1600,47 +2095,22 @@ public class MainActivity extends Activity {
             String selected = prefs.getString(PREF_INSTANCE_ID, "default");
             LinearLayout list = new LinearLayout(this);
             list.setOrientation(LinearLayout.VERTICAL);
-            list.setPadding(uiDp(10), uiDp(4), uiDp(10), uiDp(4));
-            ScrollView scroll = new ScrollView(this);
-            scroll.addView(list);
-            final AlertDialog[] dialogRef = new AlertDialog[1];
+            list.setPadding(0, uiDp(2), 0, uiDp(6));
+            final Dialog[] dialogRef = new Dialog[1];
             for (String id : ids) {
                 JSONObject metadata = instanceManager.getMetadata(id);
                 String name = metadata.optString("name", id);
                 String version = metadata.optString("minecraftVersion", "بدون إصدار");
                 String loader = metadata.optString("loader", "vanilla");
-                LinearLayout row = new LinearLayout(this);
-                row.setOrientation(LinearLayout.HORIZONTAL);
-                row.setGravity(Gravity.CENTER_VERTICAL);
-                row.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);
-                row.setPadding(uiDp(11), uiDp(9), uiDp(11), uiDp(9));
-                row.setBackgroundResource(id.equals(selected)
-                        ? R.drawable.bg_nav_selected : R.drawable.bg_picker_card);
-
-                ImageView icon = new ImageView(this);
-                icon.setImageResource(loaderIconResource(loader));
-                LinearLayout.LayoutParams iconParams = new LinearLayout.LayoutParams(uiDp(42), uiDp(42));
-                iconParams.setMargins(0, 0, uiDp(10), 0);
-                row.addView(icon, iconParams);
-
-                LinearLayout labels = new LinearLayout(this);
-                labels.setOrientation(LinearLayout.VERTICAL);
-                TextView title = new TextView(this);
-                title.setText((id.equals(selected) ? "✓  " : "") + name);
-                title.setTextColor(0xFFF1F8F2);
-                title.setTextSize(13);
-                title.setTypeface(android.graphics.Typeface.DEFAULT, android.graphics.Typeface.BOLD);
-                TextView sub = new TextView(this);
-                sub.setText(version + "  •  " + loader);
-                sub.setTextColor(0xFF9FB5A4);
-                sub.setTextSize(10);
-                labels.addView(title);
-                labels.addView(sub);
-                row.addView(labels, new LinearLayout.LayoutParams(0,
-                        LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
+                LinearLayout row = createV3SectionCard(id.equals(selected) ? "✓" : "▣",
+                        name, version + "  •  " + loader
+                                + (id.equals(selected) ? "  •  البروفايل النشط" : ""));
+                row.setBackground(v3SurfaceBackground(id.equals(selected)));
+                row.setClickable(true);
+                row.setFocusable(true);
                 LinearLayout.LayoutParams rowParams = new LinearLayout.LayoutParams(
                         LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
-                rowParams.bottomMargin = uiDp(7);
+                rowParams.bottomMargin = uiDp(8);
                 list.addView(row, rowParams);
                 row.setOnClickListener(v -> {
                     prefs.edit().putString(PREF_INSTANCE_ID, id).apply();
@@ -1658,18 +2128,33 @@ public class MainActivity extends Activity {
                     return true;
                 });
             }
-            dialogRef[0] = new AlertDialog.Builder(this)
-                    .setTitle("اختار بروفايل")
-                    .setView(scroll)
-                    .setPositiveButton("استيراد ZIP", (dialog, which) -> chooseProfileImport())
-                    .setNeutralButton("＋ بروفايل جديد", (dialog, which) -> showCreateProfileDialog())
-                    .create();
-            dialogRef[0].show();
+            LinearLayout actions = new LinearLayout(this);
+            actions.setOrientation(LinearLayout.HORIZONTAL);
+            Button importButton = createScreenButton("استيراد ZIP", false, v -> {
+                if (dialogRef[0] != null) dialogRef[0].dismiss();
+                chooseProfileImport();
+            });
+            Button createButton = createScreenButton("＋ بروفايل جديد", true, v -> {
+                if (dialogRef[0] != null) dialogRef[0].dismiss();
+                showCreateProfileDialog();
+            });
+            LinearLayout.LayoutParams importParams = new LinearLayout.LayoutParams(0, uiDp(46), 1f);
+            importParams.leftMargin = uiDp(4);
+            importParams.rightMargin = uiDp(4);
+            actions.addView(importButton, importParams);
+            LinearLayout.LayoutParams createParams = new LinearLayout.LayoutParams(0, uiDp(46), 1f);
+            createParams.leftMargin = uiDp(4);
+            createParams.rightMargin = uiDp(4);
+            actions.addView(createButton, createParams);
+            list.addView(actions);
+            dialogRef[0] = showV3Panel("بروفايلات اللعب",
+                    "كل بروفايل يحتفظ بإصداره وموداته وإعداداته بشكل مستقل.", list);
         } catch (Exception error) {
             Toast.makeText(this, "تعذر عرض البروفايلات: " + error.getMessage(),
                     Toast.LENGTH_LONG).show();
         }
     }
+
 
     private void showInstalledVersionsQuickPicker() {
         List<MinecraftInstaller.VersionInfo> installed = new ArrayList<>();
@@ -1690,37 +2175,43 @@ public class MainActivity extends Activity {
             if (versions.isEmpty()) loadVersions();
             return;
         }
-        String[] labels = new String[installed.size()];
-        for (int i = 0; i < installed.size(); i++) {
-            MinecraftInstaller.VersionInfo version = installed.get(i);
-            labels[i] = version.toString();
+        LinearLayout body = new LinearLayout(this);
+        body.setOrientation(LinearLayout.VERTICAL);
+        final Dialog[] dialogRef = new Dialog[1];
+        for (MinecraftInstaller.VersionInfo version : installed) {
+            String expectedLoader = "fabric".equals(version.type) ? "fabric"
+                    : "quilt".equals(version.type) ? "quilt"
+                    : "forge".equals(version.type) ? "forge"
+                    : "neoforge".equals(version.type) ? "neoforge" : "vanilla";
+            String label = version.toString();
+            LinearLayout row = createV3SectionCard("▣", label,
+                    "اللودر: " + expectedLoader + " • مثبت على الجهاز");
+            row.setClickable(true);
+            row.setFocusable(true);
+            LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+            params.bottomMargin = uiDp(8);
+            body.addView(row, params);
+            row.setOnClickListener(v -> {
+                String activeLoader = currentProfileLoader();
+                if (!expectedLoader.equals(activeLoader)) {
+                    Toast.makeText(this, "النسخة موجودة، لكن لودرها " + expectedLoader
+                            + " والبروفايل الحالي " + activeLoader
+                            + ". اختار بروفايل بنفس اللودر الأول.",
+                            Toast.LENGTH_LONG).show();
+                    return;
+                }
+                versionPicker.setText(label, false);
+                saveProfileSetting("minecraftVersion", version.id);
+                refreshDashboardSummary();
+                if (dialogRef[0] != null) dialogRef[0].dismiss();
+                Toast.makeText(this, "تم اختيار " + version.id, Toast.LENGTH_SHORT).show();
+            });
         }
-        new AlertDialog.Builder(this)
-                .setTitle("نسخ Minecraft الموجودة على الجهاز")
-                .setItems(labels, (dialog, which) -> {
-                    if (which < 0 || which >= installed.size()) return;
-                    MinecraftInstaller.VersionInfo version = installed.get(which);
-                    String expectedLoader = "fabric".equals(version.type) ? "fabric"
-                            : "quilt".equals(version.type) ? "quilt"
-                            : "forge".equals(version.type) ? "forge"
-                            : "neoforge".equals(version.type) ? "neoforge" : "vanilla";
-                    String activeLoader = currentProfileLoader();
-                    if (!expectedLoader.equals(activeLoader)) {
-                        Toast.makeText(this, "النسخة موجودة، لكن لودرها " + expectedLoader
-                                + " والبروفايل الحالي " + activeLoader
-                                + ". اختار بروفايل بنفس اللودر الأول.",
-                                Toast.LENGTH_LONG).show();
-                        return;
-                    }
-                    versionPicker.setText(version.toString(), false);
-                    saveProfileSetting("minecraftVersion", version.id);
-                    refreshDashboardSummary();
-                    Toast.makeText(this, "تم اختيار " + version.id,
-                            Toast.LENGTH_SHORT).show();
-                })
-                .setNegativeButton("إغلاق", null)
-                .show();
+        dialogRef[0] = showV3Panel("النسخ المثبتة",
+                "اختار نسخة متوافقة مع اللودر المستخدم في البروفايل الحالي.", body);
     }
+
 
     private void showCreateProfileDialog() {
         if (instanceManager == null) return;
@@ -1730,14 +2221,14 @@ public class MainActivity extends Activity {
         form.setOrientation(LinearLayout.VERTICAL);
         int pad = uiDp(18);
         form.setPadding(pad, uiDp(6), pad, 0);
-        ScrollView scroll = new ScrollView(this);
-        scroll.addView(form);
 
         EditText name = new EditText(this);
         name.setSingleLine(true);
         name.setHint("اسم البروفايل");
         name.setTextColor(0xFFFFFFFF);
         name.setHintTextColor(0xFF829989);
+        name.setBackground(v3InputBackground());
+        name.setPadding(uiDp(14), uiDp(10), uiDp(14), uiDp(10));
         form.addView(name, new LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT, uiDp(48)));
 
@@ -1750,7 +2241,7 @@ public class MainActivity extends Activity {
         form.addView(installedLabel);
         List<MinecraftInstaller.VersionInfo> installed = findInstalledVersions();
         Spinner installedSpinner = new Spinner(this);
-        installedSpinner.setBackgroundResource(R.drawable.bg_input_minecraft);
+        styleV3Spinner(installedSpinner);
         installedSpinner.setAdapter(versionLabelsAdapter(installed));
         form.addView(installedSpinner, new LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT, uiDp(48)));
@@ -1769,7 +2260,7 @@ public class MainActivity extends Activity {
         form.addView(newVersionLabel);
         List<MinecraftInstaller.VersionInfo> releases = versionsOfType("release", false);
         Spinner releaseSpinner = new Spinner(this);
-        releaseSpinner.setBackgroundResource(R.drawable.bg_input_minecraft);
+        styleV3Spinner(releaseSpinner);
         releaseSpinner.setAdapter(versionLabelsAdapter(releases));
         form.addView(releaseSpinner, new LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT, uiDp(48)));
@@ -1781,7 +2272,7 @@ public class MainActivity extends Activity {
                 this, android.R.layout.simple_spinner_item, loaderLabels);
         loaderAdapter.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item);
         loader.setAdapter(loaderAdapter);
-        loader.setBackgroundResource(R.drawable.bg_input_minecraft);
+        styleV3Spinner(loader);
 
         Button installRelease = createScreenButton("تنزيل الإصدار المحدد", true, v -> {
             int pos = releaseSpinner.getSelectedItemPosition();
@@ -1811,7 +2302,7 @@ public class MainActivity extends Activity {
             }
         }
         Spinner experimentalSpinner = new Spinner(this);
-        experimentalSpinner.setBackgroundResource(R.drawable.bg_input_minecraft);
+        styleV3Spinner(experimentalSpinner);
         experimentalSpinner.setAdapter(versionLabelsAdapter(experimental));
         form.addView(experimentalSpinner, new LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT, uiDp(48)));
@@ -1863,7 +2354,7 @@ public class MainActivity extends Activity {
         pathPreview.setTextColor(0xFF7FE2A5);
         pathPreview.setTextSize(10);
         pathPreview.setPadding(uiDp(10), uiDp(9), uiDp(10), uiDp(9));
-        pathPreview.setBackgroundResource(R.drawable.bg_input_minecraft);
+        pathPreview.setBackground(v3InputBackground());
         form.addView(pathPreview);
         Runnable updatePath = () -> {
             String raw = name.getText().toString().trim().toLowerCase(Locale.ROOT)
@@ -1886,11 +2377,9 @@ public class MainActivity extends Activity {
         note.setPadding(0, uiDp(8), 0, 0);
         form.addView(note);
 
-        new AlertDialog.Builder(this)
-                .setTitle("إضافة بروفايل")
-                .setView(scroll)
-                .setNegativeButton("إلغاء", null)
-                .setPositiveButton("إنشاء", (dialog, which) -> {
+        final Dialog[] dialogRef = new Dialog[1];
+        Button createProfile = createScreenButton("إنشاء البروفايل", true, v -> {
+            if (dialogRef[0] != null) dialogRef[0].dismiss();
                     String displayName = name.getText().toString().trim();
                     String rawId = displayName.toLowerCase(Locale.ROOT)
                             .replaceAll("[^a-z0-9._-]+", "-").replaceAll("^-+|-+$", "");
@@ -1934,8 +2423,14 @@ public class MainActivity extends Activity {
                             });
                         }
                     });
-                })
-                .show();
+                
+        });
+        LinearLayout.LayoutParams createParams = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, uiDp(48));
+        createParams.topMargin = uiDp(12);
+        form.addView(createProfile, createParams);
+        dialogRef[0] = showV3Panel("إنشاء بروفايل جديد",
+                "حدد الإصدار واللودر؛ سيتم إنشاء مجلدات مستقلة للمودات والإعدادات والعوالم.", form);
     }
 
     private void showProfileIsolationDetails() {
@@ -1979,7 +2474,7 @@ public class MainActivity extends Activity {
                 panel.addView(row, rowParams);
             }
 
-            final AlertDialog[] dialogRef = new AlertDialog[1];
+            final Dialog[] dialogRef = new Dialog[1];
             LinearLayout actions = new LinearLayout(this);
             actions.setOrientation(LinearLayout.HORIZONTAL);
             actions.setPadding(0, uiDp(12), 0, 0);
@@ -2012,14 +2507,8 @@ public class MainActivity extends Activity {
                 actions.addView(button, p);
             }
             panel.addView(actions);
-            ScrollView scroll = new ScrollView(this);
-            scroll.addView(panel);
-            dialogRef[0] = new AlertDialog.Builder(this)
-                    .setTitle(metadata.optString("name", id) + " • العزل المستقل")
-                    .setView(scroll)
-                    .setNegativeButton("إغلاق", null)
-                    .create();
-            dialogRef[0].show();
+            dialogRef[0] = showV3Panel(metadata.optString("name", id) + " • العزل المستقل",
+                    "محتويات البروفايل ومساراته مستقلة عن باقي النسخ.", panel);
         } catch (Exception error) {
             Toast.makeText(this, "تعذر فتح تفاصيل العزل: " + error.getMessage(),
                     Toast.LENGTH_LONG).show();
@@ -2045,6 +2534,7 @@ public class MainActivity extends Activity {
 
     }
 
+
     private void addScreenIntro(LinearLayout parent, String title, String subtitle) {
         if (parent == profileScreenContent) {
             tvProfilesPageTitle.setText(title);
@@ -2059,7 +2549,24 @@ public class MainActivity extends Activity {
             tvLibraryPageSubtitle.setText(subtitle);
             tvLibraryPageTitle.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
         }
+        TextView heading = parent == profileScreenContent ? tvProfilesPageTitle
+                : parent == contentScreenContent ? tvContentPageTitle
+                : parent == libraryScreenContent ? tvLibraryPageTitle : null;
+        TextView detail = parent == profileScreenContent ? tvProfilesPageSubtitle
+                : parent == contentScreenContent ? tvContentPageSubtitle
+                : parent == libraryScreenContent ? tvLibraryPageSubtitle : null;
+        if (heading != null) {
+            heading.setTextColor(0xFFF4FBF6);
+            heading.setTextSize(25);
+            heading.setTypeface(android.graphics.Typeface.DEFAULT, android.graphics.Typeface.BOLD);
+            heading.setLetterSpacing(-0.01f);
+        }
+        if (detail != null) {
+            detail.setTextColor(0xFFA9C0B0);
+            detail.setTextSize(12);
+        }
     }
+
 
     private Button createScreenButton(String label, boolean primary, View.OnClickListener listener) {
         Button button = new Button(this);
@@ -2079,8 +2586,8 @@ public class MainActivity extends Activity {
         return button;
     }
 
+
     private void selectNavigation(TextView selected) {
-        int accent = profileAccentColor();
         TextView[] tabs = {navHome, navContent, navAccounts, navSettings};
         for (TextView tab : tabs) {
             if (tab == null) continue;
@@ -2088,20 +2595,21 @@ public class MainActivity extends Activity {
             if (active) {
                 android.graphics.drawable.GradientDrawable activeBg =
                         new android.graphics.drawable.GradientDrawable();
-                activeBg.setColor(0x1CFFFFFF);
-                activeBg.setCornerRadius(uiDp(12));
-                activeBg.setStroke(uiDp(1), accent);
+                activeBg.setColor(0x3329A85D);
+                activeBg.setCornerRadius(uiDp(15));
+                activeBg.setStroke(uiDp(1), 0xAA78DFA0);
                 tab.setBackground(activeBg);
             } else {
-                tab.setBackgroundResource(R.drawable.bg_nav_idle);
+                tab.setBackground(v3SurfaceBackground(false));
             }
-            tab.setTextColor(active ? accent : 0xFF9EB5A5);
-            Drawable[] icons = tab.getCompoundDrawables();
-            if (icons[1] != null) icons[1].setTint(active ? accent : 0xFF789281);
-            tab.setAlpha(active ? 1.0f : 0.88f);
+            tab.setTextColor(active ? 0xFFBFF6CE : 0xFF9FB5A5);
+            tab.setTypeface(android.graphics.Typeface.DEFAULT,
+                    active ? android.graphics.Typeface.BOLD : android.graphics.Typeface.NORMAL);
+            tab.setAlpha(active ? 1.0f : 0.92f);
             tab.setSelected(active);
         }
     }
+
 
     private MinecraftInstaller createMinecraftInstaller() {
         return createMinecraftInstaller(prefs.getString(PREF_INSTANCE_ID, "default"));
@@ -2131,7 +2639,6 @@ public class MainActivity extends Activity {
             Toast.makeText(this, "اختار إصدار Minecraft أصلي من القائمة الأول.", Toast.LENGTH_LONG).show();
             return;
         }
-
         setBusy(true);
         tvPlayStatus.setText("جارٍ جلب إصدارات Fabric المتوافقة...");
         final String gameVersion = selected.id;
@@ -2139,8 +2646,7 @@ public class MainActivity extends Activity {
         executor.execute(() -> {
             try {
                 FabricInstaller fabric = new FabricInstaller(createMinecraftInstaller(targetInstanceId));
-                List<FabricInstaller.LoaderVersion> loaders =
-                        fabric.listLoaderVersions(gameVersion);
+                List<FabricInstaller.LoaderVersion> loaders = fabric.listLoaderVersions(gameVersion);
                 postToUi(() -> {
                     setBusy(false);
                     if (loaders.isEmpty()) {
@@ -2148,17 +2654,16 @@ public class MainActivity extends Activity {
                                 Toast.LENGTH_LONG).show();
                         return;
                     }
-                    String[] labels = new String[loaders.size()];
-                    for (int i = 0; i < loaders.size(); i++) labels[i] = loaders.get(i).toString();
-                    new AlertDialog.Builder(this)
-                            .setTitle("اختار إصدار Fabric لـ " + gameVersion)
-                            .setItems(labels, (dialog, which) -> {
+                    List<String> labels = new ArrayList<>();
+                    for (FabricInstaller.LoaderVersion loader : loaders) labels.add(loader.toString());
+                    showV3ChoiceDialog("إصدارات Fabric لـ " + gameVersion,
+                            "اختار إصدار Fabric المتوافق مع نسخة Minecraft المحددة.", labels,
+                            which -> {
                                 if (which >= 0 && which < loaders.size()) {
-                                    installFabricProfile(gameVersion, loaders.get(which).version, targetInstanceId);
+                                    installFabricProfile(gameVersion, loaders.get(which).version,
+                                            targetInstanceId);
                                 }
-                            })
-                            .setNegativeButton("إلغاء", null)
-                            .show();
+                            });
                 });
             } catch (Exception error) {
                 postToUi(() -> {
@@ -2171,6 +2676,7 @@ public class MainActivity extends Activity {
             }
         });
     }
+
 
     private void installFabricProfile(String gameVersion, String loaderVersion,
                                       String targetInstanceId) {
@@ -2243,7 +2749,6 @@ public class MainActivity extends Activity {
             Toast.makeText(this, "اختار إصدار Minecraft أصلي من القائمة الأول.", Toast.LENGTH_LONG).show();
             return;
         }
-
         setBusy(true);
         tvPlayStatus.setText("جارٍ جلب إصدارات Quilt المتوافقة...");
         final String gameVersion = selected.id;
@@ -2259,18 +2764,16 @@ public class MainActivity extends Activity {
                                 Toast.LENGTH_LONG).show();
                         return;
                     }
-                    String[] labels = new String[loaders.size()];
-                    for (int i = 0; i < loaders.size(); i++) labels[i] = loaders.get(i).toString();
-                    new AlertDialog.Builder(this)
-                            .setTitle("اختار إصدار Quilt لـ " + gameVersion)
-                            .setItems(labels, (dialog, which) -> {
+                    List<String> labels = new ArrayList<>();
+                    for (QuiltInstaller.LoaderVersion loader : loaders) labels.add(loader.toString());
+                    showV3ChoiceDialog("إصدارات Quilt لـ " + gameVersion,
+                            "اختار إصدار Quilt المتوافق مع نسخة Minecraft المحددة.", labels,
+                            which -> {
                                 if (which >= 0 && which < loaders.size()) {
                                     installQuiltProfile(gameVersion, loaders.get(which).version,
                                             targetInstanceId);
                                 }
-                            })
-                            .setNegativeButton("إلغاء", null)
-                            .show();
+                            });
                 });
             } catch (Exception error) {
                 postToUi(() -> {
@@ -2283,6 +2786,7 @@ public class MainActivity extends Activity {
             }
         });
     }
+
 
     private void installQuiltProfile(String gameVersion, String loaderVersion,
                                      String targetInstanceId) {
@@ -2361,38 +2865,39 @@ public class MainActivity extends Activity {
         return (int) (value * getResources().getDisplayMetrics().density + 0.5f);
     }
 
+
     private LinearLayout createLauncherPickerCard(String glyph, String title, String subtitle) {
         LinearLayout card = new LinearLayout(this);
         card.setOrientation(LinearLayout.HORIZONTAL);
         card.setGravity(Gravity.CENTER_VERTICAL);
         card.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);
-        card.setPadding(uiDp(13), uiDp(12), uiDp(13), uiDp(12));
-        card.setBackgroundResource(R.drawable.bg_picker_card);
+        card.setPadding(uiDp(15), uiDp(14), uiDp(15), uiDp(14));
+        card.setBackground(v3SurfaceBackground(false));
+        card.setElevation(uiDp(3));
+        card.setMinimumHeight(uiDp(82));
         card.setClickable(false);
         card.setFocusable(false);
-
         TextView icon = new TextView(this);
         icon.setText(glyph);
-        icon.setTextSize(24);
+        icon.setTextSize(23);
         icon.setGravity(Gravity.CENTER);
         icon.setTextColor(0xFFD5F5DF);
-        icon.setBackgroundResource(R.drawable.bg_nav_selected);
+        icon.setBackground(v3SurfaceBackground(true));
         LinearLayout.LayoutParams iconParams =
                 new LinearLayout.LayoutParams(uiDp(48), uiDp(48));
-        iconParams.setMargins(0, 0, uiDp(12), 0);
+        iconParams.setMargins(0, 0, uiDp(13), 0);
         card.addView(icon, iconParams);
-
         LinearLayout labels = new LinearLayout(this);
         labels.setOrientation(LinearLayout.VERTICAL);
         labels.setGravity(Gravity.CENTER_VERTICAL);
         TextView heading = new TextView(this);
         heading.setText(title);
-        heading.setTextColor(0xFFF1F8F2);
+        heading.setTextColor(0xFFF4FBF6);
         heading.setTextSize(14);
         heading.setTypeface(android.graphics.Typeface.DEFAULT, android.graphics.Typeface.BOLD);
         TextView detail = new TextView(this);
         detail.setText(subtitle);
-        detail.setTextColor(0xFF9FB5A4);
+        detail.setTextColor(0xFFA5BAAC);
         detail.setTextSize(11);
         detail.setMaxLines(2);
         detail.setEllipsize(android.text.TextUtils.TruncateAt.END);
@@ -2973,11 +3478,9 @@ public class MainActivity extends Activity {
     }
 
     private void confirmCosmeticDelete(String type, File item) {
-        new AlertDialog.Builder(this)
-                .setTitle("حذف العنصر؟")
-                .setMessage("هيتم حذف " + item.getName() + " من مكتبة اللانشر.")
-                .setNegativeButton("إلغاء", null)
-                .setPositiveButton("حذف", (dialog, which) -> {
+        showV3ConfirmDialog("حذف العنصر؟",
+                "هيتم حذف " + item.getName() + " من مكتبة اللانشر.",
+                "حذف", () -> {
                     try {
                         cosmeticLibraryManager.delete(type, item);
                         showCosmeticLibrary(type);
@@ -2986,8 +3489,9 @@ public class MainActivity extends Activity {
                         Toast.makeText(this, "تعذر الحذف: " + error.getMessage(),
                                 Toast.LENGTH_LONG).show();
                     }
-                }).show();
+                });
     }
+
 
     private void previewCosmetic(File item, String type) {
         Bitmap texture = decodeCosmeticPreview(item, 512);
@@ -3015,18 +3519,15 @@ public class MainActivity extends Activity {
         hint.setGravity(Gravity.CENTER);
         hint.setPadding(0, uiDp(8), 0, uiDp(4));
         panel.addView(hint);
-        final AlertDialog dialog = new AlertDialog.Builder(this)
-                .setTitle(title)
-                .setView(panel)
-                .setPositiveButton("إغلاق", null)
-                .create();
+        final Dialog dialog = showV3Panel(title,
+                "معاينة ثلاثية الأبعاد • اسحب للتدوير واستخدم إصبعين للتقريب.", panel);
         dialog.setOnDismissListener(d -> {
             preview.onPause();
             cosmetic3DViews.remove(preview);
         });
-        dialog.show();
         preview.onResume();
     }
+
 
     private void showCosmeticItemActions(String type, File item) {
         previewCosmetic(item, type);
@@ -3347,15 +3848,11 @@ public class MainActivity extends Activity {
         String message = "هيتم تنزيل " + title + " (" + versionNumber + ") داخل البروفايل الحالي."
                 + (dependencies > 0 ? "\nهيتم تنزيل " + dependencies + " اعتماد مطلوب كمان." : "")
                 + "\nكل الملفات هتتراجع ببصمتها قبل التثبيت.";
-        new AlertDialog.Builder(this)
-                .setTitle("تأكيد التنزيل")
-                .setMessage(message)
-                .setNegativeButton("إلغاء", null)
-                .setPositiveButton("تنزيل وتثبيت", (dialog, which) ->
-                        downloadModrinthVersion(contentType, title, projectId, iconUrl,
-                                gameVersion, loader, version))
-                .show();
+        showV3ConfirmDialog("تأكيد التنزيل", message, "تنزيل وتثبيت",
+                () -> downloadModrinthVersion(contentType, title, projectId, iconUrl,
+                        gameVersion, loader, version));
     }
+
 
     private void downloadModrinthVersion(String contentType, String title, String projectId,
                                         String iconUrl, String gameVersion,
@@ -4016,11 +4513,9 @@ public class MainActivity extends Activity {
     }
 
     private void confirmDeleteProfileContent(String type, File entry, String profileId) {
-        new AlertDialog.Builder(this)
-                .setTitle("حذف العنصر؟")
-                .setMessage("هيتم حذف " + contentEntryKey(entry) + " من البروفايل " + profileId + ".")
-                .setNegativeButton("إلغاء", null)
-                .setPositiveButton("حذف", (dialog, which) -> {
+        showV3ConfirmDialog("حذف العنصر؟",
+                "هيتم حذف " + contentEntryKey(entry) + " من البروفايل " + profileId + ".",
+                "حذف", () -> {
                     setBusy(true);
                     executor.execute(() -> {
                         try {
@@ -4049,8 +4544,9 @@ public class MainActivity extends Activity {
                             });
                         }
                     });
-                }).show();
+                });
     }
+
 
     private void toggleProfileContent(String type, File entry, String profileId) {
         if (busy) return;
@@ -4318,19 +4814,16 @@ public class MainActivity extends Activity {
     }
 
     private void chooseContentRemoval(String type, File[] entries, String profileId) {
-        String[] names = new String[entries.length];
-        for (int i = 0; i < entries.length; i++) names[i] = entries[i].getName();
-        new AlertDialog.Builder(this)
-                .setTitle("اختار العنصر المراد حذفه")
-                .setItems(names, (dialog, which) -> {
+        List<String> names = new ArrayList<>();
+        for (File entry : entries) names.add(entry.getName());
+        showV3ChoiceDialog("اختار العنصر المراد حذفه",
+                "سيتم حذف العنصر المحدد من البروفايل الحالي.", names, which -> {
                     if (which < 0 || which >= entries.length) return;
                     File target = entries[which];
-                    new AlertDialog.Builder(this)
-                            .setTitle("تأكيد الحذف")
-                            .setMessage("هيتم حذف " + target.getName()
-                                    + " من البروفايل " + profileId + ".")
-                            .setNegativeButton("إلغاء", null)
-                            .setPositiveButton("حذف", (confirm, selected) -> {
+                    showV3ConfirmDialog("تأكيد الحذف",
+                            "هيتم حذف " + target.getName()
+                                    + " من البروفايل " + profileId + ".",
+                            "حذف", () -> {
                                 setBusy(true);
                                 executor.execute(() -> {
                                     try {
@@ -4363,11 +4856,10 @@ public class MainActivity extends Activity {
                                         });
                                     }
                                 });
-                            }).show();
-                })
-                .setNegativeButton("إلغاء", null)
-                .show();
+                            });
+                });
     }
+
 
     private void deleteContentTree(File file) throws IOException {
         // Never recurse through a symbolic link into data outside the profile.
@@ -5380,29 +5872,24 @@ public class MainActivity extends Activity {
     private void runDiagnostics() {
         String selected = profileString("javaRuntime", "auto");
         MinecraftInstaller.VersionInfo choice = selectedVersion();
-
         if ("auto".equals(selected) && choice == null) {
             Toast.makeText(this, "اختار إصدار Minecraft أولاً للفحص التلقائي.", Toast.LENGTH_LONG).show();
             return;
         }
-
-        int javaVersion = selectedJavaVersion(choice == null ? null : choice.id, choice == null ? null : choice.type);
-
+        int javaVersion = selectedJavaVersion(choice == null ? null : choice.id,
+                choice == null ? null : choice.type);
         if (busy) {
             Toast.makeText(this, "انتظر انتهاء العملية الحالية أولاً.", Toast.LENGTH_SHORT).show();
             return;
         }
-
         if (!javaInstalled(javaVersion)) {
             tvJavaStatus.setText("Java " + javaVersion + " غير مثبتة.");
             Toast.makeText(this, "ثبّت Java " + javaVersion + " أولاً ثم أعد الفحص.", Toast.LENGTH_LONG).show();
             appendLog("WARN", "تعذر فحص Java " + javaVersion + ": النسخة غير مثبتة.");
             return;
         }
-
         setBusy(true);
         appendLog("INFO", "بدء فحص Java " + javaVersion + "...");
-
         executor.execute(() -> {
             StringBuilder report = new StringBuilder();
             try {
@@ -5413,17 +5900,14 @@ public class MainActivity extends Activity {
             } finally {
                 postToUi(() -> {
                     setBusy(false);
-                    new AlertDialog.Builder(this)
-                            .setTitle("نتيجة فحص Java " + javaVersion)
-                            .setMessage(report.length() == 0 ? "لا توجد نتائج." : report.toString())
-                            .setPositiveButton("حسناً", null)
-                            .show();
+                    showV3MessageDialog("نتيجة فحص Java " + javaVersion,
+                            "تقرير حالة بيئة Java المختارة.", report.toString());
                 });
             }
         });
     }
 
-    /** Reads inherited version metadata so Fabric keeps the vanilla rendering backend. */
+
     private boolean usesLwjgl3Version(String versionId) {
         return metadataUsesLibrary(versionId, "org.lwjgl:lwjgl:3.", 0);
     }
@@ -5633,6 +6117,8 @@ public class MainActivity extends Activity {
         final String launchJavaSelection = profileString("javaRuntime", "auto");
         final int launchRamMb = selectedProfileRamMb();
         final int launchScalePercent = profileInt("resolutionScalePercent", SCALE_DEFAULT_PERCENT);
+        final int launchFpsLimit = profileInt("fpsLimit", 45);
+        final boolean launchFpsVsync = profileBoolean("fpsVsync", false);
         final String launchPlayerName = prefs.getString(PREF_SELECTED_OFFLINE_ACCOUNT,
                 prefs.getString(PREF_PLAYER, "Player"));
         saveProfileSetting("minecraftVersion", choice.id);
@@ -5676,6 +6162,20 @@ public class MainActivity extends Activity {
                     version = choice.id;
                 } else {
                     version = installer.installVersion(choice);
+                }
+                try {
+                    int appliedVideoOptions = ShaderPackPerformanceAssistant.applyMinecraftOptions(
+                            instanceManager.getGameDirectory(launchInstanceId),
+                            launchFpsLimit, launchFpsVsync, false);
+                    if (appliedVideoOptions > 0) {
+                        postToUi(() -> appendLogToProfile("INFO",
+                                "تم تطبيق " + appliedVideoOptions + " إعداد FPS/VSync على options.txt.",
+                                launchInstanceId));
+                    }
+                } catch (Exception videoOptionsError) {
+                    postToUi(() -> appendLogToProfile("WARN",
+                            "تعذر تطبيق FPS/VSync على options.txt: "
+                                    + videoOptionsError.getMessage(), launchInstanceId));
                 }
                 postToUi(() -> {
                     playProgress.setIndeterminate(false);
@@ -5791,6 +6291,7 @@ public class MainActivity extends Activity {
         updateGraphicsApiHint(graphicsApiPicker.getSelectedItemPosition());
         refreshJavaOverview();
         refreshDashboardSummary();
+        refreshShaderPerformanceStatus();
         TextView settingsSubtitle = findViewById(R.id.tvSettingsPageSubtitle);
         if (settingsSubtitle != null) {
             settingsSubtitle.setText("إعدادات Java والأداء للبروفايل "
@@ -6047,15 +6548,22 @@ public class MainActivity extends Activity {
             JSONObject metadata = instanceManager.getMetadata(profileId);
             LinearLayout form = new LinearLayout(this);
             form.setOrientation(LinearLayout.VERTICAL);
-            int pad = (int) (16 * getResources().getDisplayMetrics().density);
-            form.setPadding(pad, pad / 2, pad, 0);
+            form.setPadding(0, uiDp(4), 0, uiDp(8));
+
+            TextView note = createV3Caption("التغييرات تحدّث بيانات البروفايل ولا تحذف العوالم أو المودات. اختيار اللودر هنا لا يثبّته.");
+            form.addView(note);
 
             EditText name = new EditText(this);
             name.setSingleLine(true);
             name.setHint("اسم البروفايل");
             name.setContentDescription("اسم البروفايل الظاهر في قائمة المساحات.");
             name.setText(metadata.optString("name", profileId));
-            form.addView(name);
+            name.setTextColor(0xFFF4FBF6);
+            name.setHintTextColor(0xFF789382);
+            name.setBackground(v3InputBackground());
+            name.setPadding(uiDp(13), uiDp(10), uiDp(13), uiDp(10));
+            form.addView(name, new LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.MATCH_PARENT, uiDp(48)));
 
             EditText version = new EditText(this);
             version.setSingleLine(true);
@@ -6063,14 +6571,16 @@ public class MainActivity extends Activity {
             version.setTextDirection(View.TEXT_DIRECTION_LTR);
             version.setContentDescription("معرّف إصدار Minecraft الرسمي الذي سيستخدمه البروفايل.");
             version.setText(metadata.optString("minecraftVersion", ""));
-            form.addView(version);
+            version.setTextColor(0xFFF4FBF6);
+            version.setHintTextColor(0xFF789382);
+            version.setBackground(v3InputBackground());
+            version.setPadding(uiDp(13), uiDp(10), uiDp(13), uiDp(10));
+            LinearLayout.LayoutParams versionParams = new LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.MATCH_PARENT, uiDp(48));
+            versionParams.topMargin = uiDp(8);
+            form.addView(version, versionParams);
 
-            TextView loaderLabel = new TextView(this);
-            loaderLabel.setText("نوع اللودر");
-            loaderLabel.setTextSize(12);
-            loaderLabel.setPadding(0, uiDp(10), 0, uiDp(5));
-            form.addView(loaderLabel);
-
+            form.addView(createV3Caption("نوع اللودر"));
             String[] loaderValues = {"vanilla", "fabric", "quilt", "forge", "neoforge"};
             String[] loaderLabels = {
                     "Vanilla", "Fabric", "Quilt",
@@ -6081,8 +6591,7 @@ public class MainActivity extends Activity {
                     this, android.R.layout.simple_spinner_item, loaderLabels);
             loaderAdapter.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item);
             loader.setAdapter(loaderAdapter);
-            loader.setBackgroundResource(R.drawable.bg_input_minecraft);
-            loader.setPadding(uiDp(10), 0, uiDp(10), 0);
+            styleV3Spinner(loader);
             loader.setContentDescription(
                     "اختيار نوع اللودر. Vanilla وFabric وQuilt متاحة حسب الإصدار؛ Forge وNeoForge غير مدعومين للتشغيل.");
             String currentLoader = metadata.optString("loader", "vanilla");
@@ -6092,30 +6601,33 @@ public class MainActivity extends Activity {
                     break;
                 }
             }
-            form.addView(loader);
+            form.addView(loader, new LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.MATCH_PARENT, uiDp(48)));
 
+            form.addView(createV3Caption("حد الذاكرة بالميجابايت"));
             EditText ram = new EditText(this);
             ram.setSingleLine(true);
             ram.setInputType(android.text.InputType.TYPE_CLASS_NUMBER);
             ram.setTextDirection(View.TEXT_DIRECTION_LTR);
             ram.setContentDescription("حد الذاكرة المخصصة لهذا البروفايل بالميجابايت.");
-            ram.setHint("الرام بالميجابايت (512 - 8192)");
+            ram.setHint("512 - 8192");
             ram.setText(String.valueOf(metadata.optInt("ramMb", recommendedRamMb())));
-            form.addView(ram);
+            ram.setTextColor(0xFFF4FBF6);
+            ram.setHintTextColor(0xFF789382);
+            ram.setBackground(v3InputBackground());
+            ram.setPadding(uiDp(13), uiDp(10), uiDp(13), uiDp(10));
+            form.addView(ram, new LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.MATCH_PARENT, uiDp(48)));
 
-            new AlertDialog.Builder(this)
-                    .setTitle("تعديل بيانات البروفايل")
-                    .setMessage("التغييرات دي بتحدّث بيانات البروفايل، ومش بتمسح العوالم أو المودات. كتابة اسم اللودر هنا مش بتثبّته؛ لازم تثبّت Fabric أو Quilt من الرئيسية عشان يشتغل فعليًا.")
-                    .setView(form)
-                    .setNegativeButton("إلغاء", null)
-                    .setPositiveButton("حفظ", (dialog, which) -> {
+            showV3FormPanel("تعديل بيانات البروفايل",
+                    "تقدر تعدّل الاسم والإصدار واللودر وحد الرام بدون المساس بمحتويات البروفايل.",
+                    form, "حفظ التغييرات", () -> {
                         try {
                             int ramMb = Integer.parseInt(ram.getText().toString().trim());
                             int loaderPosition = Math.max(0, Math.min(
                                     loaderValues.length - 1, loader.getSelectedItemPosition()));
                             instanceManager.updateMetadata(profileId, name.getText().toString(),
-                                    version.getText().toString(),
-                                    loaderValues[loaderPosition], ramMb);
+                                    version.getText().toString(), loaderValues[loaderPosition], ramMb);
                             if (profileId.equals(prefs.getString(PREF_INSTANCE_ID, "default"))) {
                                 prefs.edit().putString(PREF_MINECRAFT_VERSION,
                                         version.getText().toString().trim()).putInt(PREF_RAM, ramMb).apply();
@@ -6128,13 +6640,13 @@ public class MainActivity extends Activity {
                             Toast.makeText(this, "تعذر حفظ البيانات: " + error.getMessage(),
                                     Toast.LENGTH_LONG).show();
                         }
-                    })
-                    .show();
+                    });
         } catch (Exception error) {
             Toast.makeText(this, "تعذر فتح بيانات البروفايل: " + error.getMessage(),
                     Toast.LENGTH_LONG).show();
         }
     }
+
 
     private void confirmDeleteProfile(String profileId) {
         String displayName = profileId;
@@ -6142,12 +6654,10 @@ public class MainActivity extends Activity {
             displayName = instanceManager.getMetadata(profileId).optString("name", profileId);
         } catch (Exception ignored) { }
         final String confirmedName = displayName;
-        new AlertDialog.Builder(this)
-                .setTitle("حذف البروفايل")
-                .setMessage("هتحذف نهائيًا بروفايل " + confirmedName + " (" + profileId + ")"
-                        + " وكل العوالم والمودات والإعدادات الموجودة جواه. مش هتقدر ترجع البيانات دي إلا لو عندك نسخة ZIP.")
-                .setNegativeButton("إلغاء", null)
-                .setPositiveButton("حذف نهائي", (dialog, which) -> {
+        showV3ConfirmDialog("حذف البروفايل",
+                "هتحذف نهائيًا بروفايل " + confirmedName + " (" + profileId + ")"
+                        + " وكل العوالم والمودات والإعدادات الموجودة جواه. مش هتقدر ترجع البيانات دي إلا لو عندك نسخة ZIP.",
+                "حذف نهائي", () -> {
                     setBusy(true);
                     executor.execute(() -> {
                         try {
@@ -6163,9 +6673,7 @@ public class MainActivity extends Activity {
                                 appendLog("INFO", "Deleted profile: " + profileId);
                                 setBusy(false);
                                 Toast.makeText(this, "تم حذف البروفايل.", Toast.LENGTH_LONG).show();
-                                if (currentPage == PAGE_PROFILES) {
-                                    showInstanceManager();
-                                }
+                                if (currentPage == PAGE_PROFILES) showInstanceManager();
                             });
                         } catch (Exception error) {
                             postToUi(() -> {
@@ -6175,9 +6683,9 @@ public class MainActivity extends Activity {
                             });
                         }
                     });
-                })
-                .show();
+                });
     }
+
 
     private void chooseProfileExport(String profileId) {
         pendingProfileExportId = profileId;
@@ -6206,18 +6714,28 @@ public class MainActivity extends Activity {
     }
 
     private void promptProfileImportName(Uri archiveUri) {
+        LinearLayout form = new LinearLayout(this);
+        form.setOrientation(LinearLayout.VERTICAL);
+        form.setPadding(0, uiDp(4), 0, uiDp(8));
+        form.addView(createV3SectionCard("⇧", "استيراد بروفايل",
+                "سيتم استيراد بيانات اللعبة فقط من غير تنزيل مكتبات أو Java من جديد."));
         final EditText input = new EditText(this);
         input.setSingleLine(true);
         input.setFilters(new android.text.InputFilter[] {
                 new android.text.InputFilter.LengthFilter(80)
         });
         input.setHint("اسم البروفايل الجديد (إنجليزي أو أرقام)");
-        new AlertDialog.Builder(this)
-                .setTitle("استيراد بروفايل")
-                .setMessage("الاسم ده هيظهر في قائمة البروفايلات. هيتم استيراد بيانات اللعبة فقط من غير تنزيل مكتبات أو Java من جديد.")
-                .setView(input)
-                .setNegativeButton("إلغاء", null)
-                .setPositiveButton("استيراد", (dialog, which) -> {
+        input.setTextColor(0xFFF4FBF6);
+        input.setHintTextColor(0xFF789382);
+        input.setBackground(v3InputBackground());
+        input.setPadding(uiDp(13), uiDp(10), uiDp(13), uiDp(10));
+        LinearLayout.LayoutParams inputParams = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, uiDp(50));
+        inputParams.topMargin = uiDp(10);
+        form.addView(input, inputParams);
+
+        showV3FormPanel("استيراد بروفايل",
+                "اكتب الاسم الذي سيظهر في قائمة البروفايلات.", form, "استيراد ZIP", () -> {
                     String name = input.getText().toString().trim();
                     String id = name.toLowerCase(Locale.ROOT).replaceAll("[^a-z0-9._-]+", "-")
                             .replaceAll("^-+|-+$", "");
@@ -6259,8 +6777,9 @@ public class MainActivity extends Activity {
                             });
                         }
                     });
-                }).show();
+                });
     }
+
 
     private void exportProfileJsonTo(Uri uri, String profileId) {
         setBusy(true);
@@ -6345,14 +6864,28 @@ public class MainActivity extends Activity {
         final String sourceId = clone ? cloneSourceId : startingSelection;
         final String inheritedVersion = profileString("minecraftVersion", "");
         final int inheritedRam = selectedProfileRamMb();
+        LinearLayout form = new LinearLayout(this);
+        form.setOrientation(LinearLayout.VERTICAL);
+        form.setPadding(0, uiDp(4), 0, uiDp(8));
+        form.addView(createV3SectionCard(clone ? "⧉" : "＋",
+                clone ? "نسخ بروفايل موجود" : "إنشاء بروفايل",
+                clone ? "سيتم نسخ ملفات البروفايل ومحتوياته إلى مساحة مستقلة."
+                        : "سيتم تجهيز بروفايل جديد بإعداداتك الحالية."));
         final EditText input = new EditText(this);
         input.setSingleLine(true);
         input.setHint("اسم البروفايل (حروف إنجليزية أو أرقام)");
-        new AlertDialog.Builder(this)
-                .setTitle(clone ? "نسخ البروفايل الحالي" : "إنشاء بروفايل")
-                .setView(input)
-                .setNegativeButton("إلغاء", null)
-                .setPositiveButton(clone ? "نسخ" : "إنشاء", (dialog, which) -> {
+        input.setTextColor(0xFFF4FBF6);
+        input.setHintTextColor(0xFF789382);
+        input.setBackground(v3InputBackground());
+        input.setPadding(uiDp(13), uiDp(10), uiDp(13), uiDp(10));
+        LinearLayout.LayoutParams inputParams = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, uiDp(50));
+        inputParams.topMargin = uiDp(10);
+        form.addView(input, inputParams);
+
+        showV3FormPanel(clone ? "نسخ البروفايل الحالي" : "إنشاء بروفايل",
+                "أدخل اسمًا واضحًا لمساحة اللعب الجديدة.", form,
+                clone ? "نسخ البروفايل" : "إنشاء", () -> {
                     String name = input.getText().toString().trim();
                     String id = name.toLowerCase(Locale.ROOT).replaceAll("[^a-z0-9._-]+", "-")
                             .replaceAll("^-+|-+$", "");
@@ -6395,10 +6928,10 @@ public class MainActivity extends Activity {
                             });
                         }
                     });
-                }).show();
+                });
     }
 
-    // ---------- Logs ----------
+
 
     private File selectedProfileLogsDirectory() throws IOException {
         return selectedProfileLogsDirectory(prefs.getString(PREF_INSTANCE_ID, "default"));
@@ -6485,13 +7018,11 @@ public class MainActivity extends Activity {
     }
 
     private void confirmClearLogs() {
-        new AlertDialog.Builder(this)
-                .setTitle("مسح سجلات التشخيص")
-                .setMessage("هيتم مسح سجل اللانشر وسجل البروفايل الحالي والنسخ القديمة. مش هتقدر تسترجعهم بعد المسح.")
-                .setNegativeButton("إلغاء", null)
-                .setPositiveButton("مسح السجلات", (dialog, which) -> clearLogs())
-                .show();
+        showV3ConfirmDialog("مسح سجلات التشخيص",
+                "هيتم مسح سجل اللانشر وسجل البروفايل الحالي والنسخ القديمة. مش هتقدر تسترجعهم بعد المسح.",
+                "مسح السجلات", () -> clearLogs());
     }
+
 
     private void simulateCrashForLogs() {
         String simulated = "تم تسجيل خطأ تجريبي لعرض شكل سجل الأعطال. التطبيق نفسه ما اتقفلش.";
@@ -6518,13 +7049,11 @@ public class MainActivity extends Activity {
     }
 
     private void confirmShareCrashReport() {
-        new AlertDialog.Builder(this)
-                .setTitle("مشاركة تقرير الأعطال")
-                .setMessage("سيتم تجهيز تقرير مختصر من jvm.log بعد تنقية القيم الحساسة. لن يُرسل تلقائياً؛ اختر أنت تطبيق المشاركة. إذا نشرت التقرير في GitHub فسيكون مرئياً للعامة.")
-                .setNegativeButton("إلغاء", null)
-                .setPositiveButton("متابعة", (dialog, which) -> shareCrashReport())
-                .show();
+        showV3ConfirmDialog("مشاركة تقرير الأعطال",
+                "سيتم تجهيز تقرير مختصر من jvm.log بعد تنقية القيم الحساسة. لن يُرسل تلقائياً؛ اختر أنت تطبيق المشاركة. إذا نشرت التقرير في GitHub فسيكون مرئياً للعامة.",
+                "متابعة", () -> shareCrashReport());
     }
+
 
     private void shareCrashReport() {
         final File log = new File(android.os.Environment.getExternalStorageDirectory(),
