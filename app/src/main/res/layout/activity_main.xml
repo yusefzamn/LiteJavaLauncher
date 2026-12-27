@@ -508,15 +508,6 @@
                     android:text="كل بروفايل له إصداره وموداته وعوالمه المستقلة."
                     android:textColor="#91AA99"
                     android:textSize="12sp"/>
-                <Button
-                    android:id="@+id/btnAddProfile"
-                    android:layout_width="170dp"
-                    android:layout_height="46dp"
-                    android:layout_marginTop="14dp"
-                    android:text="＋ بروفايل جديد"
-                    android:textAllCaps="false"
-                    android:textColor="#07150D"
-                    android:background="@drawable/bg_v4_button_primary"/>
                 <LinearLayout
                     android:id="@+id/profileScreenContent"
                     android:layout_width="match_parent"
@@ -1036,41 +1027,26 @@
             android:textAllCaps="false"
             android:textColor="#C9EAD3"
             android:background="@drawable/bg_v4_button_secondary"/>
-        <Button
-            android:id="@+id/btnAddProfile"
-            android:layout_width="wrap_content"
-            android:layout_height="40dp"
-            android:text="＋"
-            android:textAllCaps="false"
-            android:textColor="#07150D"
-            android:background="@drawable/bg_v4_button_primary"/>
     </LinearLayout>
 
-    <!-- Compatibility views consumed by the existing dashboard summary code. -->
+    <!-- Legacy summary fields remain bound but are isolated from the visible V3 layout. -->
     <LinearLayout
-        android:layout_width="1dp"
-        android:layout_height="1dp"
-        android:visibility="gone">
-        <TextView android:id="@+id/tvDashboardProfile" android:layout_width="1dp" android:layout_height="1dp"/>
-        <TextView android:id="@+id/tvDashboardVersion" android:layout_width="1dp" android:layout_height="1dp"/>
-        <TextView android:id="@+id/tvDashboardRam" android:layout_width="1dp" android:layout_height="1dp"/>
-        <TextView android:id="@+id/tvDashboardJava" android:layout_width="1dp" android:layout_height="1dp"/>
-        <Button android:id="@+id/btnPlay" android:layout_width="1dp" android:layout_height="1dp"/>
-    </LinearLayout>
-
-    <FrameLayout
-        android:id="@+id/mainColumn"
         android:layout_width="1dp"
         android:layout_height="1dp"
         android:visibility="gone">
         <LinearLayout
-            android:id="@+id/mainColumnContent"
             android:layout_width="1dp"
-            android:layout_height="1dp"/>
-    </FrameLayout>
-    <LinearLayout
-        android:id="@+id/bottomNavigation"
-        android:layout_width="1dp"
-        android:layout_height="1dp"
-        android:visibility="gone"/>
+            android:layout_height="1dp">
+            <LinearLayout
+                android:layout_width="1dp"
+                android:layout_height="1dp"
+                android:orientation="vertical">
+                <TextView android:id="@+id/tvDashboardProfile" android:layout_width="1dp" android:layout_height="1dp"/>
+                <TextView android:id="@+id/tvDashboardVersion" android:layout_width="1dp" android:layout_height="1dp"/>
+                <TextView android:id="@+id/tvDashboardRam" android:layout_width="1dp" android:layout_height="1dp"/>
+                <TextView android:id="@+id/tvDashboardJava" android:layout_width="1dp" android:layout_height="1dp"/>
+            </LinearLayout>
+            <Button android:id="@+id/btnPlay" android:layout_width="1dp" android:layout_height="1dp"/>
+        </LinearLayout>
+    </LinearLayout>
 </LinearLayout>
