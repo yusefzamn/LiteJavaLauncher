@@ -9,7 +9,6 @@ import com.litejava.launcher.ui.Lobby2DBackdropView;
 import android.Manifest;
 import android.app.Activity;
 import android.app.ActivityManager;
-import android.app.AlertDialog;
 import android.app.Dialog;
 import android.content.Intent;
 import android.content.SharedPreferences;
