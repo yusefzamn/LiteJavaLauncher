@@ -1044,6 +1044,7 @@
                 <TextView android:id="@+id/tvDashboardProfile" android:layout_width="1dp" android:layout_height="1dp"/>
                 <TextView android:id="@+id/tvDashboardVersion" android:layout_width="1dp" android:layout_height="1dp"/>
                 <TextView android:id="@+id/tvDashboardRam" android:layout_width="1dp" android:layout_height="1dp"/>
+                <ImageView android:id="@+id/ivSelectedLoader" android:layout_width="1dp" android:layout_height="1dp"/>
                 <TextView android:id="@+id/tvDashboardJava" android:layout_width="1dp" android:layout_height="1dp"/>
             </LinearLayout>
             <Button android:id="@+id/btnPlay" android:layout_width="1dp" android:layout_height="1dp"/>
