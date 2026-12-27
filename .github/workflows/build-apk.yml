@@ -1133,6 +1133,9 @@ jobs:
               end = activity.find("\n    private ", start + len(signature))
               return activity[start:] if end < 0 else activity[start:end]
 
+          if "new AlertDialog.Builder" in activity or "android.app.AlertDialog" in activity:
+              raise SystemExit("Legacy Android AlertDialog usage remains in MainActivity")
+
           for signature in [
               "private void buildVersionManagerDialog(",
               "private void showProfileQuickPicker()",
@@ -1141,10 +1144,25 @@ jobs:
               "private void showCreateProfileDialog()",
               "private void showProfileIsolationDetails()",
               "private void showInstalledVersionsQuickPicker()",
+              "private void installFabricForSelectedVersion()",
+              "private void installQuiltForSelectedVersion()",
+              "private void showCosmetic3DPreview(",
+              "private void confirmCosmeticDelete(",
+              "private void confirmModrinthInstall(",
+              "private void confirmDeleteProfileContent(",
+              "private void chooseContentRemoval(",
+              "private void editProfileMetadata(",
+              "private void confirmDeleteProfile(",
+              "private void promptProfileImportName(",
+              "private void promptInstanceName(boolean clone, String cloneSourceId)",
+              "private void runDiagnostics(",
+              "private void confirmClearLogs(",
+              "private void confirmShareCrashReport(",
+              "private void showShaderPresetConfirmation(",
           ]:
               body = method_body(signature)
-              if "new AlertDialog.Builder(this)" in body:
-                  raise SystemExit("Legacy AlertDialog remains in " + signature)
+              if "new AlertDialog.Builder" in body:
+                  raise SystemExit("Legacy dialog remains in " + signature)
 
           for label in ["⌂  اللعب", "▦  المكتبة", "♙  الحسابات",
                         '@drawable/bg_v3_topbar', '@drawable/bg_v3_page']:
