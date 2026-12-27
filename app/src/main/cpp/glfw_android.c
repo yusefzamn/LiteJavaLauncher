@@ -338,8 +338,11 @@ static uint64_t perf_previous_frame_swap_ns;
 static uint64_t perf_frame_count;
 static uint64_t perf_interval_total_ns;
 static uint64_t perf_worst_frame_ns;
+/* Swap wait is a back-pressure signal, not a direct measurement of GPU utilization. */
+static uint64_t perf_swap_wait_total_ns;
+static uint64_t perf_worst_swap_wait_ns;
 
-static void record_frame_metrics(uint64_t frame_swap_ns) {
+static void record_frame_metrics(uint64_t frame_swap_ns, uint64_t swap_wait_ns) {
     if (perf_window_start_ns == 0) {
         perf_window_start_ns = frame_swap_ns;
         perf_previous_frame_swap_ns = frame_swap_ns;
@@ -356,6 +359,9 @@ static void record_frame_metrics(uint64_t frame_swap_ns) {
         perf_interval_total_ns += frame_ns;
         if (frame_ns > perf_worst_frame_ns)
             perf_worst_frame_ns = frame_ns;
+        perf_swap_wait_total_ns += swap_wait_ns;
+        if (swap_wait_ns > perf_worst_swap_wait_ns)
+            perf_worst_swap_wait_ns = swap_wait_ns;
     }
 
     uint64_t elapsed_ns = frame_swap_ns - perf_window_start_ns;
@@ -365,10 +371,13 @@ static void record_frame_metrics(uint64_t frame_swap_ns) {
         double avg_frame_ms = perf_frame_count > 0
                 ? (double) perf_interval_total_ns / (double) perf_frame_count / 1000000.0 : 0.0;
         double worst_frame_ms = (double) perf_worst_frame_ns / 1000000.0;
+        double avg_swap_wait_ms = perf_frame_count > 0
+                ? (double) perf_swap_wait_total_ns / (double) perf_frame_count / 1000000.0 : 0.0;
+        double worst_swap_wait_ms = (double) perf_worst_swap_wait_ns / 1000000.0;
 
         fprintf(stdout,
-                "[PERF] LWJGL3 10s stats: avgFPS=%.1f avgFrameMs=%.2f worstFrameMs=%.2f frames=%llu windowMs=%.0f\n",
-                avg_fps, avg_frame_ms, worst_frame_ms,
+                "[PERF] LWJGL3 10s stats: avgFPS=%.1f avgFrameMs=%.2f worstFrameMs=%.2f avgSwapWaitMs=%.2f worstSwapWaitMs=%.2f frames=%llu windowMs=%.0f\n",
+                avg_fps, avg_frame_ms, worst_frame_ms, avg_swap_wait_ms, worst_swap_wait_ms,
                 (unsigned long long) perf_frame_count,
                 (double) elapsed_ns / 1000000.0);
         fflush(stdout);
@@ -377,15 +386,21 @@ static void record_frame_metrics(uint64_t frame_swap_ns) {
         perf_frame_count = 0;
         perf_interval_total_ns = 0;
         perf_worst_frame_ns = 0;
+        perf_swap_wait_total_ns = 0;
+        perf_worst_swap_wait_ns = 0;
     }
 }
 
 GLFW_EXPORT void glfwSwapBuffers(GLFWwindow *w) {
     if (w == NULL) return;
+    uint64_t swap_start_ns = perf_now_ns();
     EGLBoolean swapped = eglSwapBuffers(g_dpy, w->surf);
-    if (!swapped) log_egl_error("eglSwapBuffers");
     uint64_t frame_swap_ns = perf_now_ns();
-    record_frame_metrics(frame_swap_ns);
+    if (!swapped) {
+        log_egl_error("eglSwapBuffers");
+        return;
+    }
+    record_frame_metrics(frame_swap_ns, frame_swap_ns - swap_start_ns);
 }
 
 GLFW_EXPORT void glfwSwapInterval(int interval) {
