@@ -102,7 +102,7 @@
                     android:layout_height="wrap_content"
                     android:layout_gravity="center_vertical|left"
                     android:layout_marginLeft="22dp"
-                    android:layout_marginTop="-32dp"
+                    android:layout_marginTop="0dp"
                     android:orientation="vertical"
                     android:padding="2dp">
                     <TextView
@@ -121,7 +121,7 @@
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
                         android:layout_marginTop="13dp"
-                        android:text="عالمك..\nعلى مزاجك"
+                        android:text="عالمك.. على مزاجك"
                         android:textColor="#FFFFFFFF"
                         android:textSize="28sp"
                         android:lineSpacingMultiplier="0.94"
