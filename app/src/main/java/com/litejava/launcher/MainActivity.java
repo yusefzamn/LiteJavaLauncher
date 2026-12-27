@@ -51,6 +51,7 @@ import com.litejava.launcher.minecraft.MinecraftInstaller;
 import com.litejava.launcher.minecraft.RuntimeProbe;
 import com.litejava.launcher.minecraft.RuntimeStatus;
 import com.litejava.launcher.performance.WeakDeviceConfig;
+import com.litejava.launcher.performance.ShaderPackPerformanceAssistant;
 import org.json.JSONArray;
 import org.json.JSONObject;
 import java.io.File;
@@ -271,6 +272,7 @@ public class MainActivity extends Activity {
         setupGraphicsApi();
         setupHudControlsSettings();
         setupPresets();
+        setupShaderPerformanceAssistant();
         setupAccount();
         setupActions();
         setupLobbyV3Backdrop();
@@ -849,6 +851,171 @@ public class MainActivity extends Activity {
     private void setupPresets() {
         currentConfig = loadConfig();
         renderConfig();
+    }
+
+    /**
+     * A profile-scoped MakeUp UltraFast helper. It writes only Iris' external
+     * shader settings file and leaves the original shader ZIP untouched.
+     */
+    private void setupShaderPerformanceAssistant() {
+        if (pageSettings == null) return;
+        LinearLayout card = new LinearLayout(this);
+        card.setOrientation(LinearLayout.VERTICAL);
+        card.setPadding(uiDp(15), uiDp(14), uiDp(15), uiDp(14));
+        card.setBackgroundResource(R.drawable.bg_card_minecraft);
+
+        TextView heading = new TextView(this);
+        heading.setText("مساعد أداء الشيدرز");
+        heading.setTextColor(0xFF8AE9AD);
+        heading.setTextSize(15);
+        heading.setTypeface(android.graphics.Typeface.DEFAULT, android.graphics.Typeface.BOLD);
+        card.addView(heading);
+
+        TextView description = new TextView(this);
+        description.setText("إعدادات جاهزة لتخفيف حمل الظلال والمؤثرات، مع تقليل دقة الرسم. التغييرات تخص البروفايل الحالي فقط.");
+        description.setTextColor(0xFFB8CDBE);
+        description.setTextSize(11);
+        description.setPadding(0, uiDp(6), 0, uiDp(8));
+        card.addView(description);
+
+        tvShaderPerformanceStatus = new TextView(this);
+        tvShaderPerformanceStatus.setTextColor(0xFFE5F2E9);
+        tvShaderPerformanceStatus.setTextSize(11);
+        tvShaderPerformanceStatus.setPadding(0, uiDp(3), 0, uiDp(10));
+        card.addView(tvShaderPerformanceStatus);
+
+        Button balanced = createScreenButton("أداء أعلى — بدون ظلال (موصى به)", true,
+                v -> showShaderPresetConfirmation("shadowless_low", 50, 30));
+        card.addView(balanced, new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT));
+
+        Button maximum = createScreenButton("أقصى توفير — بدون مؤثرات", false,
+                v -> showShaderPresetConfirmation("no_effects", 40, 30));
+        LinearLayout.LayoutParams maximumParams = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        maximumParams.topMargin = uiDp(7);
+        card.addView(maximum, maximumParams);
+
+        Button restore = createScreenButton("استعادة آخر إعدادات شيدر محفوظة", false,
+                v -> restoreShaderPerformanceBackup());
+        LinearLayout.LayoutParams restoreParams = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        restoreParams.topMargin = uiDp(7);
+        card.addView(restore, restoreParams);
+
+        TextView note = new TextView(this);
+        note.setText("بعد التطبيق اقفل اللعبة وافتحها من جديد. لو الأداء ما زال منخفضًا، جرّب ملف «أقصى توفير». حد FPS سيُطبّق فعليًا عند التشغيل.");
+        note.setTextColor(0xFF91AA99);
+        note.setTextSize(10);
+        note.setPadding(0, uiDp(9), 0, 0);
+        card.addView(note);
+
+        LinearLayout.LayoutParams cardParams = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        cardParams.topMargin = uiDp(14);
+        cardParams.bottomMargin = uiDp(10);
+        int insertAt = Math.min(2, pageSettings.getChildCount());
+        pageSettings.addView(card, insertAt, cardParams);
+        refreshShaderPerformanceStatus();
+    }
+
+    private void refreshShaderPerformanceStatus() {
+        if (tvShaderPerformanceStatus == null || prefs == null) return;
+        String profileId = prefs.getString(PREF_INSTANCE_ID, "default");
+        try {
+            File configDirectory = profileContentDirectory(profileId, "config");
+            String activePack = ShaderPackPerformanceAssistant.getActiveShaderPackName(configDirectory);
+            if (activePack == null) {
+                tvShaderPerformanceStatus.setText("الشيدر النشط: غير محدد في Iris. اختار الشيدر من داخل اللعبة مرة واحدة، وبعدها استخدم المساعد.");
+            } else {
+                tvShaderPerformanceStatus.setText("الشيدر النشط: " + activePack
+                        + (activePack.toLowerCase(Locale.ROOT).contains("makeup")
+                        ? "\nملفات تحسين MakeUp جاهزة للتطبيق."
+                        : "\nالمساعد التلقائي الحالي مخصص لـ MakeUp UltraFast."));
+            }
+        } catch (Exception error) {
+            tvShaderPerformanceStatus.setText("تعذر قراءة إعدادات Iris لهذا البروفايل: "
+                    + error.getClass().getSimpleName());
+        }
+    }
+
+    private void showShaderPresetConfirmation(String profileName, int resolutionPercent, int fps) {
+        String profileLabel = "shadowless_low".equals(profileName)
+                ? "بدون ظلال — أداء أعلى" : "بدون مؤثرات — أقصى توفير";
+        new AlertDialog.Builder(this)
+                .setTitle("تطبيق تحسين الشيدر")
+                .setMessage("هيتم تطبيق ملف " + profileLabel
+                        + " من MakeUp UltraFast، وضبط دقة الرسم على " + resolutionPercent
+                        + "% وحد الإطارات على " + fps
+                        + " FPS، مع تقليل بعض مؤثرات Minecraft الأساسية. هنعمل نسخة احتياطية من إعدادات Iris الحالية قبل التعديل.")
+                .setNegativeButton("إلغاء", null)
+                .setPositiveButton("تطبيق", (dialog, which) ->
+                        applyShaderPerformancePreset(profileName, resolutionPercent, fps))
+                .show();
+    }
+
+    private void applyShaderPerformancePreset(String profileName, int resolutionPercent, int fps) {
+        String profileId = prefs.getString(PREF_INSTANCE_ID, "default");
+        try {
+            File configDirectory = profileContentDirectory(profileId, "config");
+            File shaderpacksDirectory = profileContentDirectory(profileId, "shaderpacks");
+            String shaderResult = ShaderPackPerformanceAssistant.applyMakeUpProfile(
+                    configDirectory, shaderpacksDirectory, profileName);
+
+            saveProfileSetting("resolutionScalePercent", resolutionPercent);
+            saveProfileSetting("fpsLimit", fps);
+            saveProfileSetting("fpsVsync", false);
+            seekScale.setProgress(resolutionPercent - SCALE_MIN_PERCENT);
+            updateScaleFactorValue(resolutionPercent);
+            for (int i = 0; i < FPS_LIMITS.length; i++) {
+                if (FPS_LIMITS[i] == fps) {
+                    seekFps.setProgress(i);
+                    break;
+                }
+            }
+            checkVsync.setChecked(false);
+            updateFpsSummary();
+
+            File gameDirectory = instanceManager.getGameDirectory(profileId);
+            boolean optionsFileExists = new File(gameDirectory, "options.txt").isFile();
+            int changedOptions = ShaderPackPerformanceAssistant.applyMinecraftOptions(
+                    gameDirectory, fps, false, true);
+
+            String status = shaderResult + "\nدقة الرسم: " + resolutionPercent
+                    + "% • حد الإطارات: " + fps + " FPS"
+                    + (optionsFileExists ? "\nتم تحديث " + changedOptions + " إعداد داخل options.txt."
+                    : "\nإعدادات Minecraft الإضافية ستتطبق بعد إنشاء options.txt.");
+            if (tvShaderPerformanceStatus != null) tvShaderPerformanceStatus.setText(status);
+            appendLogToProfile("INFO", "تم تطبيق تحسين MakeUp " + profileName
+                    + " مع دقة " + resolutionPercent + "% وحد " + fps + " FPS.", profileId);
+            Toast.makeText(this, "تم حفظ تحسين الشيدر. أعد تشغيل Minecraft لتطبيقه.",
+                    Toast.LENGTH_LONG).show();
+        } catch (Exception error) {
+            String message = error.getMessage() == null
+                    ? error.getClass().getSimpleName() : error.getMessage();
+            if (tvShaderPerformanceStatus != null) {
+                tvShaderPerformanceStatus.setText("لم يتم تطبيق التحسين: " + message);
+            }
+            appendLogToProfile("WARN", "تعذر تطبيق تحسين الشيدر: " + message, profileId);
+            Toast.makeText(this, "تعذر تطبيق تحسين الشيدر: " + message,
+                    Toast.LENGTH_LONG).show();
+        }
+    }
+
+    private void restoreShaderPerformanceBackup() {
+        String profileId = prefs.getString(PREF_INSTANCE_ID, "default");
+        try {
+            String restored = ShaderPackPerformanceAssistant.restoreLatestShaderBackup(
+                    profileContentDirectory(profileId, "config"),
+                    profileContentDirectory(profileId, "shaderpacks"));
+            if (tvShaderPerformanceStatus != null) tvShaderPerformanceStatus.setText(restored);
+            appendLogToProfile("INFO", restored, profileId);
+            Toast.makeText(this, restored + "؛ أعد تشغيل Minecraft.", Toast.LENGTH_LONG).show();
+        } catch (Exception error) {
+            String message = error.getMessage() == null
+                    ? error.getClass().getSimpleName() : error.getMessage();
+            Toast.makeText(this, "تعذرت الاستعادة: " + message, Toast.LENGTH_LONG).show();
+        }
     }
 
     private void renderConfig() {
@@ -5633,6 +5800,8 @@ public class MainActivity extends Activity {
         final String launchJavaSelection = profileString("javaRuntime", "auto");
         final int launchRamMb = selectedProfileRamMb();
         final int launchScalePercent = profileInt("resolutionScalePercent", SCALE_DEFAULT_PERCENT);
+        final int launchFpsLimit = profileInt("fpsLimit", 45);
+        final boolean launchFpsVsync = profileBoolean("fpsVsync", false);
         final String launchPlayerName = prefs.getString(PREF_SELECTED_OFFLINE_ACCOUNT,
                 prefs.getString(PREF_PLAYER, "Player"));
         saveProfileSetting("minecraftVersion", choice.id);
@@ -5676,6 +5845,20 @@ public class MainActivity extends Activity {
                     version = choice.id;
                 } else {
                     version = installer.installVersion(choice);
+                }
+                try {
+                    int appliedVideoOptions = ShaderPackPerformanceAssistant.applyMinecraftOptions(
+                            instanceManager.getGameDirectory(launchInstanceId),
+                            launchFpsLimit, launchFpsVsync, false);
+                    if (appliedVideoOptions > 0) {
+                        postToUi(() -> appendLogToProfile("INFO",
+                                "تم تطبيق " + appliedVideoOptions + " إعداد FPS/VSync على options.txt.",
+                                launchInstanceId));
+                    }
+                } catch (Exception videoOptionsError) {
+                    postToUi(() -> appendLogToProfile("WARN",
+                            "تعذر تطبيق FPS/VSync على options.txt: "
+                                    + videoOptionsError.getMessage(), launchInstanceId));
                 }
                 postToUi(() -> {
                     playProgress.setIndeterminate(false);
@@ -5791,6 +5974,7 @@ public class MainActivity extends Activity {
         updateGraphicsApiHint(graphicsApiPicker.getSelectedItemPosition());
         refreshJavaOverview();
         refreshDashboardSummary();
+        refreshShaderPerformanceStatus();
         TextView settingsSubtitle = findViewById(R.id.tvSettingsPageSubtitle);
         if (settingsSubtitle != null) {
             settingsSubtitle.setText("إعدادات Java والأداء للبروفايل "
