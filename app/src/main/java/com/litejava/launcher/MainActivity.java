@@ -2099,6 +2099,7 @@ public class MainActivity extends Activity {
         }
     }
 
+
     private void showInstalledVersionsQuickPicker() {
         List<MinecraftInstaller.VersionInfo> installed = new ArrayList<>();
         for (MinecraftInstaller.VersionInfo version : versions) {
@@ -2118,37 +2119,43 @@ public class MainActivity extends Activity {
             if (versions.isEmpty()) loadVersions();
             return;
         }
-        String[] labels = new String[installed.size()];
-        for (int i = 0; i < installed.size(); i++) {
-            MinecraftInstaller.VersionInfo version = installed.get(i);
-            labels[i] = version.toString();
+        LinearLayout body = new LinearLayout(this);
+        body.setOrientation(LinearLayout.VERTICAL);
+        final Dialog[] dialogRef = new Dialog[1];
+        for (MinecraftInstaller.VersionInfo version : installed) {
+            String expectedLoader = "fabric".equals(version.type) ? "fabric"
+                    : "quilt".equals(version.type) ? "quilt"
+                    : "forge".equals(version.type) ? "forge"
+                    : "neoforge".equals(version.type) ? "neoforge" : "vanilla";
+            String label = version.toString();
+            LinearLayout row = createV3SectionCard("▣", label,
+                    "اللودر: " + expectedLoader + " • مثبت على الجهاز");
+            row.setClickable(true);
+            row.setFocusable(true);
+            LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+            params.bottomMargin = uiDp(8);
+            body.addView(row, params);
+            row.setOnClickListener(v -> {
+                String activeLoader = currentProfileLoader();
+                if (!expectedLoader.equals(activeLoader)) {
+                    Toast.makeText(this, "النسخة موجودة، لكن لودرها " + expectedLoader
+                            + " والبروفايل الحالي " + activeLoader
+                            + ". اختار بروفايل بنفس اللودر الأول.",
+                            Toast.LENGTH_LONG).show();
+                    return;
+                }
+                versionPicker.setText(label, false);
+                saveProfileSetting("minecraftVersion", version.id);
+                refreshDashboardSummary();
+                if (dialogRef[0] != null) dialogRef[0].dismiss();
+                Toast.makeText(this, "تم اختيار " + version.id, Toast.LENGTH_SHORT).show();
+            });
         }
-        new AlertDialog.Builder(this)
-                .setTitle("نسخ Minecraft الموجودة على الجهاز")
-                .setItems(labels, (dialog, which) -> {
-                    if (which < 0 || which >= installed.size()) return;
-                    MinecraftInstaller.VersionInfo version = installed.get(which);
-                    String expectedLoader = "fabric".equals(version.type) ? "fabric"
-                            : "quilt".equals(version.type) ? "quilt"
-                            : "forge".equals(version.type) ? "forge"
-                            : "neoforge".equals(version.type) ? "neoforge" : "vanilla";
-                    String activeLoader = currentProfileLoader();
-                    if (!expectedLoader.equals(activeLoader)) {
-                        Toast.makeText(this, "النسخة موجودة، لكن لودرها " + expectedLoader
-                                + " والبروفايل الحالي " + activeLoader
-                                + ". اختار بروفايل بنفس اللودر الأول.",
-                                Toast.LENGTH_LONG).show();
-                        return;
-                    }
-                    versionPicker.setText(version.toString(), false);
-                    saveProfileSetting("minecraftVersion", version.id);
-                    refreshDashboardSummary();
-                    Toast.makeText(this, "تم اختيار " + version.id,
-                            Toast.LENGTH_SHORT).show();
-                })
-                .setNegativeButton("إغلاق", null)
-                .show();
+        dialogRef[0] = showV3Panel("النسخ المثبتة",
+                "اختار نسخة متوافقة مع اللودر المستخدم في البروفايل الحالي.", body);
     }
+
 
     private void showCreateProfileDialog() {
         if (instanceManager == null) return;
@@ -2164,6 +2171,8 @@ public class MainActivity extends Activity {
         name.setHint("اسم البروفايل");
         name.setTextColor(0xFFFFFFFF);
         name.setHintTextColor(0xFF829989);
+        name.setBackground(v3InputBackground());
+        name.setPadding(uiDp(14), uiDp(10), uiDp(14), uiDp(10));
         form.addView(name, new LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT, uiDp(48)));
 
@@ -2176,7 +2185,7 @@ public class MainActivity extends Activity {
         form.addView(installedLabel);
         List<MinecraftInstaller.VersionInfo> installed = findInstalledVersions();
         Spinner installedSpinner = new Spinner(this);
-        installedSpinner.setBackgroundResource(R.drawable.bg_input_minecraft);
+        styleV3Spinner(installedSpinner);
         installedSpinner.setAdapter(versionLabelsAdapter(installed));
         form.addView(installedSpinner, new LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT, uiDp(48)));
@@ -2195,7 +2204,7 @@ public class MainActivity extends Activity {
         form.addView(newVersionLabel);
         List<MinecraftInstaller.VersionInfo> releases = versionsOfType("release", false);
         Spinner releaseSpinner = new Spinner(this);
-        releaseSpinner.setBackgroundResource(R.drawable.bg_input_minecraft);
+        styleV3Spinner(releaseSpinner);
         releaseSpinner.setAdapter(versionLabelsAdapter(releases));
         form.addView(releaseSpinner, new LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT, uiDp(48)));
@@ -2207,7 +2216,7 @@ public class MainActivity extends Activity {
                 this, android.R.layout.simple_spinner_item, loaderLabels);
         loaderAdapter.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item);
         loader.setAdapter(loaderAdapter);
-        loader.setBackgroundResource(R.drawable.bg_input_minecraft);
+        styleV3Spinner(loader);
 
         Button installRelease = createScreenButton("تنزيل الإصدار المحدد", true, v -> {
             int pos = releaseSpinner.getSelectedItemPosition();
@@ -2237,7 +2246,7 @@ public class MainActivity extends Activity {
             }
         }
         Spinner experimentalSpinner = new Spinner(this);
-        experimentalSpinner.setBackgroundResource(R.drawable.bg_input_minecraft);
+        styleV3Spinner(experimentalSpinner);
         experimentalSpinner.setAdapter(versionLabelsAdapter(experimental));
         form.addView(experimentalSpinner, new LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT, uiDp(48)));
@@ -2289,7 +2298,7 @@ public class MainActivity extends Activity {
         pathPreview.setTextColor(0xFF7FE2A5);
         pathPreview.setTextSize(10);
         pathPreview.setPadding(uiDp(10), uiDp(9), uiDp(10), uiDp(9));
-        pathPreview.setBackgroundResource(R.drawable.bg_input_minecraft);
+        pathPreview.setBackground(v3InputBackground());
         form.addView(pathPreview);
         Runnable updatePath = () -> {
             String raw = name.getText().toString().trim().toLowerCase(Locale.ROOT)
