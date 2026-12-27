@@ -280,8 +280,7 @@ public class MainActivity extends Activity {
         setupPresets();
         setupAccount();
         setupActions();
-        setupLobbyPlayerPreview();
-        setupLobbyVisualSettings();
+        setupFreshLauncherHome();
         setupJavaManager();
         applySelectedProfileSettingsToUi();
 
@@ -340,6 +339,33 @@ public class MainActivity extends Activity {
             });
         });
         loadVersions();
+    }
+
+
+    /**
+     * Lightweight V3 home binding. The launcher lobby is now native Android UI;
+     * the OpenGL cosmetic preview stays inside the cosmetic library only.
+     */
+    private void setupFreshLauncherHome() {
+        if (lobbyPlayerContainer != null) {
+            lobbyPlayerContainer.removeAllViews();
+            lobbyPlayerContainer.setVisibility(View.GONE);
+        }
+        String player = prefs.getString(PREF_SELECTED_OFFLINE_ACCOUNT, "Player").trim();
+        if (tvLobbyPlayerName != null) {
+            tvLobbyPlayerName.setText(player.isEmpty() ? "Player" : player);
+            tvLobbyPlayerName.setVisibility(View.VISIBLE);
+        }
+        if (tvLobbyGreeting != null) tvLobbyGreeting.setText("أهلاً بعودتك");
+        if (tvLobbyWelcome != null) {
+            tvLobbyWelcome.setText("كل عوالمك وإعداداتك في مكان واحد.");
+            tvLobbyWelcome.setVisibility(View.VISIBLE);
+        }
+        if (tvLobbyBuild != null) tvLobbyBuild.setText("LITEJAVA LAUNCHER  •  V3 REBUILT");
+        if (btnLobbyPlay != null) btnLobbyPlay.setText("تشغيل Minecraft");
+        if (btnLobbyDownload != null) btnLobbyDownload.setText("تجهيز وتشغيل");
+        if (btnLobbyProfile != null) btnLobbyProfile.setText("البروفايلات");
+        if (btnLobbyVersionPicker != null) btnLobbyVersionPicker.setText("إدارة");
     }
 
     private boolean hasStoragePermissions() {
