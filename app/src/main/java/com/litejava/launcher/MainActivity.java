@@ -10,6 +10,7 @@ import android.Manifest;
 import android.app.Activity;
 import android.app.ActivityManager;
 import android.app.AlertDialog;
+import android.app.Dialog;
 import android.content.Intent;
 import android.content.SharedPreferences;
 import android.content.pm.PackageManager;
@@ -83,7 +84,7 @@ import java.util.Set;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
-/** LiteJava V2 dashboard and launcher controls. */
+/** LiteJava V3 native launcher interface and controls. */
 public class MainActivity extends Activity {
     private static final int REQ_EXPORT_LOG = 104;
     private static final int REQ_STORAGE_PERMISSION = 705;
@@ -1553,6 +1554,235 @@ public class MainActivity extends Activity {
         return R.drawable.ic_loader_vanilla;
     }
 
+
+    // V3 shared visual system for dialogs and internal launcher surfaces.
+    private android.graphics.drawable.Drawable v3SurfaceBackground(boolean selected) {
+        int[] colors = selected ? new int[] {0xFF183B29, 0xFF10261B}
+                : new int[] {0xFF17251C, 0xFF101B14};
+        android.graphics.drawable.GradientDrawable shape =
+                new android.graphics.drawable.GradientDrawable(
+                        android.graphics.drawable.GradientDrawable.Orientation.TOP_BOTTOM, colors);
+        shape.setCornerRadius(uiDp(18));
+        shape.setStroke(uiDp(1), selected ? 0xFF69D892 : 0xFF355640);
+        return shape;
+    }
+
+    private android.graphics.drawable.Drawable v3InputBackground() {
+        android.graphics.drawable.GradientDrawable shape =
+                new android.graphics.drawable.GradientDrawable();
+        shape.setColor(0xFF0C1710);
+        shape.setCornerRadius(uiDp(13));
+        shape.setStroke(uiDp(1), 0xFF41634B);
+        return shape;
+    }
+
+    private LinearLayout createV3SectionCard(String glyph, String title, String subtitle) {
+        LinearLayout card = new LinearLayout(this);
+        card.setOrientation(LinearLayout.VERTICAL);
+        card.setPadding(uiDp(13), uiDp(12), uiDp(13), uiDp(12));
+        card.setBackground(v3SurfaceBackground(false));
+        card.setElevation(uiDp(3));
+        LinearLayout header = new LinearLayout(this);
+        header.setOrientation(LinearLayout.HORIZONTAL);
+        header.setGravity(Gravity.CENTER_VERTICAL);
+        header.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);
+        TextView icon = new TextView(this);
+        icon.setText(glyph);
+        icon.setTextColor(0xFFBDF4CE);
+        icon.setTextSize(19);
+        icon.setGravity(Gravity.CENTER);
+        icon.setBackground(v3SurfaceBackground(true));
+        header.addView(icon, new LinearLayout.LayoutParams(uiDp(42), uiDp(42)));
+        LinearLayout labels = new LinearLayout(this);
+        labels.setOrientation(LinearLayout.VERTICAL);
+        labels.setGravity(Gravity.CENTER_VERTICAL);
+        labels.setPadding(0, 0, uiDp(11), 0);
+        TextView heading = new TextView(this);
+        heading.setText(title);
+        heading.setTextColor(0xFFF1F8F2);
+        heading.setTextSize(13);
+        heading.setTypeface(android.graphics.Typeface.DEFAULT, android.graphics.Typeface.BOLD);
+        TextView detail = new TextView(this);
+        detail.setText(subtitle == null ? "" : subtitle);
+        detail.setTextColor(0xFF9CB5A3);
+        detail.setTextSize(10);
+        detail.setMaxLines(2);
+        detail.setEllipsize(android.text.TextUtils.TruncateAt.END);
+        labels.addView(heading);
+        LinearLayout.LayoutParams detailParams = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        detailParams.topMargin = uiDp(3);
+        labels.addView(detail, detailParams);
+        header.addView(labels, new LinearLayout.LayoutParams(0,
+                LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
+        card.addView(header);
+        View separator = new View(this);
+        separator.setBackgroundColor(0x343F7653);
+        LinearLayout.LayoutParams separatorParams = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, uiDp(1));
+        separatorParams.topMargin = uiDp(10);
+        separatorParams.bottomMargin = uiDp(10);
+        card.addView(separator);
+        return card;
+    }
+
+    private TextView createV3Caption(String text) {
+        TextView label = new TextView(this);
+        label.setText(text);
+        label.setTextColor(0xFF9DB5A4);
+        label.setTextSize(10);
+        label.setPadding(uiDp(2), uiDp(4), uiDp(2), uiDp(5));
+        return label;
+    }
+
+    private void styleV3Spinner(Spinner spinner) {
+        spinner.setBackground(v3InputBackground());
+        spinner.setPadding(uiDp(10), 0, uiDp(10), 0);
+        if (android.os.Build.VERSION.SDK_INT >= 16) {
+            spinner.setPopupBackgroundDrawable(v3SurfaceBackground(false));
+        }
+    }
+
+    private void addV3SectionSpace(LinearLayout parent) {
+        View gap = new View(this);
+        parent.addView(gap, new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, uiDp(11)));
+    }
+
+    private Dialog showV3Panel(String title, String subtitle, View body) {
+        final Dialog dialog = new Dialog(this, R.style.LiteJavaDialogTheme);
+        LinearLayout shell = new LinearLayout(this);
+        shell.setOrientation(LinearLayout.VERTICAL);
+        shell.setPadding(uiDp(18), uiDp(16), uiDp(18), uiDp(12));
+        android.graphics.drawable.GradientDrawable background =
+                new android.graphics.drawable.GradientDrawable(
+                        android.graphics.drawable.GradientDrawable.Orientation.TOP_BOTTOM,
+                        new int[] {0xF016281D, 0xF00B140F});
+        background.setCornerRadius(uiDp(26));
+        background.setStroke(uiDp(1), 0xFF4A8B61);
+        shell.setBackground(background);
+        LinearLayout heading = new LinearLayout(this);
+        heading.setOrientation(LinearLayout.HORIZONTAL);
+        heading.setGravity(Gravity.CENTER_VERTICAL);
+        heading.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);
+        LinearLayout titleStack = new LinearLayout(this);
+        titleStack.setOrientation(LinearLayout.VERTICAL);
+        TextView brand = new TextView(this);
+        brand.setText("LITEJAVA  /  V3 WORKSPACE");
+        brand.setTextColor(0xFF80DFA0);
+        brand.setTextSize(8);
+        brand.setLetterSpacing(0.16f);
+        TextView headingTitle = new TextView(this);
+        headingTitle.setText(title == null ? "" : title);
+        headingTitle.setTextColor(0xFFF4FBF6);
+        headingTitle.setTextSize(20);
+        headingTitle.setTypeface(android.graphics.Typeface.DEFAULT, android.graphics.Typeface.BOLD);
+        TextView headingSubtitle = new TextView(this);
+        headingSubtitle.setText(subtitle == null ? "" : subtitle);
+        headingSubtitle.setTextColor(0xFF9FB9A8);
+        headingSubtitle.setTextSize(10);
+        headingSubtitle.setMaxLines(2);
+        titleStack.addView(brand);
+        LinearLayout.LayoutParams titleParams = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        titleParams.topMargin = uiDp(3);
+        titleStack.addView(headingTitle, titleParams);
+        LinearLayout.LayoutParams subtitleParams = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        subtitleParams.topMargin = uiDp(3);
+        titleStack.addView(headingSubtitle, subtitleParams);
+        heading.addView(titleStack, new LinearLayout.LayoutParams(0,
+                LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
+        TextView close = new TextView(this);
+        close.setText("×");
+        close.setTextColor(0xFFB8E9C8);
+        close.setTextSize(25);
+        close.setGravity(Gravity.CENTER);
+        close.setBackground(v3SurfaceBackground(false));
+        close.setOnClickListener(v -> dialog.dismiss());
+        LinearLayout.LayoutParams closeParams = new LinearLayout.LayoutParams(uiDp(42), uiDp(42));
+        closeParams.leftMargin = uiDp(10);
+        heading.addView(close, closeParams);
+        shell.addView(heading);
+        View divider = new View(this);
+        divider.setBackgroundColor(0x554A8B61);
+        LinearLayout.LayoutParams dividerParams = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, uiDp(1));
+        dividerParams.topMargin = uiDp(13);
+        dividerParams.bottomMargin = uiDp(4);
+        shell.addView(divider);
+        ScrollView scroll = new ScrollView(this);
+        scroll.setFillViewport(false);
+        scroll.setClipToPadding(false);
+        scroll.setVerticalScrollBarEnabled(true);
+        scroll.setPadding(0, uiDp(8), uiDp(3), uiDp(8));
+        if (body.getParent() instanceof android.view.ViewGroup) {
+            ((android.view.ViewGroup) body.getParent()).removeView(body);
+        }
+        scroll.addView(body, new ScrollView.LayoutParams(
+                ScrollView.LayoutParams.MATCH_PARENT, ScrollView.LayoutParams.WRAP_CONTENT));
+        shell.addView(scroll, new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f));
+        LinearLayout footer = new LinearLayout(this);
+        footer.setOrientation(LinearLayout.HORIZONTAL);
+        footer.setGravity(Gravity.CENTER_VERTICAL);
+        footer.setPadding(0, uiDp(8), 0, 0);
+        TextView footerNote = new TextView(this);
+        footerNote.setText("MINECRAFT JAVA  •  ANDROID");
+        footerNote.setTextColor(0xFF6E927B);
+        footerNote.setTextSize(8);
+        footer.addView(footerNote, new LinearLayout.LayoutParams(0,
+                LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
+        Button closeButton = createScreenButton("إغلاق", false, v -> dialog.dismiss());
+        footer.addView(closeButton, new LinearLayout.LayoutParams(uiDp(112), uiDp(42)));
+        shell.addView(footer);
+        dialog.setContentView(shell);
+        dialog.show();
+        android.view.Window window = dialog.getWindow();
+        if (window != null) {
+            window.setBackgroundDrawable(new android.graphics.drawable.ColorDrawable(
+                    android.graphics.Color.TRANSPARENT));
+            window.addFlags(android.view.WindowManager.LayoutParams.FLAG_DIM_BEHIND);
+            android.view.WindowManager.LayoutParams attrs = window.getAttributes();
+            attrs.dimAmount = 0.80f;
+            window.setAttributes(attrs);
+            int maxWidth = getResources().getDisplayMetrics().widthPixels - uiDp(34);
+            int maxHeight = getResources().getDisplayMetrics().heightPixels - uiDp(44);
+            window.setLayout(Math.max(uiDp(280), Math.min(maxWidth, uiDp(900))),
+                    Math.max(uiDp(340), Math.min(maxHeight, uiDp(740))));
+        }
+        return dialog;
+    }
+
+    private void showV3ConfirmDialog(String title, String message,
+                                    String positiveLabel, Runnable positiveAction) {
+        LinearLayout body = new LinearLayout(this);
+        body.setOrientation(LinearLayout.VERTICAL);
+        body.setPadding(0, uiDp(4), 0, uiDp(8));
+        body.addView(createV3SectionCard("!", "تأكيد الإجراء", message));
+        LinearLayout actions = new LinearLayout(this);
+        actions.setOrientation(LinearLayout.HORIZONTAL);
+        actions.setPadding(0, uiDp(12), 0, 0);
+        final Dialog[] ref = new Dialog[1];
+        Button cancel = createScreenButton("رجوع", false, v -> {
+            if (ref[0] != null) ref[0].dismiss();
+        });
+        Button accept = createScreenButton(positiveLabel, true, v -> {
+            if (ref[0] != null) ref[0].dismiss();
+            if (positiveAction != null) positiveAction.run();
+        });
+        LinearLayout.LayoutParams left = new LinearLayout.LayoutParams(0, uiDp(46), 1f);
+        left.leftMargin = uiDp(5);
+        left.rightMargin = uiDp(5);
+        actions.addView(cancel, left);
+        LinearLayout.LayoutParams right = new LinearLayout.LayoutParams(0, uiDp(46), 1f);
+        right.leftMargin = uiDp(5);
+        right.rightMargin = uiDp(5);
+        actions.addView(accept, right);
+        body.addView(actions);
+        ref[0] = showV3Panel(title, "راجع التفاصيل قبل تنفيذ الإجراء.", body);
+    }
+
     private void showVersionManagerDialog() {
         if (versionManagerLoading) return;
         if (versions.isEmpty()) {
@@ -1574,26 +1804,20 @@ public class MainActivity extends Activity {
         });
     }
 
+
     private void buildVersionManagerDialog(
             List<MinecraftInstaller.VersionInfo> snapshot, Set<String> installedIds) {
         LinearLayout form = new LinearLayout(this);
         form.setOrientation(LinearLayout.VERTICAL);
-        int pad = uiDp(16);
-        form.setPadding(pad, uiDp(8), pad, uiDp(4));
-        ScrollView scroll = new ScrollView(this);
-        scroll.addView(form);
-
+        form.setPadding(0, 0, 0, uiDp(4));
         List<MinecraftInstaller.VersionInfo> installed = new ArrayList<>();
         List<MinecraftInstaller.VersionInfo> releases = new ArrayList<>();
         List<MinecraftInstaller.VersionInfo> experimental = new ArrayList<>();
         for (MinecraftInstaller.VersionInfo version : snapshot) {
             if (version == null) continue;
-            boolean local = installedIds.contains(version.id);
-            if (local) {
+            if (installedIds.contains(version.id)) {
                 installed.add(version);
-                continue;
-            }
-            if ("release".equals(version.type)) {
+            } else if ("release".equals(version.type)) {
                 releases.add(version);
             } else if ("snapshot".equals(version.type)
                     || "old_beta".equals(version.type)
@@ -1602,16 +1826,13 @@ public class MainActivity extends Activity {
             }
         }
 
-        TextView installedTitle = new TextView(this);
-        installedTitle.setText("الإصدارات المثبتة على الجهاز");
-        installedTitle.setTextColor(0xFFB9D4C1);
-        installedTitle.setTextSize(13);
-        form.addView(installedTitle);
+        LinearLayout installedCard = createV3SectionCard("✓", "إصدارات على جهازك",
+                "اختار نسخة مثبتة بالفعل وربطها بالبروفايل الحالي.");
         Spinner installedSpinner = new Spinner(this);
-        installedSpinner.setBackgroundResource(R.drawable.bg_input_minecraft);
+        styleV3Spinner(installedSpinner);
         installedSpinner.setAdapter(versionLabelsAdapter(installed));
-        form.addView(installedSpinner, new LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT, uiDp(48)));
+        installedCard.addView(installedSpinner, new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, uiDp(50)));
         String activeId = profileString("minecraftVersion", "");
         for (int i = 0; i < installed.size(); i++) {
             if (installed.get(i).id.equals(activeId)) {
@@ -1619,60 +1840,67 @@ public class MainActivity extends Activity {
                 break;
             }
         }
-        Button chooseInstalled = createScreenButton("اختيار الإصدار المثبت", true, v -> {
+        Button chooseInstalled = createScreenButton("استخدام الإصدار المثبت", true, v -> {
             int pos = installedSpinner.getSelectedItemPosition();
-            if (pos >= 0 && pos < installed.size()) {
-                selectInstalledVersionForProfile(installed.get(pos));
-            }
+            if (pos >= 0 && pos < installed.size()) selectInstalledVersionForProfile(installed.get(pos));
+            else Toast.makeText(this, "لا توجد نسخة مثبتة للاختيار.", Toast.LENGTH_SHORT).show();
         });
-        form.addView(chooseInstalled);
+        LinearLayout.LayoutParams installedButtonParams = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, uiDp(46));
+        installedButtonParams.topMargin = uiDp(8);
+        installedCard.addView(chooseInstalled, installedButtonParams);
         if (installed.isEmpty()) {
-            TextView emptyInstalled = new TextView(this);
-            emptyInstalled.setText("لسه مفيش إصدارات مثبتة متاحة.");
-            emptyInstalled.setTextColor(0xFF91AA99);
-            emptyInstalled.setTextSize(11);
-            emptyInstalled.setPadding(0, uiDp(6), 0, uiDp(4));
-            form.addView(emptyInstalled);
+            installedCard.addView(createV3Caption("لم يتم العثور على إصدارات مكتملة محليًا."));
+            installedSpinner.setEnabled(false);
+            chooseInstalled.setEnabled(false);
+            chooseInstalled.setAlpha(0.55f);
         }
-        addPickerCardGap(form);
+        form.addView(installedCard);
+        addV3SectionSpace(form);
 
-        TextView releaseTitle = new TextView(this);
-        releaseTitle.setText("تثبيت إصدار جديد • من الأحدث للأقدم");
-        releaseTitle.setTextColor(0xFFB9D4C1);
-        releaseTitle.setTextSize(13);
-        form.addView(releaseTitle);
+        LinearLayout releaseCard = createV3SectionCard("◆", "إصدارات مستقرة جديدة",
+                "الإصدارات الرسمية مرتبة من الأحدث إلى الأقدم.");
         Spinner releaseSpinner = new Spinner(this);
-        releaseSpinner.setBackgroundResource(R.drawable.bg_input_minecraft);
+        styleV3Spinner(releaseSpinner);
         releaseSpinner.setAdapter(versionLabelsAdapter(releases));
-        form.addView(releaseSpinner, new LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT, uiDp(48)));
+        releaseCard.addView(releaseSpinner, new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, uiDp(50)));
         Button installRelease = createScreenButton("تنزيل الإصدار المحدد", true, v -> {
             int pos = releaseSpinner.getSelectedItemPosition();
             if (pos >= 0 && pos < releases.size()) installVersionOnly(releases.get(pos), true);
         });
-        form.addView(installRelease);
-        addPickerCardGap(form);
+        LinearLayout.LayoutParams releaseButtonParams = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, uiDp(46));
+        releaseButtonParams.topMargin = uiDp(8);
+        releaseCard.addView(installRelease, releaseButtonParams);
+        form.addView(releaseCard);
+        addV3SectionSpace(form);
 
-        TextView experimentalTitle = new TextView(this);
-        experimentalTitle.setText("الإصدارات التجريبية");
-        experimentalTitle.setTextColor(0xFFB9D4C1);
-        experimentalTitle.setTextSize(13);
-        form.addView(experimentalTitle);
+        LinearLayout experimentalCard = createV3SectionCard("✦", "إصدارات تجريبية",
+                "Snapshots وإصدارات Beta وAlpha القديمة.");
         Spinner experimentalSpinner = new Spinner(this);
-        experimentalSpinner.setBackgroundResource(R.drawable.bg_input_minecraft);
+        styleV3Spinner(experimentalSpinner);
         experimentalSpinner.setAdapter(versionLabelsAdapter(experimental));
-        form.addView(experimentalSpinner, new LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT, uiDp(48)));
+        experimentalCard.addView(experimentalSpinner, new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, uiDp(50)));
         Button installExperimental = createScreenButton("تنزيل الإصدار التجريبي", false, v -> {
             int pos = experimentalSpinner.getSelectedItemPosition();
-            if (pos >= 0 && pos < experimental.size()) {
-                installVersionOnly(experimental.get(pos), false);
-            }
+            if (pos >= 0 && pos < experimental.size()) installVersionOnly(experimental.get(pos), false);
         });
-        form.addView(installExperimental);
-
-        new AlertDialog.Builder(this).setTitle("إصدارات Minecraft")
-                .setView(scroll).setNegativeButton("إغلاق", null).show();
+        LinearLayout.LayoutParams experimentalButtonParams = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, uiDp(46));
+        experimentalButtonParams.topMargin = uiDp(8);
+        experimentalCard.addView(installExperimental, experimentalButtonParams);
+        form.addView(experimentalCard);
+        if (releases.isEmpty()) {
+            installRelease.setEnabled(false);
+            installRelease.setAlpha(0.55f);
+        }
+        if (experimental.isEmpty()) {
+            installExperimental.setEnabled(false);
+            installExperimental.setAlpha(0.55f);
+        }
+        showV3Panel("إصدارات Minecraft", "إدارة النسخ المحلية وتنزيل الإصدارات الجديدة.", form);
     }
 
     private void selectInstalledVersionForProfile(MinecraftInstaller.VersionInfo version) {
