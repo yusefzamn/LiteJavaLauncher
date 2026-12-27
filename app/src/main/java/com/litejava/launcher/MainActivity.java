@@ -475,14 +475,18 @@ public class MainActivity extends Activity {
         tvContentPageSubtitle = findViewById(R.id.tvContentPageSubtitle);
         tvLibraryPageTitle = findViewById(R.id.tvLibraryPageTitle);
         tvLibraryPageSubtitle = findViewById(R.id.tvLibraryPageSubtitle);
-    }        private String launcherVersionName() {
+    }
+
+    private String launcherVersionName() {
         try {
             String version = getPackageManager().getPackageInfo(getPackageName(), 0).versionName;
             return version == null || version.trim().isEmpty() ? "1.5.1" : version.trim();
         } catch (PackageManager.NameNotFoundException ignored) {
             return "1.5.1";
         }
-    }    private void setupLobbyV3Backdrop() {
+    }
+
+    private void setupLobbyV3Backdrop() {
         if (lobbyPlayerContainer == null || lobbyBackdrop != null) return;
 
         // Native Canvas scenery: drawn only when invalidated, with no GL context or render loop.
@@ -533,7 +537,9 @@ public class MainActivity extends Activity {
                     + " javaHeapMaxMb=" + heapMaxMb
                     + " systemAvailableMb=" + availableMb, profileId);
         } catch (Exception ignored) { }
-    }    private void updateLobbyBannerProgress(String itemName, String detail,
+    }
+
+    private void updateLobbyBannerProgress(String itemName, String detail,
                                             int percent, boolean indeterminate) {
         if (lobbyBannerProgress == null || lobbyMissingFilesBanner == null
                 || lobbyMissingFilesBanner.getVisibility() != View.VISIBLE) return;
