@@ -1185,7 +1185,13 @@ public class MainActivity extends Activity {
         bindingOfflineAccount = false;
     }
 
+
     private void showAddOfflineAccountDialog() {
+        LinearLayout form = new LinearLayout(this);
+        form.setOrientation(LinearLayout.VERTICAL);
+        form.setPadding(0, uiDp(4), 0, uiDp(8));
+        form.addView(createV3SectionCard("♙", "حساب Offline جديد",
+                "لا يحتاج إلى اتصال أو تسجيل دخول Microsoft."));
         EditText nameInput = new EditText(this);
         nameInput.setSingleLine(true);
         nameInput.setMaxLines(1);
@@ -1195,35 +1201,44 @@ public class MainActivity extends Activity {
         nameInput.setHint("مثال: Steve_2026");
         nameInput.setInputType(android.text.InputType.TYPE_CLASS_TEXT
                 | android.text.InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS);
-        nameInput.setTextColor(android.graphics.Color.WHITE);
-        nameInput.setHintTextColor(android.graphics.Color.GRAY);
-        int pad = uiDp(18);
-        nameInput.setPadding(pad, uiDp(12), pad, uiDp(12));
-        new AlertDialog.Builder(this)
-                .setTitle("إضافة حساب Offline")
-                .setMessage("اكتب اسم من 3 إلى 16 حرف إنجليزي أو رقم أو _")
-                .setView(nameInput)
-                .setNegativeButton("إلغاء", null)
-                .setPositiveButton("إضافة", (dialog, which) -> {
-                    String name = nameInput.getText().toString().trim();
-                    if (!isValidOfflineName(name)) {
-                        Toast.makeText(this, "الاسم لازم يكون من 3 إلى 16 حرف إنجليزي أو رقم أو _", Toast.LENGTH_LONG).show();
-                        return;
-                    }
-                    if (offlineAccounts.contains(name)) {
-                        Toast.makeText(this, "الحساب ده موجود بالفعل.", Toast.LENGTH_SHORT).show();
-                        return;
-                    }
-                    offlineAccounts.add(name);
-                    prefs.edit().putString(PREF_SELECTED_OFFLINE_ACCOUNT, name)
-                            .putString(PREF_PLAYER, name).apply();
-                    persistOfflineAccounts();
-                    refreshOfflineAccountPicker();
-                    offlinePlayerName.setText(name);
-                    updateProfileDockSummary();
-                    appendLog("INFO", "تمت إضافة حساب Offline: " + name);
-                }).show();
+        nameInput.setTextColor(0xFFF4FBF6);
+        nameInput.setHintTextColor(0xFF789382);
+        nameInput.setPadding(uiDp(14), uiDp(12), uiDp(14), uiDp(12));
+        nameInput.setBackground(v3InputBackground());
+        LinearLayout.LayoutParams inputParams = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, uiDp(50));
+        inputParams.topMargin = uiDp(12);
+        form.addView(nameInput, inputParams);
+        final Dialog[] dialogRef = new Dialog[1];
+        Button add = createScreenButton("إضافة وتفعيل الحساب", true, v -> {
+            String name = nameInput.getText().toString().trim();
+            if (!isValidOfflineName(name)) {
+                Toast.makeText(this, "الاسم لازم يكون من 3 إلى 16 حرف إنجليزي أو رقم أو _", Toast.LENGTH_LONG).show();
+                return;
+            }
+            if (offlineAccounts.contains(name)) {
+                Toast.makeText(this, "الحساب ده موجود بالفعل.", Toast.LENGTH_SHORT).show();
+                return;
+            }
+            offlineAccounts.add(name);
+            prefs.edit().putString(PREF_SELECTED_OFFLINE_ACCOUNT, name)
+                    .putString(PREF_PLAYER, name).apply();
+            persistOfflineAccounts();
+            refreshOfflineAccountPicker();
+            if (offlinePlayerName != null) offlinePlayerName.setText(name);
+            updateProfileDockSummary();
+            appendLog("INFO", "تمت إضافة حساب Offline: " + name);
+            if (dialogRef[0] != null) dialogRef[0].dismiss();
+        });
+        LinearLayout.LayoutParams addParams = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, uiDp(46));
+        addParams.topMargin = uiDp(12);
+        form.addView(add, addParams);
+        dialogRef[0] = showV3Panel("إضافة حساب Offline",
+                "اكتب اسمًا من 3 إلى 16 حرفًا إنجليزيًا أو رقمًا أو _.", form);
+        nameInput.requestFocus();
     }
+
 
     private void confirmDeleteOfflineAccount() {
         String selected = prefs.getString(PREF_SELECTED_OFFLINE_ACCOUNT, "");
@@ -1231,21 +1246,19 @@ public class MainActivity extends Activity {
             Toast.makeText(this, "لازم تسيب حساب Offline واحد على الأقل.", Toast.LENGTH_SHORT).show();
             return;
         }
-        new AlertDialog.Builder(this)
-                .setTitle("حذف حساب Offline")
-                .setMessage("متأكد إنك عايز تحذف الحساب " + selected + " من قائمة اللانشر؟")
-                .setNegativeButton("إلغاء", null)
-                .setPositiveButton("حذف", (dialog, which) -> {
+        showV3ConfirmDialog("حذف حساب Offline",
+                "هل تريد حذف الحساب " + selected + " من قائمة اللانشر؟ لن يتم حذف أي ملفات لعبة.",
+                "حذف الحساب", () -> {
                     offlineAccounts.remove(selected);
                     String next = offlineAccounts.get(0);
                     prefs.edit().putString(PREF_SELECTED_OFFLINE_ACCOUNT, next)
                             .putString(PREF_PLAYER, next).apply();
                     persistOfflineAccounts();
                     refreshOfflineAccountPicker();
-                    offlinePlayerName.setText(next);
+                    if (offlinePlayerName != null) offlinePlayerName.setText(next);
                     updateProfileDockSummary();
                     appendLog("INFO", "تم حذف حساب Offline من القائمة: " + selected);
-                }).show();
+                });
     }
 
     private void saveOfflinePlayerName() {
@@ -1383,31 +1396,60 @@ public class MainActivity extends Activity {
         if (activeTab != null) selectNavigation(activeTab);
     }
 
+
     private void showOfflineAccountsDialog() {
         if (offlineAccounts.isEmpty()) loadOfflineAccounts();
         String selected = prefs.getString(PREF_SELECTED_OFFLINE_ACCOUNT, "Player");
-        String[] labels = new String[offlineAccounts.size()];
-        for (int i = 0; i < offlineAccounts.size(); i++) {
-            String name = offlineAccounts.get(i);
-            labels[i] = (name.equals(selected) ? "✓  " : "") + name + "  •  Offline";
+        LinearLayout body = new LinearLayout(this);
+        body.setOrientation(LinearLayout.VERTICAL);
+        body.setPadding(0, 0, 0, uiDp(6));
+        final Dialog[] dialogRef = new Dialog[1];
+        for (String name : offlineAccounts) {
+            boolean active = name.equals(selected);
+            LinearLayout row = createV3SectionCard(active ? "✓" : "♙", name,
+                    active ? "الحساب النشط • Offline" : "حساب Offline محفوظ على الجهاز");
+            row.setBackground(v3SurfaceBackground(active));
+            row.setClickable(true);
+            row.setFocusable(true);
+            LinearLayout.LayoutParams rowParams = new LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+            rowParams.bottomMargin = uiDp(8);
+            body.addView(row, rowParams);
+            row.setOnClickListener(v -> {
+                prefs.edit().putString(PREF_SELECTED_OFFLINE_ACCOUNT, name)
+                        .putString(PREF_PLAYER, name).apply();
+                if (offlinePlayerName != null) offlinePlayerName.setText(name);
+                refreshOfflineAccountPicker();
+                updateProfileDockSummary();
+                appendLog("INFO", "تم اختيار حساب Offline: " + name);
+                if (dialogRef[0] != null) dialogRef[0].dismiss();
+                Toast.makeText(this, "تم تفعيل حساب " + name, Toast.LENGTH_SHORT).show();
+            });
         }
-        new AlertDialog.Builder(this)
-                .setTitle("حسابات Offline")
-                .setItems(labels, (dialog, which) -> {
-                    if (which < 0 || which >= offlineAccounts.size()) return;
-                    String name = offlineAccounts.get(which);
-                    prefs.edit().putString(PREF_SELECTED_OFFLINE_ACCOUNT, name)
-                            .putString(PREF_PLAYER, name).apply();
-                    if (offlinePlayerName != null) offlinePlayerName.setText(name);
-                    refreshOfflineAccountPicker();
-                    updateProfileDockSummary();
-                    dialog.dismiss();
-                    postToUi(this::showOfflineAccountsDialog);
-                })
-                .setPositiveButton("＋ إضافة حساب", (dialog, which) -> showAddOfflineAccountDialog())
-                .setNeutralButton("حذف الحساب الحالي", (dialog, which) -> confirmDeleteOfflineAccount())
-                .setNegativeButton("إغلاق", null)
-                .show();
+        LinearLayout actions = new LinearLayout(this);
+        actions.setOrientation(LinearLayout.HORIZONTAL);
+        Button add = createScreenButton("＋ إضافة حساب", true, v -> {
+            if (dialogRef[0] != null) dialogRef[0].dismiss();
+            showAddOfflineAccountDialog();
+        });
+        Button delete = createScreenButton("حذف الحالي", false, v -> {
+            if (dialogRef[0] != null) dialogRef[0].dismiss();
+            confirmDeleteOfflineAccount();
+        });
+        LinearLayout.LayoutParams addParams = new LinearLayout.LayoutParams(0, uiDp(46), 1f);
+        addParams.leftMargin = uiDp(4);
+        addParams.rightMargin = uiDp(4);
+        actions.addView(add, addParams);
+        LinearLayout.LayoutParams deleteParams = new LinearLayout.LayoutParams(0, uiDp(46), 1f);
+        deleteParams.leftMargin = uiDp(4);
+        deleteParams.rightMargin = uiDp(4);
+        actions.addView(delete, deleteParams);
+        body.addView(actions);
+        if (offlineAccounts.isEmpty()) {
+            body.addView(createV3Caption("أضف حساب Offline لبدء اللعب باسمك."));
+        }
+        dialogRef[0] = showV3Panel("حسابات Offline",
+                "حساباتك المحلية تظل متاحة ويمكن التبديل بينها في أي وقت.", body);
     }
 
     private Set<String> findInstalledVersionIds(List<MinecraftInstaller.VersionInfo> source) {
@@ -1985,6 +2027,7 @@ public class MainActivity extends Activity {
         });
     }
 
+
     private void showProfileQuickPicker() {
         if (instanceManager == null) return;
         try {
@@ -1996,47 +2039,22 @@ public class MainActivity extends Activity {
             String selected = prefs.getString(PREF_INSTANCE_ID, "default");
             LinearLayout list = new LinearLayout(this);
             list.setOrientation(LinearLayout.VERTICAL);
-            list.setPadding(uiDp(10), uiDp(4), uiDp(10), uiDp(4));
-            ScrollView scroll = new ScrollView(this);
-            scroll.addView(list);
-            final AlertDialog[] dialogRef = new AlertDialog[1];
+            list.setPadding(0, uiDp(2), 0, uiDp(6));
+            final Dialog[] dialogRef = new Dialog[1];
             for (String id : ids) {
                 JSONObject metadata = instanceManager.getMetadata(id);
                 String name = metadata.optString("name", id);
                 String version = metadata.optString("minecraftVersion", "بدون إصدار");
                 String loader = metadata.optString("loader", "vanilla");
-                LinearLayout row = new LinearLayout(this);
-                row.setOrientation(LinearLayout.HORIZONTAL);
-                row.setGravity(Gravity.CENTER_VERTICAL);
-                row.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);
-                row.setPadding(uiDp(11), uiDp(9), uiDp(11), uiDp(9));
-                row.setBackgroundResource(id.equals(selected)
-                        ? R.drawable.bg_nav_selected : R.drawable.bg_picker_card);
-
-                ImageView icon = new ImageView(this);
-                icon.setImageResource(loaderIconResource(loader));
-                LinearLayout.LayoutParams iconParams = new LinearLayout.LayoutParams(uiDp(42), uiDp(42));
-                iconParams.setMargins(0, 0, uiDp(10), 0);
-                row.addView(icon, iconParams);
-
-                LinearLayout labels = new LinearLayout(this);
-                labels.setOrientation(LinearLayout.VERTICAL);
-                TextView title = new TextView(this);
-                title.setText((id.equals(selected) ? "✓  " : "") + name);
-                title.setTextColor(0xFFF1F8F2);
-                title.setTextSize(13);
-                title.setTypeface(android.graphics.Typeface.DEFAULT, android.graphics.Typeface.BOLD);
-                TextView sub = new TextView(this);
-                sub.setText(version + "  •  " + loader);
-                sub.setTextColor(0xFF9FB5A4);
-                sub.setTextSize(10);
-                labels.addView(title);
-                labels.addView(sub);
-                row.addView(labels, new LinearLayout.LayoutParams(0,
-                        LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
+                LinearLayout row = createV3SectionCard(id.equals(selected) ? "✓" : "▣",
+                        name, version + "  •  " + loader
+                                + (id.equals(selected) ? "  •  البروفايل النشط" : ""));
+                row.setBackground(v3SurfaceBackground(id.equals(selected)));
+                row.setClickable(true);
+                row.setFocusable(true);
                 LinearLayout.LayoutParams rowParams = new LinearLayout.LayoutParams(
                         LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
-                rowParams.bottomMargin = uiDp(7);
+                rowParams.bottomMargin = uiDp(8);
                 list.addView(row, rowParams);
                 row.setOnClickListener(v -> {
                     prefs.edit().putString(PREF_INSTANCE_ID, id).apply();
@@ -2054,13 +2072,27 @@ public class MainActivity extends Activity {
                     return true;
                 });
             }
-            dialogRef[0] = new AlertDialog.Builder(this)
-                    .setTitle("اختار بروفايل")
-                    .setView(scroll)
-                    .setPositiveButton("استيراد ZIP", (dialog, which) -> chooseProfileImport())
-                    .setNeutralButton("＋ بروفايل جديد", (dialog, which) -> showCreateProfileDialog())
-                    .create();
-            dialogRef[0].show();
+            LinearLayout actions = new LinearLayout(this);
+            actions.setOrientation(LinearLayout.HORIZONTAL);
+            Button importButton = createScreenButton("استيراد ZIP", false, v -> {
+                if (dialogRef[0] != null) dialogRef[0].dismiss();
+                chooseProfileImport();
+            });
+            Button createButton = createScreenButton("＋ بروفايل جديد", true, v -> {
+                if (dialogRef[0] != null) dialogRef[0].dismiss();
+                showCreateProfileDialog();
+            });
+            LinearLayout.LayoutParams importParams = new LinearLayout.LayoutParams(0, uiDp(46), 1f);
+            importParams.leftMargin = uiDp(4);
+            importParams.rightMargin = uiDp(4);
+            actions.addView(importButton, importParams);
+            LinearLayout.LayoutParams createParams = new LinearLayout.LayoutParams(0, uiDp(46), 1f);
+            createParams.leftMargin = uiDp(4);
+            createParams.rightMargin = uiDp(4);
+            actions.addView(createButton, createParams);
+            list.addView(actions);
+            dialogRef[0] = showV3Panel("بروفايلات اللعب",
+                    "كل بروفايل يحتفظ بإصداره وموداته وإعداداته بشكل مستقل.", list);
         } catch (Exception error) {
             Toast.makeText(this, "تعذر عرض البروفايلات: " + error.getMessage(),
                     Toast.LENGTH_LONG).show();
