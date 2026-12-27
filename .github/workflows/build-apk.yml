@@ -1130,7 +1130,7 @@ jobs:
 
           def method_body(signature):
               start = activity.index(signature)
-              end = activity.find("\\n    private ", start + len(signature))
+              end = activity.find("\n    private ", start + len(signature))
               return activity[start:] if end < 0 else activity[start:end]
 
           for signature in [
