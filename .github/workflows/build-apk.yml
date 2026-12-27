@@ -1064,6 +1064,49 @@ jobs:
               print(f"Verified runtime contract: {name}")
           PY
 
+      - name: Verify fresh V3 native launcher layout contract
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          import re
+          import xml.etree.ElementTree as ET
+
+          activity = Path("app/src/main/java/com/litejava/launcher/MainActivity.java").read_text()
+          layout_path = Path("app/src/main/res/layout/activity_main.xml")
+          layout = layout_path.read_text()
+          root = ET.parse(layout_path).getroot()
+
+          java_ids = set(re.findall(r"R\\.id\\.([A-Za-z0-9_]+)", activity))
+          xml_ids = re.findall(r"@\\+id/([A-Za-z0-9_]+)", layout)
+          duplicates = sorted({value for value in xml_ids if xml_ids.count(value) > 1})
+          missing = sorted(java_ids - set(xml_ids))
+          if missing:
+              raise SystemExit("Java view IDs missing from the new layout: " + repr(missing))
+          if duplicates:
+              raise SystemExit("Duplicate view IDs in the new layout: " + repr(duplicates))
+
+          if root.tag != "LinearLayout":
+              raise SystemExit("V3 launcher root must remain a native LinearLayout")
+          if "setupFreshLauncherHome();" not in activity:
+              raise SystemExit("Fresh V3 home setup is not called during startup")
+          if re.search(r"(?m)^\\s*setupLobbyPlayerPreview\\(\\);", activity):
+              raise SystemExit("The OpenGL lobby preview must not start on the home screen")
+          if re.search(r"(?m)^\\s*setupLobbyVisualSettings\\(\\);", activity):
+              raise SystemExit("Legacy 3D lobby settings must not be initialized")
+          if "WebView" in layout or "android.webkit.WebView" in activity:
+              raise SystemExit("The launcher interface must remain native Android")
+          for view_id in ["navHome", "navContent", "navAccounts", "navSettings",
+                          "pageHome", "pageProfiles", "pageContent", "pageLibrary",
+                          "pageSettings", "versionPicker", "btnLobbyPlay",
+                          "btnLobbyVersionPicker", "btnAddProfile", "seekRam",
+                          "seekScale", "seekFps", "offlinePlayerName",
+                          "tvJavaStatus", "tvLogs"]:
+              if view_id not in xml_ids:
+                  raise SystemExit("Required V3 launcher view missing: " + view_id)
+
+          print(f"Verified fresh native V3 layout: {len(xml_ids)} IDs, no duplicates, all {len(java_ids)} Java bindings present.")
+          PY
+
       - name: Build Debug APK
         run: gradle assembleDebug
 
