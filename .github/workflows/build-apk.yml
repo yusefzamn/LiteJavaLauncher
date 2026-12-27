@@ -1074,8 +1074,8 @@ jobs:
           activity = Path("app/src/main/java/com/litejava/launcher/MainActivity.java").read_text()
           required_helper = [
               'getActiveShaderPackName(File configDirectory)',
-              'profile.shadowless_low',
-              'profile.no_effects',
+              '"shadowless_low".equals(profileName)',
+              '"no_effects".equals(profileName)',
               'configFile = new File(root, packName + ".txt")',
               'createShaderBackup',
               'writePropertiesSafely',
