@@ -1076,8 +1076,8 @@ jobs:
           layout = layout_path.read_text()
           root = ET.parse(layout_path).getroot()
 
-          java_ids = set(re.findall(r"R\\.id\\.([A-Za-z0-9_]+)", activity))
-          xml_ids = re.findall(r"@\\+id/([A-Za-z0-9_]+)", layout)
+          java_ids = set(re.findall("R[.]id[.]([A-Za-z0-9_]+)", activity))
+          xml_ids = re.findall("@[+]id/([A-Za-z0-9_]+)", layout)
           duplicates = sorted({value for value in xml_ids if xml_ids.count(value) > 1})
           missing = sorted(java_ids - set(xml_ids))
           if missing:
@@ -1089,9 +1089,9 @@ jobs:
               raise SystemExit("V3 launcher root must remain a native LinearLayout")
           if "setupFreshLauncherHome();" not in activity:
               raise SystemExit("Fresh V3 home setup is not called during startup")
-          if re.search(r"(?m)^\\s*setupLobbyPlayerPreview\\(\\);", activity):
+          if "setupLobbyPlayerPreview();" in activity:
               raise SystemExit("The OpenGL lobby preview must not start on the home screen")
-          if re.search(r"(?m)^\\s*setupLobbyVisualSettings\\(\\);", activity):
+          if "setupLobbyVisualSettings();" in activity:
               raise SystemExit("Legacy 3D lobby settings must not be initialized")
           if "WebView" in layout or "android.webkit.WebView" in activity:
               raise SystemExit("The launcher interface must remain native Android")
