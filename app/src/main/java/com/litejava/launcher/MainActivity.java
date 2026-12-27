@@ -141,6 +141,7 @@ public class MainActivity extends Activity {
     private static final String WORLD_RESERVATION_MAGIC = "LITEJAVA_WORLD_RESERVATION_V1\\n";
 
     private TextView tvDeviceInfo, tvJavaStatus, tvPlayStatus, tvRamValue, tvConfigSummary, tvLogs;
+    private TextView tvShaderPerformanceStatus;
     private TextView tvDashboardProfile, tvDashboardVersion, tvDashboardRam, tvDashboardJava;
     private LinearLayout pageHome, pageProfiles, pageContent, pageSettings, pageLibrary;
     private LinearLayout profileScreenContent, contentScreenContent, libraryScreenContent;
