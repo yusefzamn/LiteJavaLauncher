@@ -1105,6 +1105,61 @@ jobs:
           print("Verified profile-scoped MakeUp presets, backups, scaled rendering and effective Minecraft FPS/VSync options.")
           PY
 
+      - name: Verify V3 launcher UI contract
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+
+          activity = Path("app/src/main/java/com/litejava/launcher/MainActivity.java").read_text()
+          layout = Path("app/src/main/res/layout/activity_main.xml").read_text()
+          required = [
+              "private Dialog showV3Panel(",
+              "private void buildVersionManagerDialog(",
+              "private void showProfileQuickPicker()",
+              "private void showOfflineAccountsDialog()",
+              "private void showAddOfflineAccountDialog()",
+              "private void showCreateProfileDialog()",
+              "private void showProfileIsolationDetails()",
+              "private void showInstalledVersionsQuickPicker()",
+              "LITEJAVA  /  V3 WORKSPACE",
+              "v3SurfaceBackground",
+          ]
+          missing = [value for value in required if value not in activity]
+          if missing:
+              raise SystemExit("V3 UI methods missing: " + repr(missing))
+
+          def method_body(signature):
+              start = activity.index(signature)
+              end = activity.find("\\n    private ", start + len(signature))
+              return activity[start:] if end < 0 else activity[start:end]
+
+          for signature in [
+              "private void buildVersionManagerDialog(",
+              "private void showProfileQuickPicker()",
+              "private void showOfflineAccountsDialog()",
+              "private void showAddOfflineAccountDialog()",
+              "private void showCreateProfileDialog()",
+              "private void showProfileIsolationDetails()",
+              "private void showInstalledVersionsQuickPicker()",
+          ]:
+              body = method_body(signature)
+              if "new AlertDialog.Builder(this)" in body:
+                  raise SystemExit("Legacy AlertDialog remains in " + signature)
+
+          for label in ["⌂  اللعب", "▦  المكتبة", "♙  الحسابات",
+                        '@drawable/bg_v3_topbar', '@drawable/bg_v3_page']:
+              if label not in layout:
+                  raise SystemExit("V3 navigation/page layout missing: " + label)
+
+          for drawable in ["bg_v3_topbar.xml", "bg_v3_page.xml"]:
+              if not Path("app/src/main/res/drawable/" + drawable).is_file():
+                  raise SystemExit("V3 drawable missing: " + drawable)
+
+          if "PREF_SELECTED_OFFLINE_ACCOUNT" not in activity:
+              raise SystemExit("Offline account selection contract missing")
+          print("Verified V3 dialogs, profile/account flows, navigation and internal page styling.")
+          PY
+
       - name: Build Debug APK
         run: gradle assembleDebug
 
