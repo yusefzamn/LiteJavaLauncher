@@ -357,10 +357,6 @@ public class MainActivity extends Activity {
             tvLobbyPlayerName.setVisibility(View.VISIBLE);
         }
         if (tvLobbyGreeting != null) tvLobbyGreeting.setText("أهلاً بعودتك");
-        if (tvLobbyWelcome != null) {
-            tvLobbyWelcome.setText("كل عوالمك وإعداداتك في مكان واحد.");
-            tvLobbyWelcome.setVisibility(View.VISIBLE);
-        }
         if (tvLobbyBuild != null) tvLobbyBuild.setText("LITEJAVA LAUNCHER  •  V3 REBUILT");
         if (btnLobbyPlay != null) btnLobbyPlay.setText("تشغيل Minecraft");
         if (btnLobbyDownload != null) btnLobbyDownload.setText("تجهيز وتشغيل");
