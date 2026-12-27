@@ -1462,7 +1462,10 @@ public class MainActivity extends Activity {
         }
         if (btnLobbyPlay != null) btnLobbyPlay.setOnClickListener(v -> playSelected());
         if (btnLobbyDownload != null) btnLobbyDownload.setOnClickListener(v -> playSelected());
-        if (btnLobbyProfile != null) btnLobbyProfile.setOnClickListener(v -> showProfileQuickPicker());
+        if (btnLobbyProfile != null) btnLobbyProfile.setOnClickListener(v -> {
+            showLauncherPage(PAGE_PROFILES);
+            showInstanceManager();
+        });
         if (btnLobbyVersionPicker != null) btnLobbyVersionPicker.setOnClickListener(v -> showVersionManagerDialog());
         navAccounts.setContentDescription("فتح حسابات Offline والتبديل بينها");
         btnContentHub.setOnClickListener(v -> {
