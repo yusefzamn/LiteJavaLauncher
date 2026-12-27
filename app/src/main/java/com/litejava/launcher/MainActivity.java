@@ -2328,7 +2328,7 @@ public class MainActivity extends Activity {
                 dialogRef[0].dismiss();
                 confirmDeleteProfile(id);
             });
-            delete.setBackgroundResource(R.drawable.bg_v4_card_danger);
+            delete.setBackgroundResource(R.drawable.bg_v4_danger);
             Button[] buttons = {edit, clone, exportJson, export, delete};
             for (Button button : buttons) {
                 LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(0, uiDp(44), 1f);
@@ -4287,7 +4287,7 @@ public class MainActivity extends Activity {
         delete.setTextColor(0xFFFFC2C2);
         delete.setMinWidth(0);
         delete.setPadding(uiDp(5), 0, uiDp(5), 0);
-        delete.setBackgroundResource(R.drawable.bg_v4_card_danger);
+        delete.setBackgroundResource(R.drawable.bg_v4_danger);
         LinearLayout.LayoutParams deleteParams = new LinearLayout.LayoutParams(uiDp(54), uiDp(42));
         deleteParams.setMargins(0, 0, uiDp(6), 0);
         card.addView(delete, deleteParams);
@@ -6300,7 +6300,7 @@ public class MainActivity extends Activity {
                         + (active ? "  •  محدد دلوقتي" : "");
                 LinearLayout card = createLauncherPickerCard(
                         active ? "✓" : "▣", name, details);
-                if (active) card.setBackgroundResource(R.drawable.bg_v4_card_accent);
+                if (active) card.setBackgroundResource(R.drawable.bg_v4_selected);
                 makeCardActionable(card, name, details, v -> {
                     prefs.edit().putString(PREF_INSTANCE_ID, id).apply();
                     applySelectedProfileSettingsToUi();
@@ -6351,7 +6351,7 @@ public class MainActivity extends Activity {
             for (int i = 0; i < titles.length; i++) {
                 final int action = i;
                 LinearLayout card = createLauncherPickerCard(glyphs[i], titles[i], subtitles[i]);
-                if (i == 3) card.setBackgroundResource(R.drawable.bg_v4_card_danger);
+                if (i == 3) card.setBackgroundResource(R.drawable.bg_v4_danger);
                 makeCardActionable(card, titles[i], subtitles[i], v -> {
                     if (action == 0) editProfileMetadata(profileId);
                     else if (action == 1) promptInstanceName(true, profileId);
