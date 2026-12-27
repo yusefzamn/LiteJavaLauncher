@@ -6856,6 +6856,10 @@ public class MainActivity extends Activity {
         });
     }
 
+    private void promptInstanceName(boolean clone) {
+        promptInstanceName(clone, prefs.getString(PREF_INSTANCE_ID, "default"));
+    }
+
     private void promptInstanceName(boolean clone, String cloneSourceId) {
         final String startingSelection = prefs.getString(PREF_INSTANCE_ID, "default");
         final String sourceId = clone ? cloneSourceId : startingSelection;
@@ -6929,65 +6933,6 @@ public class MainActivity extends Activity {
     }
 
 
-    private void promptInstanceName(boolean clone, String cloneSourceId) {
-        final String startingSelection = prefs.getString(PREF_INSTANCE_ID, "default");
-        final String sourceId = clone ? cloneSourceId : startingSelection;
-        final String inheritedVersion = profileString("minecraftVersion", "");
-        final int inheritedRam = selectedProfileRamMb();
-        final EditText input = new EditText(this);
-        input.setSingleLine(true);
-        input.setHint("اسم البروفايل (حروف إنجليزية أو أرقام)");
-        new AlertDialog.Builder(this)
-                .setTitle(clone ? "نسخ البروفايل الحالي" : "إنشاء بروفايل")
-                .setView(input)
-                .setNegativeButton("إلغاء", null)
-                .setPositiveButton(clone ? "نسخ" : "إنشاء", (dialog, which) -> {
-                    String name = input.getText().toString().trim();
-                    String id = name.toLowerCase(Locale.ROOT).replaceAll("[^a-z0-9._-]+", "-")
-                            .replaceAll("^-+|-+$", "");
-                    if (id.isEmpty() || !id.matches("[a-z0-9][a-z0-9._-]{0,63}")) {
-                        Toast.makeText(this, "اكتب اسم صالح من حروف إنجليزية أو أرقام.",
-                                Toast.LENGTH_LONG).show();
-                        return;
-                    }
-                    setBusy(true);
-                    executor.execute(() -> {
-                        try {
-                            if (clone) {
-                                instanceManager.cloneInstance(sourceId, id, name);
-                            } else {
-                                instanceManager.createInstance(id, name,
-                                        inheritedVersion, "vanilla", inheritedRam);
-                            }
-                            postToUi(() -> {
-                                boolean selectionUnchanged = startingSelection.equals(
-                                        prefs.getString(PREF_INSTANCE_ID, "default"));
-                                if (selectionUnchanged) {
-                                    prefs.edit().putString(PREF_INSTANCE_ID, id).apply();
-                                    applySelectedProfileSettingsToUi();
-                                }
-                                appendLogToProfile("INFO", (clone ? "تم نسخ" : "تم إنشاء")
-                                        + " البروفايل " + id, id);
-                                setBusy(false);
-                                Toast.makeText(this, "تم تجهيز البروفايل: " + id,
-                                        Toast.LENGTH_LONG).show();
-                                if (currentPage == PAGE_PROFILES) {
-                                    if (selectionUnchanged) showProfileActions(id);
-                                    else showInstanceManager();
-                                }
-                            });
-                        } catch (Exception error) {
-                            postToUi(() -> {
-                                setBusy(false);
-                                Toast.makeText(this, "فشل تجهيز البروفايل: "
-                                        + error.getMessage(), Toast.LENGTH_LONG).show();
-                            });
-                        }
-                    });
-                }).show();
-    }
-
-    // ---------- Logs ----------
 
     private File selectedProfileLogsDirectory() throws IOException {
         return selectedProfileLogsDirectory(prefs.getString(PREF_INSTANCE_ID, "default"));
