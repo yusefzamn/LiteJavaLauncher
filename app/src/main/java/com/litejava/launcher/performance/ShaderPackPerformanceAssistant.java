@@ -1,6 +1,7 @@
 package com.litejava.launcher.performance;
 
 import java.io.BufferedReader;
+import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
 import java.io.File;
 import java.io.FileInputStream;
@@ -265,8 +266,11 @@ public final class ShaderPackPerformanceAssistant {
                     throw new IOException("ملف إعدادات الشيدر أكبر من الحد المسموح.");
                 }
                 try (InputStream input = zip.getInputStream(entry)) {
+                    byte[] bytes = readBounded(input, MAX_SHADER_PROPERTIES_BYTES);
                     Properties values = new Properties();
-                    values.load(readBounded(input, MAX_SHADER_PROPERTIES_BYTES));
+                    try (ByteArrayInputStream bounded = new ByteArrayInputStream(bytes)) {
+                        values.load(bounded);
+                    }
                     return values;
                 }
             }
