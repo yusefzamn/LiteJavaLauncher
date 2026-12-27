@@ -391,14 +391,16 @@ jobs:
               "fprintf(stdout,",
               "[PERF] LWJGL3 10s stats:",
               "fflush(stdout)",
-              "record_frame_metrics(frame_swap_ns)",
+              "record_frame_metrics(frame_swap_ns, frame_swap_ns - swap_start_ns)",
           ]:
               if needle not in perf_section:
                   raise SystemExit("Missing lightweight 10-second frame metrics: " + needle)
           swap_body = glfw[glfw.index("GLFW_EXPORT void glfwSwapBuffers"):glfw.index("GLFW_EXPORT void glfwSwapInterval")]
-          if not (swap_body.index("eglSwapBuffers") < swap_body.index("perf_now_ns()")
-                  < swap_body.index("record_frame_metrics(frame_swap_ns)")):
-              raise SystemExit("Frame timing must be sampled after each EGL buffer swap")
+          if not (swap_body.index("swap_start_ns = perf_now_ns()")
+                  < swap_body.index("eglSwapBuffers")
+                  < swap_body.index("frame_swap_ns = perf_now_ns()")
+                  < swap_body.index("record_frame_metrics(frame_swap_ns, frame_swap_ns - swap_start_ns)")):
+              raise SystemExit("Frame and EGL swap-wait timing must surround each successful buffer swap")
           for forbidden in ["__android_log_print(ANDROID_LOG_INFO, \"litejava-perf\"",
                             "glGetIntegerv(", "glIsEnabled(", "eglQuerySurface(",
                             "perf_touch_motion_events", "perf_previous_viewport"]:
@@ -1062,6 +1064,44 @@ jobs:
               if missing:
                   raise SystemExit(f"{name} missing runtime guard: {missing}")
               print(f"Verified runtime contract: {name}")
+          PY
+
+      - name: Verify shader performance assistant and effective FPS settings
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          helper = Path("app/src/main/java/com/litejava/launcher/performance/ShaderPackPerformanceAssistant.java").read_text()
+          activity = Path("app/src/main/java/com/litejava/launcher/MainActivity.java").read_text()
+          required_helper = [
+              'getActiveShaderPackName(File configDirectory)',
+              'profile.shadowless_low',
+              'profile.no_effects',
+              'configFile = new File(root, packName + ".txt")',
+              'createShaderBackup',
+              'writePropertiesSafely',
+              '"maxFps"',
+              '"enableVsync"',
+              '"renderDistance"',
+              '"simulationDistance"',
+              '"particles"',
+              '"renderClouds"',
+              '"entityDistanceScaling"',
+              'options.txt.litejava-backup',
+          ]
+          missing = [needle for needle in required_helper if needle not in helper]
+          required_activity = [
+              'setupShaderPerformanceAssistant()',
+              'applyMakeUpProfile(',
+              'applyMinecraftOptions(',
+              'saveProfileSetting("resolutionScalePercent", resolutionPercent)',
+              'saveProfileSetting("fpsLimit", fps)',
+              'launchFpsLimit',
+              'launchFpsVsync',
+          ]
+          missing += [needle for needle in required_activity if needle not in activity]
+          if missing:
+              raise SystemExit("Shader performance assistant contract missing: " + repr(missing))
+          print("Verified profile-scoped MakeUp presets, backups, scaled rendering and effective Minecraft FPS/VSync options.")
           PY
 
       - name: Build Debug APK
