@@ -4,6 +4,7 @@ on:
   pull_request:
     branches:
       - main
+      - feat/upgraded-3d-voxel-lobby
   push:
     branches:
       - main
