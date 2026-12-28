@@ -180,7 +180,7 @@ public class MainActivity extends Activity {
     private FrameLayout lobbyPlayerContainer;
     private LinearLayout lobbyMissingFilesBanner;
     private ImageView ivLobbyLoader;
-    private TextView tvLobbyPlayerName, tvLobbyGreeting, tvLobbyVersion, tvLobbyRuntimeInfo, tvLobbyBuild, tvLobbyRam;
+    private TextView tvLobbyPlayerName, tvLobbyGreeting, tvLobbyWelcome, tvLobbyVersion, tvLobbyRuntimeInfo, tvLobbyBuild, tvLobbyRam;
     private Button btnLobbyPlay, btnLobbyDownload, btnLobbyProfile, btnLobbyVersionPicker;
     private Cosmetic3DPreviewView lobbyPlayerPreview;
     private Bitmap lobbyPreviewSkin;
@@ -534,6 +534,7 @@ public class MainActivity extends Activity {
         ivLobbyLoader = findViewById(R.id.ivLobbyLoader);
         tvLobbyPlayerName = findViewById(R.id.tvLobbyPlayerName);
         tvLobbyGreeting = findViewById(R.id.tvLobbyGreeting);
+        tvLobbyWelcome = findViewById(R.id.tvLobbyWelcome);
         tvLobbyVersion = findViewById(R.id.tvLobbyVersion);
         tvLobbyRuntimeInfo = findViewById(R.id.tvLobbyRuntimeInfo);
         tvLobbyBuild = findViewById(R.id.tvLobbyBuild);
