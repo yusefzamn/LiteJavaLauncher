@@ -1064,6 +1064,41 @@ jobs:
               print(f"Verified runtime contract: {name}")
           PY
 
+      - name: Verify native V3 screens and Offline accounts flow
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          import re
+          import xml.etree.ElementTree as ET
+          activity = Path("app/src/main/java/com/litejava/launcher/MainActivity.java").read_text()
+          layout_path = Path("app/src/main/res/layout/activity_main.xml")
+          layout = layout_path.read_text()
+          root = ET.parse(layout_path).getroot()
+          java_ids = set(re.findall(r"R[.]id[.]([A-Za-z0-9_]+)", activity))
+          xml_ids = re.findall(r"@[+]id/([A-Za-z0-9_]+)", layout)
+          if len(xml_ids) != len(set(xml_ids)):
+              raise SystemExit("Duplicate IDs in native V3 layout")
+          missing = sorted(java_ids - set(xml_ids))
+          if missing:
+              raise SystemExit("Missing Java view IDs: " + repr(missing))
+          required = ["pageHome", "pageAccounts", "pageProfiles", "pageContent",
+                      "pageLibrary", "pageSettings", "offlineAccountsList"]
+          for view_id in required:
+              if "@+id/" + view_id not in layout:
+                  raise SystemExit("Required V3 screen missing: " + view_id)
+          if "setupV3Home();" not in activity:
+              raise SystemExit("Native V3 home binding is not initialized")
+          if "setupLobbyPlayerPreview();" in activity:
+              raise SystemExit("Home-screen 3D preview must not initialize at startup")
+          if "showOfflineAccountsScreen();" not in activity:
+              raise SystemExit("Dedicated Offline accounts page is not wired")
+          if "WebView" in layout:
+              raise SystemExit("Native launcher cannot contain a WebView")
+          if root.tag != "LinearLayout":
+              raise SystemExit("Unexpected native launcher root")
+          print(f"Verified V3 native UI: {len(xml_ids)} IDs, {len(java_ids)} Java bindings, 6 pages.")
+          PY
+
       - name: Build Debug APK
         run: gradle assembleDebug
 
