@@ -2006,12 +2006,12 @@ public class MainActivity extends Activity {
                 labels.setOrientation(LinearLayout.VERTICAL);
                 TextView title = new TextView(this);
                 title.setText((id.equals(selected) ? "✓  " : "") + name);
-                title.setTextColor(0xFFF1F8F2);
+                title.setTextColor(0xFFF1EEFF);
                 title.setTextSize(13);
                 title.setTypeface(android.graphics.Typeface.DEFAULT, android.graphics.Typeface.BOLD);
                 TextView sub = new TextView(this);
                 sub.setText(version + "  •  " + loader);
-                sub.setTextColor(0xFF9FB5A4);
+                sub.setTextColor(0xFF9CA7CE);
                 sub.setTextSize(10);
                 labels.addView(title);
                 labels.addView(sub);
@@ -2479,9 +2479,9 @@ public class MainActivity extends Activity {
             } else {
                 tab.setBackgroundResource(R.drawable.bg_v4_nav_idle);
             }
-            tab.setTextColor(active ? accent : 0xFF9EB5A5);
+            tab.setTextColor(active ? accent : 0xFF9BA7D8);
             Drawable[] icons = tab.getCompoundDrawables();
-            if (icons[1] != null) icons[1].setTint(active ? accent : 0xFF789281);
+            if (icons[1] != null) icons[1].setTint(active ? accent : 0xFF7C85B5);
             tab.setAlpha(active ? 1.0f : 0.88f);
             tab.setSelected(active);
         }
@@ -2759,7 +2759,7 @@ public class MainActivity extends Activity {
         icon.setText(glyph);
         icon.setTextSize(24);
         icon.setGravity(Gravity.CENTER);
-        icon.setTextColor(0xFFD5F5DF);
+        icon.setTextColor(0xFFDAD3FF);
         icon.setBackgroundResource(R.drawable.bg_v4_selected);
         LinearLayout.LayoutParams iconParams =
                 new LinearLayout.LayoutParams(uiDp(48), uiDp(48));
@@ -2771,12 +2771,12 @@ public class MainActivity extends Activity {
         labels.setGravity(Gravity.CENTER_VERTICAL);
         TextView heading = new TextView(this);
         heading.setText(title);
-        heading.setTextColor(0xFFF1F8F2);
+        heading.setTextColor(0xFFF1EEFF);
         heading.setTextSize(14);
         heading.setTypeface(android.graphics.Typeface.DEFAULT, android.graphics.Typeface.BOLD);
         TextView detail = new TextView(this);
         detail.setText(subtitle);
-        detail.setTextColor(0xFF9FB5A4);
+        detail.setTextColor(0xFF9CA7CE);
         detail.setTextSize(11);
         detail.setMaxLines(2);
         detail.setEllipsize(android.text.TextUtils.TruncateAt.END);
@@ -2830,13 +2830,13 @@ public class MainActivity extends Activity {
         icon.setText(glyph);
         icon.setTextSize(25);
         icon.setGravity(Gravity.CENTER);
-        icon.setTextColor(0xFFD7F7E0);
+        icon.setTextColor(0xFFDAD3FF);
         icon.setBackgroundResource(R.drawable.bg_v4_selected);
         card.addView(icon, new LinearLayout.LayoutParams(uiDp(48), uiDp(48)));
 
         TextView heading = new TextView(this);
         heading.setText(title);
-        heading.setTextColor(0xFFF1F8F2);
+        heading.setTextColor(0xFFF1EEFF);
         heading.setTextSize(15);
         heading.setTypeface(android.graphics.Typeface.DEFAULT, android.graphics.Typeface.BOLD);
         LinearLayout.LayoutParams headingParams = new LinearLayout.LayoutParams(
@@ -2846,7 +2846,7 @@ public class MainActivity extends Activity {
 
         TextView detail = new TextView(this);
         detail.setText(subtitle);
-        detail.setTextColor(0xFF9FB5A4);
+        detail.setTextColor(0xFF9CA7CE);
         detail.setTextSize(11);
         detail.setMaxLines(2);
         detail.setEllipsize(android.text.TextUtils.TruncateAt.END);
@@ -3380,14 +3380,14 @@ public class MainActivity extends Activity {
         labels.setGravity(Gravity.CENTER_VERTICAL);
         TextView name = new TextView(this);
         name.setText(displayName);
-        name.setTextColor(0xFFF1F8F2);
+        name.setTextColor(0xFFF1EEFF);
         name.setTextSize(13);
         name.setTypeface(android.graphics.Typeface.DEFAULT, android.graphics.Typeface.BOLD);
         name.setMaxLines(2);
         name.setEllipsize(android.text.TextUtils.TruncateAt.END);
         TextView details = new TextView(this);
         details.setText(readableFileSize(item.length()) + " • PNG");
-        details.setTextColor(0xFF9FB5A4);
+        details.setTextColor(0xFF9CA7CE);
         details.setTextSize(11);
         labels.addView(name);
         LinearLayout.LayoutParams detailParams = new LinearLayout.LayoutParams(
@@ -3450,7 +3450,7 @@ public class MainActivity extends Activity {
                 LinearLayout.LayoutParams.MATCH_PARENT, uiDp(300)));
         TextView hint = new TextView(this);
         hint.setText("اسحب يمين وشمال وفوق وتحت للتدوير • قرّب وبعّد بإصبعين");
-        hint.setTextColor(0xFF9FB5A4);
+        hint.setTextColor(0xFF9CA7CE);
         hint.setTextSize(11);
         hint.setGravity(Gravity.CENTER);
         hint.setPadding(0, uiDp(8), 0, uiDp(4));
@@ -3552,7 +3552,7 @@ public class MainActivity extends Activity {
         queryInput.setTextDirection(View.TEXT_DIRECTION_FIRST_STRONG);
         queryInput.setHint("اكتب اسم المود أو الحزمة...");
         queryInput.setText(initialQuery == null ? "" : initialQuery);
-        queryInput.setTextColor(0xFFF1F8F2);
+        queryInput.setTextColor(0xFFF1EEFF);
         queryInput.setHintTextColor(0xFF819889);
         queryInput.setTextSize(14);
         queryInput.setPadding(uiDp(14), uiDp(10), uiDp(14), uiDp(10));
@@ -3922,7 +3922,7 @@ public class MainActivity extends Activity {
         query.setHint(CosmeticLibraryManager.SKINS.equals(category)
                 ? "ابحث عن سكن..." : "ابحث عن كاب...");
         query.setText(initialQuery == null ? "" : initialQuery);
-        query.setTextColor(0xFFF1F8F2);
+        query.setTextColor(0xFFF1EEFF);
         query.setHintTextColor(0xFF819889);
         query.setTextSize(14);
         query.setPadding(uiDp(14), uiDp(10), uiDp(14), uiDp(10));
@@ -4081,14 +4081,14 @@ public class MainActivity extends Activity {
                         labels.setOrientation(LinearLayout.VERTICAL);
                         TextView title = new TextView(this);
                         title.setText(name);
-                        title.setTextColor(0xFFF1F8F2);
+                        title.setTextColor(0xFFF1EEFF);
                         title.setTextSize(12);
                         title.setTypeface(android.graphics.Typeface.DEFAULT, android.graphics.Typeface.BOLD);
                         title.setMaxLines(2);
                         title.setEllipsize(android.text.TextUtils.TruncateAt.END);
                         TextView subtitle = new TextView(this);
                         subtitle.setText(detail);
-                        subtitle.setTextColor(0xFF9FB5A4);
+                        subtitle.setTextColor(0xFF9CA7CE);
                         subtitle.setTextSize(10);
                         labels.addView(title);
                         labels.addView(subtitle);
@@ -4421,14 +4421,14 @@ public class MainActivity extends Activity {
         labels.setGravity(Gravity.CENTER_VERTICAL);
         TextView name = new TextView(this);
         name.setText(displayName);
-        name.setTextColor(0xFFF1F8F2);
+        name.setTextColor(0xFFF1EEFF);
         name.setTextSize(12);
         name.setTypeface(android.graphics.Typeface.DEFAULT, android.graphics.Typeface.BOLD);
         name.setMaxLines(2);
         name.setEllipsize(android.text.TextUtils.TruncateAt.END);
         TextView size = new TextView(this);
         size.setText(detail);
-        size.setTextColor(0xFF9FB5A4);
+        size.setTextColor(0xFF9CA7CE);
         size.setTextSize(10);
         LinearLayout.LayoutParams sizeParams = new LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
