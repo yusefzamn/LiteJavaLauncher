@@ -1444,7 +1444,9 @@ public class MainActivity extends Activity {
                     refreshOfflineAccountPicker();
                     offlinePlayerName.setText(next);
                     updateProfileDockSummary();
+                    if (tvLobbyPlayerName != null) tvLobbyPlayerName.setText(next);
                     appendLog("INFO", "تم حذف حساب Offline من القائمة: " + selected);
+                    if (currentPage == PAGE_ACCOUNTS) showOfflineAccountsScreen();
                 }).show();
     }
 
