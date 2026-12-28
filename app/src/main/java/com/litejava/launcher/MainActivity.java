@@ -346,6 +346,7 @@ public class MainActivity extends Activity {
 
     /** Native low-overhead home screen. The full-screen GL lobby is intentionally not started. */
     private void setupV3Home() {
+        // Keep the landing screen GPU-light: no continuously rendered lobby scene.
         if (lobbyPlayerContainer != null) {
             lobbyPlayerContainer.removeAllViews();
             lobbyPlayerContainer.setVisibility(View.GONE);
@@ -353,16 +354,13 @@ public class MainActivity extends Activity {
         String player = prefs.getString(PREF_SELECTED_OFFLINE_ACCOUNT, "Player").trim();
         if (player.isEmpty()) player = "Player";
         if (tvLobbyPlayerName != null) {
-            tvLobbyPlayerName.setText(player);
+            tvLobbyPlayerName.setText("Offline  •  " + player);
             tvLobbyPlayerName.setVisibility(View.VISIBLE);
         }
-        if (tvLobbyGreeting != null) tvLobbyGreeting.setText("عالمك يبدأ من هنا");
-        if (tvLobbyWelcome != null) {
-            tvLobbyWelcome.setText("إدارة حساباتك وموداتك وإصداراتك من مساحة واحدة.");
-        }
-        if (tvLobbyBuild != null) {
-            tvLobbyBuild.setText("LITEJAVA  /  NATIVE JAVA LAUNCHER  /  V3");
-        }
+        if (tvLobbyGreeting != null) tvLobbyGreeting.setText("مرحباً بك في عالمك");
+        if (tvLobbyWelcome != null) tvLobbyWelcome.setText("عالمك، إضافاتك، وإعداداتك في مكان واحد.");
+        if (tvLobbyBuild != null) tvLobbyBuild.setText("LITEJAVA LAUNCHER  /  V3 EXPERIENCE");
+        if (tvLobbyRam != null) tvLobbyRam.setText(selectedProfileRamMb() + " MB");
         if (btnLobbyPlay != null) btnLobbyPlay.setText("▶  تشغيل Minecraft");
         if (btnLobbyDownload != null) btnLobbyDownload.setText("تجهيز وتشغيل");
         if (btnLobbyProfile != null) btnLobbyProfile.setText("إدارة البروفايلات");
@@ -1490,6 +1488,12 @@ public class MainActivity extends Activity {
             showLauncherPage(PAGE_CONTENT);
             showContentCategory("mods");
         });
+        View homeTileWorlds = findViewById(R.id.homeTileWorlds);
+        View homeTileResources = findViewById(R.id.homeTileResources);
+        View homeTileShaders = findViewById(R.id.homeTileShaders);
+        if (homeTileWorlds != null) homeTileWorlds.setOnClickListener(v -> showContentCategory("saves"));
+        if (homeTileResources != null) homeTileResources.setOnClickListener(v -> showContentCategory("resourcepacks"));
+        if (homeTileShaders != null) homeTileShaders.setOnClickListener(v -> showContentCategory("shaderpacks"));
         navHome.setOnClickListener(v -> showLauncherPage(PAGE_HOME));
         navContent.setOnClickListener(v -> {
             showLauncherPage(PAGE_CONTENT);
@@ -1584,7 +1588,8 @@ public class MainActivity extends Activity {
         if (ivLobbyLoader != null) ivLobbyLoader.setImageResource(loaderIconResource(currentProfileLoader()));
         if (tvDockAccount != null) tvDockAccount.setTextColor(accent);
         TextView activeTab = currentPage == PAGE_SETTINGS ? navSettings
-                : currentPage == PAGE_CONTENT || currentPage == PAGE_LIBRARY ? navContent : navHome;
+                : currentPage == PAGE_CONTENT || currentPage == PAGE_LIBRARY ? navContent
+                : currentPage == PAGE_ACCOUNTS ? navAccounts : navHome;
         if (activeTab != null) selectNavigation(activeTab);
     }
 
@@ -2415,7 +2420,7 @@ public class MainActivity extends Activity {
         selectNavigation(selected);
         if (mainScroll != null) {
             mainScroll.setVerticalScrollBarEnabled(page != PAGE_HOME);
-            mainScroll.setBackgroundColor(page == PAGE_HOME ? 0x00000000 : 0xFF080E0B);
+            mainScroll.setBackgroundColor(page == PAGE_HOME ? 0x00000000 : 0xFF070816);
             mainScroll.smoothScrollTo(0, 0);
         }
         if (page == PAGE_HOME && lobbyPlayerPreview != null) {
@@ -2446,7 +2451,7 @@ public class MainActivity extends Activity {
         button.setAllCaps(false);
         button.setTextSize(12);
         button.setTypeface(android.graphics.Typeface.DEFAULT, android.graphics.Typeface.BOLD);
-        button.setTextColor(primary ? 0xFF07150D : 0xFFC6E8CF);
+        button.setTextColor(primary ? 0xFF101226 : 0xFFD8D4FF);
         button.setBackgroundResource(primary ? R.drawable.bg_v4_button_primary : R.drawable.bg_v4_button_secondary);
         button.setMinHeight(uiDp(48));
         button.setPadding(uiDp(10), uiDp(6), uiDp(10), uiDp(6));
@@ -2459,7 +2464,7 @@ public class MainActivity extends Activity {
     }
 
     private void selectNavigation(TextView selected) {
-        int accent = profileAccentColor();
+        int accent = 0xFFBDA5FF;
         TextView[] tabs = {navHome, navContent, navAccounts, navSettings};
         for (TextView tab : tabs) {
             if (tab == null) continue;
