@@ -387,7 +387,7 @@ public class MainActivity extends Activity {
                     active ? "✓" : "♙",
                     name,
                     active ? "الحساب النشط حاليًا • Offline" : "حساب Offline محفوظ • اضغط للتبديل");
-            if (active) card.setBackgroundResource(R.drawable.bg_dashboard_tile_accent);
+            if (active) card.setBackgroundResource(R.drawable.bg_v4_selected);
             makeCardActionable(card, name, "تحديد حساب Offline", v -> {
                 if (!offlineAccounts.contains(name)) return;
                 prefs.edit().putString(PREF_SELECTED_OFFLINE_ACCOUNT, name)
@@ -397,6 +397,7 @@ public class MainActivity extends Activity {
                 refreshOfflineAccountPicker();
                 bindingOfflineAccount = false;
                 updateProfileDockSummary();
+                if (tvLobbyPlayerName != null) tvLobbyPlayerName.setText(name);
                 appendLog("INFO", "تم اختيار حساب Offline: " + name);
                 showOfflineAccountsScreen();
             });
@@ -1419,6 +1420,7 @@ public class MainActivity extends Activity {
                     offlinePlayerName.setText(name);
                     updateProfileDockSummary();
                     appendLog("INFO", "تمت إضافة حساب Offline: " + name);
+                    if (currentPage == PAGE_ACCOUNTS) showOfflineAccountsScreen();
                 }).show();
     }
 
@@ -1984,7 +1986,7 @@ public class MainActivity extends Activity {
                 row.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);
                 row.setPadding(uiDp(11), uiDp(9), uiDp(11), uiDp(9));
                 row.setBackgroundResource(id.equals(selected)
-                        ? R.drawable.bg_nav_selected : R.drawable.bg_picker_card);
+                        ? R.drawable.bg_v4_selected : R.drawable.bg_v4_card);
 
                 ImageView icon = new ImageView(this);
                 icon.setImageResource(loaderIconResource(loader));
@@ -2372,7 +2374,7 @@ public class MainActivity extends Activity {
                 dialogRef[0].dismiss();
                 confirmDeleteProfile(id);
             });
-            delete.setBackgroundResource(R.drawable.bg_dashboard_tile_danger);
+            delete.setBackgroundResource(R.drawable.bg_v4_danger);
             Button[] buttons = {edit, clone, exportJson, export, delete};
             for (Button button : buttons) {
                 LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(0, uiDp(44), 1f);
@@ -2442,7 +2444,7 @@ public class MainActivity extends Activity {
         button.setTextSize(12);
         button.setTypeface(android.graphics.Typeface.DEFAULT, android.graphics.Typeface.BOLD);
         button.setTextColor(primary ? 0xFF07150D : 0xFFC6E8CF);
-        button.setBackgroundResource(primary ? R.drawable.bg_btn_play : R.drawable.bg_btn_secondary);
+        button.setBackgroundResource(primary ? R.drawable.bg_v4_button_primary : R.drawable.bg_v4_button_secondary);
         button.setMinHeight(uiDp(48));
         button.setPadding(uiDp(10), uiDp(6), uiDp(10), uiDp(6));
         button.setAlpha(busy ? 0.55f : 1.0f);
@@ -2467,7 +2469,7 @@ public class MainActivity extends Activity {
                 activeBg.setStroke(uiDp(1), accent);
                 tab.setBackground(activeBg);
             } else {
-                tab.setBackgroundResource(R.drawable.bg_nav_idle);
+                tab.setBackgroundResource(R.drawable.bg_v4_nav_idle);
             }
             tab.setTextColor(active ? accent : 0xFF9EB5A5);
             Drawable[] icons = tab.getCompoundDrawables();
@@ -2741,7 +2743,7 @@ public class MainActivity extends Activity {
         card.setGravity(Gravity.CENTER_VERTICAL);
         card.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);
         card.setPadding(uiDp(13), uiDp(12), uiDp(13), uiDp(12));
-        card.setBackgroundResource(R.drawable.bg_picker_card);
+        card.setBackgroundResource(R.drawable.bg_v4_card);
         card.setClickable(false);
         card.setFocusable(false);
 
@@ -2750,7 +2752,7 @@ public class MainActivity extends Activity {
         icon.setTextSize(24);
         icon.setGravity(Gravity.CENTER);
         icon.setTextColor(0xFFD5F5DF);
-        icon.setBackgroundResource(R.drawable.bg_nav_selected);
+        icon.setBackgroundResource(R.drawable.bg_v4_selected);
         LinearLayout.LayoutParams iconParams =
                 new LinearLayout.LayoutParams(uiDp(48), uiDp(48));
         iconParams.setMargins(0, 0, uiDp(12), 0);
@@ -2805,6 +2807,48 @@ public class MainActivity extends Activity {
 
     // ---------- V2 Content Hub: profile-scoped mods, packs, shaders and worlds ----------
 
+
+    private LinearLayout createContentFeatureTile(String glyph, String title, String subtitle) {
+        LinearLayout card = new LinearLayout(this);
+        card.setOrientation(LinearLayout.VERTICAL);
+        card.setGravity(Gravity.CENTER_VERTICAL);
+        card.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);
+        card.setPadding(uiDp(16), uiDp(15), uiDp(16), uiDp(15));
+        card.setBackgroundResource(R.drawable.bg_v4_card);
+        card.setClickable(false);
+        card.setFocusable(false);
+
+        TextView icon = new TextView(this);
+        icon.setText(glyph);
+        icon.setTextSize(25);
+        icon.setGravity(Gravity.CENTER);
+        icon.setTextColor(0xFFD7F7E0);
+        icon.setBackgroundResource(R.drawable.bg_v4_selected);
+        card.addView(icon, new LinearLayout.LayoutParams(uiDp(48), uiDp(48)));
+
+        TextView heading = new TextView(this);
+        heading.setText(title);
+        heading.setTextColor(0xFFF1F8F2);
+        heading.setTextSize(15);
+        heading.setTypeface(android.graphics.Typeface.DEFAULT, android.graphics.Typeface.BOLD);
+        LinearLayout.LayoutParams headingParams = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        headingParams.topMargin = uiDp(13);
+        card.addView(heading, headingParams);
+
+        TextView detail = new TextView(this);
+        detail.setText(subtitle);
+        detail.setTextColor(0xFF9FB5A4);
+        detail.setTextSize(11);
+        detail.setMaxLines(2);
+        detail.setEllipsize(android.text.TextUtils.TruncateAt.END);
+        LinearLayout.LayoutParams detailParams = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        detailParams.topMargin = uiDp(5);
+        card.addView(detail, detailParams);
+        return card;
+    }
+
     private void showContentHub() {
         openContentCategory = "";
         openModrinthCategory = "";
@@ -2813,91 +2857,85 @@ public class MainActivity extends Activity {
         modrinthRequestSequence++;
         if (contentScreenContent == null) return;
         contentScreenContent.removeAllViews();
-        addScreenIntro(contentScreenContent, "اكتشف ورتّب محتواك",
-                "اختار نوع المحتوى اللي عايز تديره. كل الملفات بتتحفظ داخل البروفايل الحالي.");
+        addScreenIntro(contentScreenContent, "مكتبة المحتوى",
+                "كل إضافاتك وملفاتك مرتبة حسب النوع ومحفوظة داخل البروفايل الحالي.");
+
         final String[] types = {"mods", "resourcepacks", "shaderpacks", "saves"};
         final String[] titles = {"المودات", "حزم الموارد", "الشيدرز", "العوالم والخرائط"};
         final String[] subtitles = {
-                "إضافات لعب متوافقة مع اللودر الحالي",
-                "خامات وأصوات وشكل جديد للعبة",
-                "إضاءة ومؤثرات بصرية للعوالم",
-                "عوالمك المحفوظة والخرائط الخاصة"
+                "إضافات Fabric وQuilt وإدارة نسخها",
+                "الخامات والأصوات ومظهر اللعبة",
+                "الإضاءة والمؤثرات البصرية",
+                "عوالمك المحفوظة والخرائط"
         };
-        final String[] glyphs = {"✦", "▧", "☼", "▦"};
+        final String[] glyphs = {"✦", "▧", "☼", "▣"};
+        LinearLayout row = null;
         for (int i = 0; i < types.length; i++) {
+            if (i % 2 == 0) {
+                row = new LinearLayout(this);
+                row.setOrientation(LinearLayout.HORIZONTAL);
+                row.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);
+                LinearLayout.LayoutParams rowParams = new LinearLayout.LayoutParams(
+                        LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+                rowParams.topMargin = uiDp(10);
+                contentScreenContent.addView(row, rowParams);
+            }
             final String type = types[i];
-            LinearLayout card = createLauncherPickerCard(glyphs[i], titles[i], subtitles[i]);
-            makeCardActionable(card, titles[i], subtitles[i],
-                    v -> showContentCategory(type));
-            LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(
-                    LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
-            params.topMargin = uiDp(9);
-            contentScreenContent.addView(card, params);
+            LinearLayout tile = createContentFeatureTile(glyphs[i], titles[i], subtitles[i]);
+            makeCardActionable(tile, titles[i], subtitles[i], v -> showContentCategory(type));
+            LinearLayout.LayoutParams tileParams = new LinearLayout.LayoutParams(
+                    0, uiDp(142), 1f);
+            if (i % 2 == 0) tileParams.leftMargin = uiDp(6);
+            else tileParams.rightMargin = uiDp(6);
+            row.addView(tile, tileParams);
         }
+
+        TextView toolsTitle = new TextView(this);
+        toolsTitle.setText("أدوات وتجهيزات");
+        toolsTitle.setTextColor(0xFFEAF6EE);
+        toolsTitle.setTextSize(15);
+        toolsTitle.setTypeface(android.graphics.Typeface.DEFAULT, android.graphics.Typeface.BOLD);
+        toolsTitle.setPadding(0, uiDp(20), 0, uiDp(5));
+        contentScreenContent.addView(toolsTitle);
+
         LinearLayout fabricCard = createLauncherPickerCard("F", "تثبيت Fabric",
-                "إضافة Fabric Loader لإصدار Minecraft المختار.");
-        makeCardActionable(fabricCard, "تثبيت Fabric", "لإعداد بروفايل Fabric.",
-                v -> installFabricForSelectedVersion());
-        LinearLayout.LayoutParams loaderParams = new LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
-        loaderParams.topMargin = uiDp(9);
-        contentScreenContent.addView(fabricCard, loaderParams);
+                "إضافة Fabric Loader إلى إصدار Minecraft المحدد.");
+        makeCardActionable(fabricCard, "تثبيت Fabric", "تثبيت اللودر", v -> installFabricForSelectedVersion());
+        contentScreenContent.addView(fabricCard);
 
         LinearLayout quiltCard = createLauncherPickerCard("Q", "تثبيت Quilt",
-                "إضافة Quilt Loader لإصدار Minecraft المختار.");
-        makeCardActionable(quiltCard, "تثبيت Quilt", "لإعداد بروفايل Quilt.",
-                v -> installQuiltForSelectedVersion());
+                "تجهيز Quilt Loader للبروفايل الحالي.");
+        makeCardActionable(quiltCard, "تثبيت Quilt", "تثبيت اللودر", v -> installQuiltForSelectedVersion());
         LinearLayout.LayoutParams quiltParams = new LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
         quiltParams.topMargin = uiDp(9);
         contentScreenContent.addView(quiltCard, quiltParams);
 
         LinearLayout cosmeticsCard = createLauncherPickerCard("✧", "السكنات والكابات",
-                "مكتبتك المحلية للسكنات والكابات مع إضافة ملفات PNG يدويًا.");
-        makeCardActionable(cosmeticsCard, "السكنات والكابات",
-                "إدارة المظاهر المحفوظة بعيدًا عن بروفايلات اللعبة.",
-                v -> {
-                    showLauncherPage(PAGE_LIBRARY);
-                    showCosmeticLibrary(CosmeticLibraryManager.SKINS);
-                });
+                "استيراد المظاهر ومعاينتها وإدارتها في مكتبتك.");
+        makeCardActionable(cosmeticsCard, "السكنات والكابات", "فتح مكتبة المظاهر", v -> {
+            showLauncherPage(PAGE_LIBRARY);
+            showCosmeticLibrary(CosmeticLibraryManager.SKINS);
+        });
         LinearLayout.LayoutParams cosmeticsParams = new LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
         cosmeticsParams.topMargin = uiDp(9);
         contentScreenContent.addView(cosmeticsCard, cosmeticsParams);
+
         TextView footer = new TextView(this);
         String profileSummary = "البروفايل الحالي: " + currentProfileDisplayName();
         try {
             String profileId = prefs.getString(PREF_INSTANCE_ID, "default");
             JSONObject metadata = instanceManager.getMetadata(profileId);
             String version = metadata.optString("minecraftVersion", "").trim();
-            String loader = currentProfileLoader();
             profileSummary += "  •  Minecraft " + (version.isEmpty() ? "غير محدد" : version)
-                    + "  •  " + loader;
+                    + "  •  " + currentProfileLoader();
         } catch (Exception ignored) { }
         footer.setText(profileSummary);
-        footer.setTextColor(0xFF80D99A);
+        footer.setTextColor(0xFF86D79C);
         footer.setTextSize(11);
-        footer.setPadding(0, uiDp(14), 0, 0);
+        footer.setPadding(0, uiDp(16), 0, 0);
         contentScreenContent.addView(footer);
-    }
-
-    private File[] listProfileContent(String type, File directory) {
-        File[] files = directory.listFiles(file -> {
-            if (file == null) return false;
-            try {
-                if (!file.getAbsoluteFile().equals(file.getCanonicalFile())) return false;
-            } catch (IOException error) {
-                return false;
-            }
-            String name = file.getName().toLowerCase(Locale.ROOT);
-            if ("saves".equals(type)) return file.isDirectory() && new File(file, "level.dat").isFile();
-            if ("mods".equals(type)) return file.isFile()
-                    && (name.endsWith(".jar") || name.endsWith(".jar.disabled"));
-            return file.isFile() && (name.endsWith(".zip") || name.endsWith(".zip.disabled"));
-        });
-        if (files == null) return new File[0];
-        java.util.Arrays.sort(files, (a, b) -> a.getName().compareToIgnoreCase(b.getName()));
-        return files;
     }
 
     private void showContentCategory(String type) {
@@ -3290,7 +3328,7 @@ public class MainActivity extends Activity {
         card.setGravity(Gravity.CENTER_VERTICAL);
         card.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);
         card.setPadding(uiDp(10), uiDp(10), uiDp(10), uiDp(10));
-        card.setBackgroundResource(R.drawable.bg_picker_card);
+        card.setBackgroundResource(R.drawable.bg_v4_card);
         card.setAlpha(busy ? 0.55f : 1.0f);
 
         String filename = item.getName();
@@ -4002,7 +4040,7 @@ public class MainActivity extends Activity {
                         row.setGravity(Gravity.CENTER_VERTICAL);
                         row.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);
                         row.setPadding(uiDp(10), uiDp(8), uiDp(10), uiDp(8));
-                        row.setBackgroundResource(R.drawable.bg_picker_card);
+                        row.setBackgroundResource(R.drawable.bg_v4_card);
 
                         Button download = createScreenButton("تنزيل", true,
                                 v -> downloadCosmeticFromCatalog(category, name, png, id));
@@ -4314,7 +4352,7 @@ public class MainActivity extends Activity {
         card.setGravity(Gravity.CENTER_VERTICAL);
         card.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);
         card.setPadding(uiDp(10), uiDp(9), uiDp(10), uiDp(9));
-        card.setBackgroundResource(R.drawable.bg_picker_card);
+        card.setBackgroundResource(R.drawable.bg_v4_card);
 
         boolean enabled = !entry.getName().endsWith(".disabled");
         String baseName = contentEntryKey(entry);
@@ -4333,7 +4371,7 @@ public class MainActivity extends Activity {
         delete.setTextColor(0xFFFFC2C2);
         delete.setMinWidth(0);
         delete.setPadding(uiDp(5), 0, uiDp(5), 0);
-        delete.setBackgroundResource(R.drawable.bg_dashboard_tile_danger);
+        delete.setBackgroundResource(R.drawable.bg_v4_danger);
         LinearLayout.LayoutParams deleteParams = new LinearLayout.LayoutParams(uiDp(54), uiDp(42));
         deleteParams.setMargins(0, 0, uiDp(6), 0);
         card.addView(delete, deleteParams);
@@ -6346,7 +6384,7 @@ public class MainActivity extends Activity {
                         + (active ? "  •  محدد دلوقتي" : "");
                 LinearLayout card = createLauncherPickerCard(
                         active ? "✓" : "▣", name, details);
-                if (active) card.setBackgroundResource(R.drawable.bg_dashboard_tile_accent);
+                if (active) card.setBackgroundResource(R.drawable.bg_v4_selected);
                 makeCardActionable(card, name, details, v -> {
                     prefs.edit().putString(PREF_INSTANCE_ID, id).apply();
                     applySelectedProfileSettingsToUi();
@@ -6397,7 +6435,7 @@ public class MainActivity extends Activity {
             for (int i = 0; i < titles.length; i++) {
                 final int action = i;
                 LinearLayout card = createLauncherPickerCard(glyphs[i], titles[i], subtitles[i]);
-                if (i == 3) card.setBackgroundResource(R.drawable.bg_dashboard_tile_danger);
+                if (i == 3) card.setBackgroundResource(R.drawable.bg_v4_danger);
                 makeCardActionable(card, titles[i], subtitles[i], v -> {
                     if (action == 0) editProfileMetadata(profileId);
                     else if (action == 1) promptInstanceName(true, profileId);
