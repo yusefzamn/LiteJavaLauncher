@@ -345,6 +345,12 @@ public class MainActivity extends Activity {
 
 
     /** Native low-overhead home screen. The full-screen GL lobby is intentionally not started. */
+    private String currentAppRamLabel() {
+        // PSS reports the app's current resident memory footprint in KB.
+        long usedMb = Math.max(0L, android.os.Debug.getPss() / 1024L);
+        return "RAM " + usedMb + " MB";
+    }
+
     private void setupV3Home() {
         // Keep the landing screen GPU-light: no continuously rendered lobby scene.
         if (lobbyPlayerContainer != null) {
@@ -360,7 +366,7 @@ public class MainActivity extends Activity {
         if (tvLobbyGreeting != null) tvLobbyGreeting.setText("مرحباً بك في عالمك");
         if (tvLobbyWelcome != null) tvLobbyWelcome.setText("عالمك، إضافاتك، وإعداداتك في مكان واحد.");
         if (tvLobbyBuild != null) tvLobbyBuild.setText("LITEJAVA LAUNCHER  /  V3 EXPERIENCE");
-        if (tvLobbyRam != null) tvLobbyRam.setText(selectedProfileRamMb() + " MB");
+        if (tvLobbyRam != null) tvLobbyRam.setText(currentAppRamLabel());
         if (btnLobbyPlay != null) btnLobbyPlay.setText("▶  تشغيل Minecraft");
         if (btnLobbyDownload != null) btnLobbyDownload.setText("تجهيز وتشغيل");
         if (btnLobbyProfile != null) btnLobbyProfile.setText("إدارة البروفايلات");
@@ -6282,7 +6288,7 @@ public class MainActivity extends Activity {
             else loaderLabel = "لودر غير متحقق";
             tvLobbyRuntimeInfo.setText(loaderLabel + " • " + javaLabel);
         }
-        if(tvLobbyRam!=null)tvLobbyRam.setText(selectedProfileRamMb()+" MB");
+        if(tvLobbyRam!=null)tvLobbyRam.setText(currentAppRamLabel());
         if (ivLobbyLoader != null) {
             String loader = currentProfileLoader();
             if ("unknown".equals(loader)) loader = declaredProfileLoader();
