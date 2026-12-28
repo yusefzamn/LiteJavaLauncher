@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <selector xmlns:android="http://schemas.android.com/apk/res/android">
-    <item android:state_enabled="false"><shape android:shape="rectangle"><solid android:color="#526A59"/><corners android:radius="15dp"/></shape></item>
-    <item android:state_pressed="true"><shape android:shape="rectangle"><gradient android:angle="0" android:startColor="#69D98E" android:endColor="#A6ECA0"/><corners android:radius="15dp"/><stroke android:width="1dp" android:color="#D2F7C9"/></shape></item>
-    <item><shape android:shape="rectangle"><gradient android:angle="0" android:startColor="#A5ECA7" android:centerColor="#82E6A0" android:endColor="#67D69A"/><corners android:radius="15dp"/><stroke android:width="1dp" android:color="#C9F5C5"/></shape></item>
+ <item android:state_enabled="false"><shape android:shape="rectangle"><solid android:color="#55516C"/><corners android:radius="16dp"/></shape></item>
+ <item android:state_pressed="true"><shape android:shape="rectangle"><gradient android:angle="0" android:startColor="#7149D7" android:endColor="#2797B8"/><corners android:radius="16dp"/><stroke android:width="1dp" android:color="#D7C9FF"/></shape></item>
+ <item><shape android:shape="rectangle"><gradient android:angle="0" android:startColor="#A56BFF" android:centerColor="#7259E8" android:endColor="#39C7DE"/><corners android:radius="16dp"/><stroke android:width="1dp" android:color="#C8B8FF"/></shape></item>
 </selector>
