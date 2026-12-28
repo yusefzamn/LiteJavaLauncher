@@ -140,7 +140,8 @@ public class MainActivity extends Activity {
 
     private TextView tvDeviceInfo, tvJavaStatus, tvPlayStatus, tvRamValue, tvConfigSummary, tvLogs;
     private TextView tvDashboardProfile, tvDashboardVersion, tvDashboardRam, tvDashboardJava;
-    private LinearLayout pageHome, pageProfiles, pageContent, pageSettings, pageLibrary;
+    private LinearLayout pageHome, pageProfiles, pageContent, pageSettings, pageLibrary, pageAccounts;
+    private LinearLayout offlineAccountsList;
     private LinearLayout profileScreenContent, contentScreenContent, libraryScreenContent;
     private TextView tvProfilesPageTitle, tvProfilesPageSubtitle;
     private TextView tvContentPageTitle, tvContentPageSubtitle;
@@ -150,6 +151,7 @@ public class MainActivity extends Activity {
     private static final int PAGE_CONTENT = 2;
     private static final int PAGE_SETTINGS = 3;
     private static final int PAGE_LIBRARY = 4;
+    private static final int PAGE_ACCOUNTS = 5;
     private static final int REQ_ADD_COSMETIC = 710;
     private int currentPage = PAGE_HOME;
     private String openProfileActionsId = "";
@@ -178,7 +180,7 @@ public class MainActivity extends Activity {
     private FrameLayout lobbyPlayerContainer;
     private LinearLayout lobbyMissingFilesBanner;
     private ImageView ivLobbyLoader;
-    private TextView tvLobbyPlayerName, tvLobbyGreeting, tvLobbyVersion, tvLobbyRuntimeInfo, tvLobbyBuild, tvLobbyRam;
+    private TextView tvLobbyPlayerName, tvLobbyGreeting, tvLobbyWelcome, tvLobbyVersion, tvLobbyRuntimeInfo, tvLobbyBuild, tvLobbyRam;
     private Button btnLobbyPlay, btnLobbyDownload, btnLobbyProfile, btnLobbyVersionPicker;
     private Cosmetic3DPreviewView lobbyPlayerPreview;
     private Bitmap lobbyPreviewSkin;
@@ -280,8 +282,7 @@ public class MainActivity extends Activity {
         setupPresets();
         setupAccount();
         setupActions();
-        setupLobbyPlayerPreview();
-        setupLobbyVisualSettings();
+        setupV3Home();
         setupJavaManager();
         applySelectedProfileSettingsToUi();
 
@@ -340,6 +341,75 @@ public class MainActivity extends Activity {
             });
         });
         loadVersions();
+    }
+
+
+    /** Native low-overhead home screen. The full-screen GL lobby is intentionally not started. */
+    private String currentAppRamLabel() {
+        // PSS reports the app's current resident memory footprint in KB.
+        long usedMb = Math.max(0L, android.os.Debug.getPss() / 1024L);
+        return "RAM " + usedMb + " MB";
+    }
+
+    private void setupV3Home() {
+        // Keep the landing screen GPU-light: no continuously rendered lobby scene.
+        if (lobbyPlayerContainer != null) {
+            lobbyPlayerContainer.removeAllViews();
+            lobbyPlayerContainer.setVisibility(View.GONE);
+        }
+        String player = prefs.getString(PREF_SELECTED_OFFLINE_ACCOUNT, "Player").trim();
+        if (player.isEmpty()) player = "Player";
+        if (tvLobbyPlayerName != null) {
+            tvLobbyPlayerName.setText("Offline  •  " + player);
+            tvLobbyPlayerName.setVisibility(View.VISIBLE);
+        }
+        if (tvLobbyGreeting != null) tvLobbyGreeting.setText("مرحباً بك في عالمك");
+        if (tvLobbyWelcome != null) tvLobbyWelcome.setText("عالمك، إضافاتك، وإعداداتك في مكان واحد.");
+        if (tvLobbyBuild != null) tvLobbyBuild.setText("LITEJAVA LAUNCHER  /  V3 EXPERIENCE");
+        if (tvLobbyRam != null) tvLobbyRam.setText(currentAppRamLabel());
+        if (btnLobbyPlay != null) btnLobbyPlay.setText("▶  تشغيل Minecraft");
+        if (btnLobbyDownload != null) btnLobbyDownload.setText("تجهيز وتشغيل");
+        if (btnLobbyProfile != null) btnLobbyProfile.setText("إدارة البروفايلات");
+    }
+
+    /** Renders saved Offline identities as selectable native cards. */
+    private void showOfflineAccountsScreen() {
+        if (offlineAccountsList == null || prefs == null) return;
+        if (offlineAccounts.isEmpty()) loadOfflineAccounts();
+        offlineAccountsList.removeAllViews();
+        String selected = prefs.getString(PREF_SELECTED_OFFLINE_ACCOUNT, "Player");
+        TextView count = new TextView(this);
+        count.setText(offlineAccounts.size() + " حساب محفوظ • الوضع Offline");
+        count.setTextColor(0xFF8BDDA3);
+        count.setTextSize(11);
+        count.setPadding(0, uiDp(2), 0, uiDp(8));
+        offlineAccountsList.addView(count);
+        for (String accountName : offlineAccounts) {
+            final String name = accountName;
+            boolean active = name.equals(selected);
+            LinearLayout card = createLauncherPickerCard(
+                    active ? "✓" : "♙",
+                    name,
+                    active ? "الحساب النشط حاليًا • Offline" : "حساب Offline محفوظ • اضغط للتبديل");
+            if (active) card.setBackgroundResource(R.drawable.bg_v4_selected);
+            makeCardActionable(card, name, "تحديد حساب Offline", v -> {
+                if (!offlineAccounts.contains(name)) return;
+                prefs.edit().putString(PREF_SELECTED_OFFLINE_ACCOUNT, name)
+                        .putString(PREF_PLAYER, name).apply();
+                bindingOfflineAccount = true;
+                if (offlinePlayerName != null) offlinePlayerName.setText(name);
+                refreshOfflineAccountPicker();
+                bindingOfflineAccount = false;
+                updateProfileDockSummary();
+                if (tvLobbyPlayerName != null) tvLobbyPlayerName.setText(name);
+                appendLog("INFO", "تم اختيار حساب Offline: " + name);
+                showOfflineAccountsScreen();
+            });
+            LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+            params.bottomMargin = uiDp(9);
+            offlineAccountsList.addView(card, params);
+        }
     }
 
     private boolean hasStoragePermissions() {
@@ -457,6 +527,8 @@ public class MainActivity extends Activity {
         pageContent = findViewById(R.id.pageContent);
         pageSettings = findViewById(R.id.pageSettings);
         pageLibrary = findViewById(R.id.pageLibrary);
+        pageAccounts = findViewById(R.id.pageAccounts);
+        offlineAccountsList = findViewById(R.id.offlineAccountsList);
         lobbyPlayerContainer = findViewById(R.id.lobbyPlayerContainer);
         lobbyMissingFilesBanner = findViewById(R.id.lobbyMissingFilesBanner);
         lobbyBannerProgress = findViewById(R.id.lobbyBannerProgress);
@@ -466,6 +538,7 @@ public class MainActivity extends Activity {
         ivLobbyLoader = findViewById(R.id.ivLobbyLoader);
         tvLobbyPlayerName = findViewById(R.id.tvLobbyPlayerName);
         tvLobbyGreeting = findViewById(R.id.tvLobbyGreeting);
+        tvLobbyWelcome = findViewById(R.id.tvLobbyWelcome);
         tvLobbyVersion = findViewById(R.id.tvLobbyVersion);
         tvLobbyRuntimeInfo = findViewById(R.id.tvLobbyRuntimeInfo);
         tvLobbyBuild = findViewById(R.id.tvLobbyBuild);
@@ -1352,6 +1425,7 @@ public class MainActivity extends Activity {
                     offlinePlayerName.setText(name);
                     updateProfileDockSummary();
                     appendLog("INFO", "تمت إضافة حساب Offline: " + name);
+                    if (currentPage == PAGE_ACCOUNTS) showOfflineAccountsScreen();
                 }).show();
     }
 
@@ -1374,7 +1448,9 @@ public class MainActivity extends Activity {
                     refreshOfflineAccountPicker();
                     offlinePlayerName.setText(next);
                     updateProfileDockSummary();
+                    if (tvLobbyPlayerName != null) tvLobbyPlayerName.setText(next);
                     appendLog("INFO", "تم حذف حساب Offline من القائمة: " + selected);
+                    if (currentPage == PAGE_ACCOUNTS) showOfflineAccountsScreen();
                 }).show();
     }
 
@@ -1418,6 +1494,12 @@ public class MainActivity extends Activity {
             showLauncherPage(PAGE_CONTENT);
             showContentCategory("mods");
         });
+        View homeTileWorlds = findViewById(R.id.homeTileWorlds);
+        View homeTileResources = findViewById(R.id.homeTileResources);
+        View homeTileShaders = findViewById(R.id.homeTileShaders);
+        if (homeTileWorlds != null) homeTileWorlds.setOnClickListener(v -> showContentCategory("saves"));
+        if (homeTileResources != null) homeTileResources.setOnClickListener(v -> showContentCategory("resourcepacks"));
+        if (homeTileShaders != null) homeTileShaders.setOnClickListener(v -> showContentCategory("shaderpacks"));
         navHome.setOnClickListener(v -> showLauncherPage(PAGE_HOME));
         navContent.setOnClickListener(v -> {
             showLauncherPage(PAGE_CONTENT);
@@ -1425,8 +1507,8 @@ public class MainActivity extends Activity {
         });
         navSettings.setOnClickListener(v -> showLauncherPage(PAGE_SETTINGS));
         if (navAccounts != null) navAccounts.setOnClickListener(v -> {
-            selectNavigation(navAccounts);
-            showOfflineAccountsDialog();
+            showLauncherPage(PAGE_ACCOUNTS);
+            showOfflineAccountsScreen();
         });
         if (tvDockProfile != null) tvDockProfile.setOnClickListener(v -> showProfileQuickPicker());
         if (btnDockProfilePicker != null) btnDockProfilePicker.setOnClickListener(v -> showVersionManagerDialog());
@@ -1436,7 +1518,10 @@ public class MainActivity extends Activity {
         }
         if (btnLobbyPlay != null) btnLobbyPlay.setOnClickListener(v -> playSelected());
         if (btnLobbyDownload != null) btnLobbyDownload.setOnClickListener(v -> playSelected());
-        if (btnLobbyProfile != null) btnLobbyProfile.setOnClickListener(v -> showProfileQuickPicker());
+        if (btnLobbyProfile != null) btnLobbyProfile.setOnClickListener(v -> {
+            showLauncherPage(PAGE_PROFILES);
+            showInstanceManager();
+        });
         if (btnLobbyVersionPicker != null) btnLobbyVersionPicker.setOnClickListener(v -> showVersionManagerDialog());
         navAccounts.setContentDescription("فتح حسابات Offline والتبديل بينها");
         btnContentHub.setOnClickListener(v -> {
@@ -1509,7 +1594,8 @@ public class MainActivity extends Activity {
         if (ivLobbyLoader != null) ivLobbyLoader.setImageResource(loaderIconResource(currentProfileLoader()));
         if (tvDockAccount != null) tvDockAccount.setTextColor(accent);
         TextView activeTab = currentPage == PAGE_SETTINGS ? navSettings
-                : currentPage == PAGE_CONTENT || currentPage == PAGE_LIBRARY ? navContent : navHome;
+                : currentPage == PAGE_CONTENT || currentPage == PAGE_LIBRARY ? navContent
+                : currentPage == PAGE_ACCOUNTS ? navAccounts : navHome;
         if (activeTab != null) selectNavigation(activeTab);
     }
 
@@ -1914,7 +2000,7 @@ public class MainActivity extends Activity {
                 row.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);
                 row.setPadding(uiDp(11), uiDp(9), uiDp(11), uiDp(9));
                 row.setBackgroundResource(id.equals(selected)
-                        ? R.drawable.bg_nav_selected : R.drawable.bg_picker_card);
+                        ? R.drawable.bg_v4_selected : R.drawable.bg_v4_card);
 
                 ImageView icon = new ImageView(this);
                 icon.setImageResource(loaderIconResource(loader));
@@ -1926,12 +2012,12 @@ public class MainActivity extends Activity {
                 labels.setOrientation(LinearLayout.VERTICAL);
                 TextView title = new TextView(this);
                 title.setText((id.equals(selected) ? "✓  " : "") + name);
-                title.setTextColor(0xFFF1F8F2);
+                title.setTextColor(0xFFF1EEFF);
                 title.setTextSize(13);
                 title.setTypeface(android.graphics.Typeface.DEFAULT, android.graphics.Typeface.BOLD);
                 TextView sub = new TextView(this);
                 sub.setText(version + "  •  " + loader);
-                sub.setTextColor(0xFF9FB5A4);
+                sub.setTextColor(0xFF9CA7CE);
                 sub.setTextSize(10);
                 labels.addView(title);
                 labels.addView(sub);
@@ -2302,7 +2388,7 @@ public class MainActivity extends Activity {
                 dialogRef[0].dismiss();
                 confirmDeleteProfile(id);
             });
-            delete.setBackgroundResource(R.drawable.bg_dashboard_tile_danger);
+            delete.setBackgroundResource(R.drawable.bg_v4_danger);
             Button[] buttons = {edit, clone, exportJson, export, delete};
             for (Button button : buttons) {
                 LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(0, uiDp(44), 1f);
@@ -2332,13 +2418,15 @@ public class MainActivity extends Activity {
         pageContent.setVisibility(page == PAGE_CONTENT ? View.VISIBLE : View.GONE);
         pageSettings.setVisibility(page == PAGE_SETTINGS ? View.VISIBLE : View.GONE);
         pageLibrary.setVisibility(page == PAGE_LIBRARY ? View.VISIBLE : View.GONE);
+        if (pageAccounts != null) pageAccounts.setVisibility(page == PAGE_ACCOUNTS ? View.VISIBLE : View.GONE);
         if (profileDock != null) profileDock.setVisibility(View.GONE);
         TextView selected = page == PAGE_HOME || page == PAGE_PROFILES ? navHome
-                : page == PAGE_CONTENT || page == PAGE_LIBRARY ? navContent : navSettings;
+                : page == PAGE_CONTENT || page == PAGE_LIBRARY ? navContent
+                : page == PAGE_ACCOUNTS ? navAccounts : navSettings;
         selectNavigation(selected);
         if (mainScroll != null) {
             mainScroll.setVerticalScrollBarEnabled(page != PAGE_HOME);
-            mainScroll.setBackgroundColor(page == PAGE_HOME ? 0x00000000 : 0xFF080E0B);
+            mainScroll.setBackgroundColor(page == PAGE_HOME ? 0x00000000 : 0xFF070816);
             mainScroll.smoothScrollTo(0, 0);
         }
         if (page == PAGE_HOME && lobbyPlayerPreview != null) {
@@ -2369,8 +2457,8 @@ public class MainActivity extends Activity {
         button.setAllCaps(false);
         button.setTextSize(12);
         button.setTypeface(android.graphics.Typeface.DEFAULT, android.graphics.Typeface.BOLD);
-        button.setTextColor(primary ? 0xFF07150D : 0xFFC6E8CF);
-        button.setBackgroundResource(primary ? R.drawable.bg_btn_play : R.drawable.bg_btn_secondary);
+        button.setTextColor(primary ? 0xFF101226 : 0xFFD8D4FF);
+        button.setBackgroundResource(primary ? R.drawable.bg_v4_button_primary : R.drawable.bg_v4_button_secondary);
         button.setMinHeight(uiDp(48));
         button.setPadding(uiDp(10), uiDp(6), uiDp(10), uiDp(6));
         button.setAlpha(busy ? 0.55f : 1.0f);
@@ -2382,7 +2470,7 @@ public class MainActivity extends Activity {
     }
 
     private void selectNavigation(TextView selected) {
-        int accent = profileAccentColor();
+        int accent = 0xFFBDA5FF;
         TextView[] tabs = {navHome, navContent, navAccounts, navSettings};
         for (TextView tab : tabs) {
             if (tab == null) continue;
@@ -2395,11 +2483,11 @@ public class MainActivity extends Activity {
                 activeBg.setStroke(uiDp(1), accent);
                 tab.setBackground(activeBg);
             } else {
-                tab.setBackgroundResource(R.drawable.bg_nav_idle);
+                tab.setBackgroundResource(R.drawable.bg_v4_nav_idle);
             }
-            tab.setTextColor(active ? accent : 0xFF9EB5A5);
+            tab.setTextColor(active ? accent : 0xFF9BA7D8);
             Drawable[] icons = tab.getCompoundDrawables();
-            if (icons[1] != null) icons[1].setTint(active ? accent : 0xFF789281);
+            if (icons[1] != null) icons[1].setTint(active ? accent : 0xFF7C85B5);
             tab.setAlpha(active ? 1.0f : 0.88f);
             tab.setSelected(active);
         }
@@ -2669,7 +2757,7 @@ public class MainActivity extends Activity {
         card.setGravity(Gravity.CENTER_VERTICAL);
         card.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);
         card.setPadding(uiDp(13), uiDp(12), uiDp(13), uiDp(12));
-        card.setBackgroundResource(R.drawable.bg_picker_card);
+        card.setBackgroundResource(R.drawable.bg_v4_card);
         card.setClickable(false);
         card.setFocusable(false);
 
@@ -2677,8 +2765,8 @@ public class MainActivity extends Activity {
         icon.setText(glyph);
         icon.setTextSize(24);
         icon.setGravity(Gravity.CENTER);
-        icon.setTextColor(0xFFD5F5DF);
-        icon.setBackgroundResource(R.drawable.bg_nav_selected);
+        icon.setTextColor(0xFFDAD3FF);
+        icon.setBackgroundResource(R.drawable.bg_v4_selected);
         LinearLayout.LayoutParams iconParams =
                 new LinearLayout.LayoutParams(uiDp(48), uiDp(48));
         iconParams.setMargins(0, 0, uiDp(12), 0);
@@ -2689,12 +2777,12 @@ public class MainActivity extends Activity {
         labels.setGravity(Gravity.CENTER_VERTICAL);
         TextView heading = new TextView(this);
         heading.setText(title);
-        heading.setTextColor(0xFFF1F8F2);
+        heading.setTextColor(0xFFF1EEFF);
         heading.setTextSize(14);
         heading.setTypeface(android.graphics.Typeface.DEFAULT, android.graphics.Typeface.BOLD);
         TextView detail = new TextView(this);
         detail.setText(subtitle);
-        detail.setTextColor(0xFF9FB5A4);
+        detail.setTextColor(0xFF9CA7CE);
         detail.setTextSize(11);
         detail.setMaxLines(2);
         detail.setEllipsize(android.text.TextUtils.TruncateAt.END);
@@ -2733,6 +2821,48 @@ public class MainActivity extends Activity {
 
     // ---------- V2 Content Hub: profile-scoped mods, packs, shaders and worlds ----------
 
+
+    private LinearLayout createContentFeatureTile(String glyph, String title, String subtitle) {
+        LinearLayout card = new LinearLayout(this);
+        card.setOrientation(LinearLayout.VERTICAL);
+        card.setGravity(Gravity.CENTER_VERTICAL);
+        card.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);
+        card.setPadding(uiDp(16), uiDp(15), uiDp(16), uiDp(15));
+        card.setBackgroundResource(R.drawable.bg_v4_card);
+        card.setClickable(false);
+        card.setFocusable(false);
+
+        TextView icon = new TextView(this);
+        icon.setText(glyph);
+        icon.setTextSize(25);
+        icon.setGravity(Gravity.CENTER);
+        icon.setTextColor(0xFFDAD3FF);
+        icon.setBackgroundResource(R.drawable.bg_v4_selected);
+        card.addView(icon, new LinearLayout.LayoutParams(uiDp(48), uiDp(48)));
+
+        TextView heading = new TextView(this);
+        heading.setText(title);
+        heading.setTextColor(0xFFF1EEFF);
+        heading.setTextSize(15);
+        heading.setTypeface(android.graphics.Typeface.DEFAULT, android.graphics.Typeface.BOLD);
+        LinearLayout.LayoutParams headingParams = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        headingParams.topMargin = uiDp(13);
+        card.addView(heading, headingParams);
+
+        TextView detail = new TextView(this);
+        detail.setText(subtitle);
+        detail.setTextColor(0xFF9CA7CE);
+        detail.setTextSize(11);
+        detail.setMaxLines(2);
+        detail.setEllipsize(android.text.TextUtils.TruncateAt.END);
+        LinearLayout.LayoutParams detailParams = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        detailParams.topMargin = uiDp(5);
+        card.addView(detail, detailParams);
+        return card;
+    }
+
     private void showContentHub() {
         openContentCategory = "";
         openModrinthCategory = "";
@@ -2741,71 +2871,84 @@ public class MainActivity extends Activity {
         modrinthRequestSequence++;
         if (contentScreenContent == null) return;
         contentScreenContent.removeAllViews();
-        addScreenIntro(contentScreenContent, "اكتشف ورتّب محتواك",
-                "اختار نوع المحتوى اللي عايز تديره. كل الملفات بتتحفظ داخل البروفايل الحالي.");
+        addScreenIntro(contentScreenContent, "مكتبة المحتوى",
+                "كل إضافاتك وملفاتك مرتبة حسب النوع ومحفوظة داخل البروفايل الحالي.");
+
         final String[] types = {"mods", "resourcepacks", "shaderpacks", "saves"};
         final String[] titles = {"المودات", "حزم الموارد", "الشيدرز", "العوالم والخرائط"};
         final String[] subtitles = {
-                "إضافات لعب متوافقة مع اللودر الحالي",
-                "خامات وأصوات وشكل جديد للعبة",
-                "إضاءة ومؤثرات بصرية للعوالم",
-                "عوالمك المحفوظة والخرائط الخاصة"
+                "إضافات Fabric وQuilt وإدارة نسخها",
+                "الخامات والأصوات ومظهر اللعبة",
+                "الإضاءة والمؤثرات البصرية",
+                "عوالمك المحفوظة والخرائط"
         };
-        final String[] glyphs = {"✦", "▧", "☼", "▦"};
+        final String[] glyphs = {"✦", "▧", "☼", "▣"};
+        LinearLayout row = null;
         for (int i = 0; i < types.length; i++) {
+            if (i % 2 == 0) {
+                row = new LinearLayout(this);
+                row.setOrientation(LinearLayout.HORIZONTAL);
+                row.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);
+                LinearLayout.LayoutParams rowParams = new LinearLayout.LayoutParams(
+                        LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+                rowParams.topMargin = uiDp(10);
+                contentScreenContent.addView(row, rowParams);
+            }
             final String type = types[i];
-            LinearLayout card = createLauncherPickerCard(glyphs[i], titles[i], subtitles[i]);
-            makeCardActionable(card, titles[i], subtitles[i],
-                    v -> showContentCategory(type));
-            LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(
-                    LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
-            params.topMargin = uiDp(9);
-            contentScreenContent.addView(card, params);
+            LinearLayout tile = createContentFeatureTile(glyphs[i], titles[i], subtitles[i]);
+            makeCardActionable(tile, titles[i], subtitles[i], v -> showContentCategory(type));
+            LinearLayout.LayoutParams tileParams = new LinearLayout.LayoutParams(
+                    0, uiDp(142), 1f);
+            if (i % 2 == 0) tileParams.leftMargin = uiDp(6);
+            else tileParams.rightMargin = uiDp(6);
+            row.addView(tile, tileParams);
         }
+
+        TextView toolsTitle = new TextView(this);
+        toolsTitle.setText("أدوات وتجهيزات");
+        toolsTitle.setTextColor(0xFFEAF6EE);
+        toolsTitle.setTextSize(15);
+        toolsTitle.setTypeface(android.graphics.Typeface.DEFAULT, android.graphics.Typeface.BOLD);
+        toolsTitle.setPadding(0, uiDp(20), 0, uiDp(5));
+        contentScreenContent.addView(toolsTitle);
+
         LinearLayout fabricCard = createLauncherPickerCard("F", "تثبيت Fabric",
-                "إضافة Fabric Loader لإصدار Minecraft المختار.");
-        makeCardActionable(fabricCard, "تثبيت Fabric", "لإعداد بروفايل Fabric.",
-                v -> installFabricForSelectedVersion());
-        LinearLayout.LayoutParams loaderParams = new LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
-        loaderParams.topMargin = uiDp(9);
-        contentScreenContent.addView(fabricCard, loaderParams);
+                "إضافة Fabric Loader إلى إصدار Minecraft المحدد.");
+        makeCardActionable(fabricCard, "تثبيت Fabric", "تثبيت اللودر", v -> installFabricForSelectedVersion());
+        contentScreenContent.addView(fabricCard);
 
         LinearLayout quiltCard = createLauncherPickerCard("Q", "تثبيت Quilt",
-                "إضافة Quilt Loader لإصدار Minecraft المختار.");
-        makeCardActionable(quiltCard, "تثبيت Quilt", "لإعداد بروفايل Quilt.",
-                v -> installQuiltForSelectedVersion());
+                "تجهيز Quilt Loader للبروفايل الحالي.");
+        makeCardActionable(quiltCard, "تثبيت Quilt", "تثبيت اللودر", v -> installQuiltForSelectedVersion());
         LinearLayout.LayoutParams quiltParams = new LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
         quiltParams.topMargin = uiDp(9);
         contentScreenContent.addView(quiltCard, quiltParams);
 
         LinearLayout cosmeticsCard = createLauncherPickerCard("✧", "السكنات والكابات",
-                "مكتبتك المحلية للسكنات والكابات مع إضافة ملفات PNG يدويًا.");
-        makeCardActionable(cosmeticsCard, "السكنات والكابات",
-                "إدارة المظاهر المحفوظة بعيدًا عن بروفايلات اللعبة.",
-                v -> {
-                    showLauncherPage(PAGE_LIBRARY);
-                    showCosmeticLibrary(CosmeticLibraryManager.SKINS);
-                });
+                "استيراد المظاهر ومعاينتها وإدارتها في مكتبتك.");
+        makeCardActionable(cosmeticsCard, "السكنات والكابات", "فتح مكتبة المظاهر", v -> {
+            showLauncherPage(PAGE_LIBRARY);
+            showCosmeticLibrary(CosmeticLibraryManager.SKINS);
+        });
         LinearLayout.LayoutParams cosmeticsParams = new LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
         cosmeticsParams.topMargin = uiDp(9);
         contentScreenContent.addView(cosmeticsCard, cosmeticsParams);
+
         TextView footer = new TextView(this);
         String profileSummary = "البروفايل الحالي: " + currentProfileDisplayName();
         try {
             String profileId = prefs.getString(PREF_INSTANCE_ID, "default");
             JSONObject metadata = instanceManager.getMetadata(profileId);
             String version = metadata.optString("minecraftVersion", "").trim();
-            String loader = currentProfileLoader();
             profileSummary += "  •  Minecraft " + (version.isEmpty() ? "غير محدد" : version)
-                    + "  •  " + loader;
+                    + "  •  " + currentProfileLoader();
         } catch (Exception ignored) { }
         footer.setText(profileSummary);
-        footer.setTextColor(0xFF80D99A);
+        footer.setTextColor(0xFF86D79C);
         footer.setTextSize(11);
-        footer.setPadding(0, uiDp(14), 0, 0);
+        footer.setPadding(0, uiDp(16), 0, 0);
         contentScreenContent.addView(footer);
     }
 
@@ -2827,6 +2970,7 @@ public class MainActivity extends Activity {
         java.util.Arrays.sort(files, (a, b) -> a.getName().compareToIgnoreCase(b.getName()));
         return files;
     }
+
 
     private void showContentCategory(String type) {
         openContentCategory = type == null ? "" : type;
@@ -3218,7 +3362,7 @@ public class MainActivity extends Activity {
         card.setGravity(Gravity.CENTER_VERTICAL);
         card.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);
         card.setPadding(uiDp(10), uiDp(10), uiDp(10), uiDp(10));
-        card.setBackgroundResource(R.drawable.bg_picker_card);
+        card.setBackgroundResource(R.drawable.bg_v4_card);
         card.setAlpha(busy ? 0.55f : 1.0f);
 
         String filename = item.getName();
@@ -3242,14 +3386,14 @@ public class MainActivity extends Activity {
         labels.setGravity(Gravity.CENTER_VERTICAL);
         TextView name = new TextView(this);
         name.setText(displayName);
-        name.setTextColor(0xFFF1F8F2);
+        name.setTextColor(0xFFF1EEFF);
         name.setTextSize(13);
         name.setTypeface(android.graphics.Typeface.DEFAULT, android.graphics.Typeface.BOLD);
         name.setMaxLines(2);
         name.setEllipsize(android.text.TextUtils.TruncateAt.END);
         TextView details = new TextView(this);
         details.setText(readableFileSize(item.length()) + " • PNG");
-        details.setTextColor(0xFF9FB5A4);
+        details.setTextColor(0xFF9CA7CE);
         details.setTextSize(11);
         labels.addView(name);
         LinearLayout.LayoutParams detailParams = new LinearLayout.LayoutParams(
@@ -3312,7 +3456,7 @@ public class MainActivity extends Activity {
                 LinearLayout.LayoutParams.MATCH_PARENT, uiDp(300)));
         TextView hint = new TextView(this);
         hint.setText("اسحب يمين وشمال وفوق وتحت للتدوير • قرّب وبعّد بإصبعين");
-        hint.setTextColor(0xFF9FB5A4);
+        hint.setTextColor(0xFF9CA7CE);
         hint.setTextSize(11);
         hint.setGravity(Gravity.CENTER);
         hint.setPadding(0, uiDp(8), 0, uiDp(4));
@@ -3414,7 +3558,7 @@ public class MainActivity extends Activity {
         queryInput.setTextDirection(View.TEXT_DIRECTION_FIRST_STRONG);
         queryInput.setHint("اكتب اسم المود أو الحزمة...");
         queryInput.setText(initialQuery == null ? "" : initialQuery);
-        queryInput.setTextColor(0xFFF1F8F2);
+        queryInput.setTextColor(0xFFF1EEFF);
         queryInput.setHintTextColor(0xFF819889);
         queryInput.setTextSize(14);
         queryInput.setPadding(uiDp(14), uiDp(10), uiDp(14), uiDp(10));
@@ -3784,7 +3928,7 @@ public class MainActivity extends Activity {
         query.setHint(CosmeticLibraryManager.SKINS.equals(category)
                 ? "ابحث عن سكن..." : "ابحث عن كاب...");
         query.setText(initialQuery == null ? "" : initialQuery);
-        query.setTextColor(0xFFF1F8F2);
+        query.setTextColor(0xFFF1EEFF);
         query.setHintTextColor(0xFF819889);
         query.setTextSize(14);
         query.setPadding(uiDp(14), uiDp(10), uiDp(14), uiDp(10));
@@ -3930,7 +4074,7 @@ public class MainActivity extends Activity {
                         row.setGravity(Gravity.CENTER_VERTICAL);
                         row.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);
                         row.setPadding(uiDp(10), uiDp(8), uiDp(10), uiDp(8));
-                        row.setBackgroundResource(R.drawable.bg_picker_card);
+                        row.setBackgroundResource(R.drawable.bg_v4_card);
 
                         Button download = createScreenButton("تنزيل", true,
                                 v -> downloadCosmeticFromCatalog(category, name, png, id));
@@ -3943,14 +4087,14 @@ public class MainActivity extends Activity {
                         labels.setOrientation(LinearLayout.VERTICAL);
                         TextView title = new TextView(this);
                         title.setText(name);
-                        title.setTextColor(0xFFF1F8F2);
+                        title.setTextColor(0xFFF1EEFF);
                         title.setTextSize(12);
                         title.setTypeface(android.graphics.Typeface.DEFAULT, android.graphics.Typeface.BOLD);
                         title.setMaxLines(2);
                         title.setEllipsize(android.text.TextUtils.TruncateAt.END);
                         TextView subtitle = new TextView(this);
                         subtitle.setText(detail);
-                        subtitle.setTextColor(0xFF9FB5A4);
+                        subtitle.setTextColor(0xFF9CA7CE);
                         subtitle.setTextSize(10);
                         labels.addView(title);
                         labels.addView(subtitle);
@@ -4242,7 +4386,7 @@ public class MainActivity extends Activity {
         card.setGravity(Gravity.CENTER_VERTICAL);
         card.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);
         card.setPadding(uiDp(10), uiDp(9), uiDp(10), uiDp(9));
-        card.setBackgroundResource(R.drawable.bg_picker_card);
+        card.setBackgroundResource(R.drawable.bg_v4_card);
 
         boolean enabled = !entry.getName().endsWith(".disabled");
         String baseName = contentEntryKey(entry);
@@ -4261,7 +4405,7 @@ public class MainActivity extends Activity {
         delete.setTextColor(0xFFFFC2C2);
         delete.setMinWidth(0);
         delete.setPadding(uiDp(5), 0, uiDp(5), 0);
-        delete.setBackgroundResource(R.drawable.bg_dashboard_tile_danger);
+        delete.setBackgroundResource(R.drawable.bg_v4_danger);
         LinearLayout.LayoutParams deleteParams = new LinearLayout.LayoutParams(uiDp(54), uiDp(42));
         deleteParams.setMargins(0, 0, uiDp(6), 0);
         card.addView(delete, deleteParams);
@@ -4283,14 +4427,14 @@ public class MainActivity extends Activity {
         labels.setGravity(Gravity.CENTER_VERTICAL);
         TextView name = new TextView(this);
         name.setText(displayName);
-        name.setTextColor(0xFFF1F8F2);
+        name.setTextColor(0xFFF1EEFF);
         name.setTextSize(12);
         name.setTypeface(android.graphics.Typeface.DEFAULT, android.graphics.Typeface.BOLD);
         name.setMaxLines(2);
         name.setEllipsize(android.text.TextUtils.TruncateAt.END);
         TextView size = new TextView(this);
         size.setText(detail);
-        size.setTextColor(0xFF9FB5A4);
+        size.setTextColor(0xFF9CA7CE);
         size.setTextSize(10);
         LinearLayout.LayoutParams sizeParams = new LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
@@ -6144,7 +6288,7 @@ public class MainActivity extends Activity {
             else loaderLabel = "لودر غير متحقق";
             tvLobbyRuntimeInfo.setText(loaderLabel + " • " + javaLabel);
         }
-        if(tvLobbyRam!=null)tvLobbyRam.setText(selectedProfileRamMb()+" MB");
+        if(tvLobbyRam!=null)tvLobbyRam.setText(currentAppRamLabel());
         if (ivLobbyLoader != null) {
             String loader = currentProfileLoader();
             if ("unknown".equals(loader)) loader = declaredProfileLoader();
@@ -6274,7 +6418,7 @@ public class MainActivity extends Activity {
                         + (active ? "  •  محدد دلوقتي" : "");
                 LinearLayout card = createLauncherPickerCard(
                         active ? "✓" : "▣", name, details);
-                if (active) card.setBackgroundResource(R.drawable.bg_dashboard_tile_accent);
+                if (active) card.setBackgroundResource(R.drawable.bg_v4_selected);
                 makeCardActionable(card, name, details, v -> {
                     prefs.edit().putString(PREF_INSTANCE_ID, id).apply();
                     applySelectedProfileSettingsToUi();
@@ -6325,7 +6469,7 @@ public class MainActivity extends Activity {
             for (int i = 0; i < titles.length; i++) {
                 final int action = i;
                 LinearLayout card = createLauncherPickerCard(glyphs[i], titles[i], subtitles[i]);
-                if (i == 3) card.setBackgroundResource(R.drawable.bg_dashboard_tile_danger);
+                if (i == 3) card.setBackgroundResource(R.drawable.bg_v4_danger);
                 makeCardActionable(card, titles[i], subtitles[i], v -> {
                     if (action == 0) editProfileMetadata(profileId);
                     else if (action == 1) promptInstanceName(true, profileId);
