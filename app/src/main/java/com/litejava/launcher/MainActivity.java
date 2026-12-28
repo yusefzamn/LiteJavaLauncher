@@ -2941,6 +2941,26 @@ public class MainActivity extends Activity {
         contentScreenContent.addView(footer);
     }
 
+    private File[] listProfileContent(String type, File directory) {
+        File[] files = directory.listFiles(file -> {
+            if (file == null) return false;
+            try {
+                if (!file.getAbsoluteFile().equals(file.getCanonicalFile())) return false;
+            } catch (IOException error) {
+                return false;
+            }
+            String name = file.getName().toLowerCase(Locale.ROOT);
+            if ("saves".equals(type)) return file.isDirectory() && new File(file, "level.dat").isFile();
+            if ("mods".equals(type)) return file.isFile()
+                    && (name.endsWith(".jar") || name.endsWith(".jar.disabled"));
+            return file.isFile() && (name.endsWith(".zip") || name.endsWith(".zip.disabled"));
+        });
+        if (files == null) return new File[0];
+        java.util.Arrays.sort(files, (a, b) -> a.getName().compareToIgnoreCase(b.getName()));
+        return files;
+    }
+
+
     private void showContentCategory(String type) {
         openContentCategory = type == null ? "" : type;
         openModrinthCategory = "";
