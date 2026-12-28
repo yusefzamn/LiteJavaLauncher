@@ -140,7 +140,8 @@ public class MainActivity extends Activity {
 
     private TextView tvDeviceInfo, tvJavaStatus, tvPlayStatus, tvRamValue, tvConfigSummary, tvLogs;
     private TextView tvDashboardProfile, tvDashboardVersion, tvDashboardRam, tvDashboardJava;
-    private LinearLayout pageHome, pageProfiles, pageContent, pageSettings, pageLibrary;
+    private LinearLayout pageHome, pageProfiles, pageContent, pageSettings, pageLibrary, pageAccounts;
+    private LinearLayout offlineAccountsList;
     private LinearLayout profileScreenContent, contentScreenContent, libraryScreenContent;
     private TextView tvProfilesPageTitle, tvProfilesPageSubtitle;
     private TextView tvContentPageTitle, tvContentPageSubtitle;
@@ -150,6 +151,7 @@ public class MainActivity extends Activity {
     private static final int PAGE_CONTENT = 2;
     private static final int PAGE_SETTINGS = 3;
     private static final int PAGE_LIBRARY = 4;
+    private static final int PAGE_ACCOUNTS = 5;
     private static final int REQ_ADD_COSMETIC = 710;
     private int currentPage = PAGE_HOME;
     private String openProfileActionsId = "";
@@ -280,8 +282,7 @@ public class MainActivity extends Activity {
         setupPresets();
         setupAccount();
         setupActions();
-        setupLobbyPlayerPreview();
-        setupLobbyVisualSettings();
+        setupV3Home();
         setupJavaManager();
         applySelectedProfileSettingsToUi();
 
@@ -340,6 +341,70 @@ public class MainActivity extends Activity {
             });
         });
         loadVersions();
+    }
+
+
+    /** Native low-overhead home screen. The full-screen GL lobby is intentionally not started. */
+    private void setupV3Home() {
+        if (lobbyPlayerContainer != null) {
+            lobbyPlayerContainer.removeAllViews();
+            lobbyPlayerContainer.setVisibility(View.GONE);
+        }
+        String player = prefs.getString(PREF_SELECTED_OFFLINE_ACCOUNT, "Player").trim();
+        if (player.isEmpty()) player = "Player";
+        if (tvLobbyPlayerName != null) {
+            tvLobbyPlayerName.setText(player);
+            tvLobbyPlayerName.setVisibility(View.VISIBLE);
+        }
+        if (tvLobbyGreeting != null) tvLobbyGreeting.setText("عالمك يبدأ من هنا");
+        if (tvLobbyWelcome != null) {
+            tvLobbyWelcome.setText("إدارة حساباتك وموداتك وإصداراتك من مساحة واحدة.");
+        }
+        if (tvLobbyBuild != null) {
+            tvLobbyBuild.setText("LITEJAVA  /  NATIVE JAVA LAUNCHER  /  V3");
+        }
+        if (btnLobbyPlay != null) btnLobbyPlay.setText("▶  تشغيل Minecraft");
+        if (btnLobbyDownload != null) btnLobbyDownload.setText("تجهيز وتشغيل");
+        if (btnLobbyProfile != null) btnLobbyProfile.setText("إدارة البروفايلات");
+    }
+
+    /** Renders saved Offline identities as selectable native cards. */
+    private void showOfflineAccountsScreen() {
+        if (offlineAccountsList == null || prefs == null) return;
+        if (offlineAccounts.isEmpty()) loadOfflineAccounts();
+        offlineAccountsList.removeAllViews();
+        String selected = prefs.getString(PREF_SELECTED_OFFLINE_ACCOUNT, "Player");
+        TextView count = new TextView(this);
+        count.setText(offlineAccounts.size() + " حساب محفوظ • الوضع Offline");
+        count.setTextColor(0xFF8BDDA3);
+        count.setTextSize(11);
+        count.setPadding(0, uiDp(2), 0, uiDp(8));
+        offlineAccountsList.addView(count);
+        for (String accountName : offlineAccounts) {
+            final String name = accountName;
+            boolean active = name.equals(selected);
+            LinearLayout card = createLauncherPickerCard(
+                    active ? "✓" : "♙",
+                    name,
+                    active ? "الحساب النشط حاليًا • Offline" : "حساب Offline محفوظ • اضغط للتبديل");
+            if (active) card.setBackgroundResource(R.drawable.bg_dashboard_tile_accent);
+            makeCardActionable(card, name, "تحديد حساب Offline", v -> {
+                if (!offlineAccounts.contains(name)) return;
+                prefs.edit().putString(PREF_SELECTED_OFFLINE_ACCOUNT, name)
+                        .putString(PREF_PLAYER, name).apply();
+                bindingOfflineAccount = true;
+                if (offlinePlayerName != null) offlinePlayerName.setText(name);
+                refreshOfflineAccountPicker();
+                bindingOfflineAccount = false;
+                updateProfileDockSummary();
+                appendLog("INFO", "تم اختيار حساب Offline: " + name);
+                showOfflineAccountsScreen();
+            });
+            LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+            params.bottomMargin = uiDp(9);
+            offlineAccountsList.addView(card, params);
+        }
     }
 
     private boolean hasStoragePermissions() {
@@ -457,6 +522,8 @@ public class MainActivity extends Activity {
         pageContent = findViewById(R.id.pageContent);
         pageSettings = findViewById(R.id.pageSettings);
         pageLibrary = findViewById(R.id.pageLibrary);
+        pageAccounts = findViewById(R.id.pageAccounts);
+        offlineAccountsList = findViewById(R.id.offlineAccountsList);
         lobbyPlayerContainer = findViewById(R.id.lobbyPlayerContainer);
         lobbyMissingFilesBanner = findViewById(R.id.lobbyMissingFilesBanner);
         lobbyBannerProgress = findViewById(R.id.lobbyBannerProgress);
@@ -1425,8 +1492,8 @@ public class MainActivity extends Activity {
         });
         navSettings.setOnClickListener(v -> showLauncherPage(PAGE_SETTINGS));
         if (navAccounts != null) navAccounts.setOnClickListener(v -> {
-            selectNavigation(navAccounts);
-            showOfflineAccountsDialog();
+            showLauncherPage(PAGE_ACCOUNTS);
+            showOfflineAccountsScreen();
         });
         if (tvDockProfile != null) tvDockProfile.setOnClickListener(v -> showProfileQuickPicker());
         if (btnDockProfilePicker != null) btnDockProfilePicker.setOnClickListener(v -> showVersionManagerDialog());
@@ -1436,7 +1503,10 @@ public class MainActivity extends Activity {
         }
         if (btnLobbyPlay != null) btnLobbyPlay.setOnClickListener(v -> playSelected());
         if (btnLobbyDownload != null) btnLobbyDownload.setOnClickListener(v -> playSelected());
-        if (btnLobbyProfile != null) btnLobbyProfile.setOnClickListener(v -> showProfileQuickPicker());
+        if (btnLobbyProfile != null) btnLobbyProfile.setOnClickListener(v -> {
+            showLauncherPage(PAGE_PROFILES);
+            showInstanceManager();
+        });
         if (btnLobbyVersionPicker != null) btnLobbyVersionPicker.setOnClickListener(v -> showVersionManagerDialog());
         navAccounts.setContentDescription("فتح حسابات Offline والتبديل بينها");
         btnContentHub.setOnClickListener(v -> {
@@ -2332,9 +2402,11 @@ public class MainActivity extends Activity {
         pageContent.setVisibility(page == PAGE_CONTENT ? View.VISIBLE : View.GONE);
         pageSettings.setVisibility(page == PAGE_SETTINGS ? View.VISIBLE : View.GONE);
         pageLibrary.setVisibility(page == PAGE_LIBRARY ? View.VISIBLE : View.GONE);
+        if (pageAccounts != null) pageAccounts.setVisibility(page == PAGE_ACCOUNTS ? View.VISIBLE : View.GONE);
         if (profileDock != null) profileDock.setVisibility(View.GONE);
         TextView selected = page == PAGE_HOME || page == PAGE_PROFILES ? navHome
-                : page == PAGE_CONTENT || page == PAGE_LIBRARY ? navContent : navSettings;
+                : page == PAGE_CONTENT || page == PAGE_LIBRARY ? navContent
+                : page == PAGE_ACCOUNTS ? navAccounts : navSettings;
         selectNavigation(selected);
         if (mainScroll != null) {
             mainScroll.setVerticalScrollBarEnabled(page != PAGE_HOME);
