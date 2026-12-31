@@ -526,15 +526,15 @@ public class MainActivity extends Activity {
 
         TextView title = new TextView(this);
         title.setText("مشهد الردهة ثلاثي الأبعاد");
-        title.setTextColor(0xFF8AE9AD);
+        title.setTextColor(0xFFFFD070);
         title.setTextSize(14);
         title.setTypeface(android.graphics.Typeface.DEFAULT, android.graphics.Typeface.BOLD);
         card.addView(title);
 
         CheckBox effects = new CheckBox(this);
         effects.setText("تأثيرات خفيفة (اليراعات)");
-        effects.setTextColor(0xFFE5F2E9);
-        effects.setButtonTintList(android.content.res.ColorStateList.valueOf(0xFF8AE9AD));
+        effects.setTextColor(0xFFEFEAFF);
+        effects.setButtonTintList(android.content.res.ColorStateList.valueOf(0xFFFFD070));
         effects.setChecked(prefs.getBoolean(PREF_LOBBY_EFFECTS, true));
         card.addView(effects);
         effects.setOnCheckedChangeListener((button, checked) -> {
@@ -544,8 +544,8 @@ public class MainActivity extends Activity {
 
         CheckBox shadows = new CheckBox(this);
         shadows.setText("ظل المنصة (قد يقلل الأداء)");
-        shadows.setTextColor(0xFFE5F2E9);
-        shadows.setButtonTintList(android.content.res.ColorStateList.valueOf(0xFF8AE9AD));
+        shadows.setTextColor(0xFFEFEAFF);
+        shadows.setButtonTintList(android.content.res.ColorStateList.valueOf(0xFFFFD070));
         shadows.setChecked(prefs.getBoolean(PREF_LOBBY_SHADOWS, false));
         card.addView(shadows);
         shadows.setOnCheckedChangeListener((button, checked) -> {
@@ -555,7 +555,7 @@ public class MainActivity extends Activity {
 
         TextView note = new TextView(this);
         note.setText("المشهد محدود إلى 30 إطارًا في الثانية، ويخفّف اليراعات تلقائيًا عند بطء الإطارات.");
-        note.setTextColor(0xFF91AA99);
+        note.setTextColor(0xFF9C95C2);
         note.setTextSize(10);
         card.addView(note);
     }
@@ -604,70 +604,78 @@ public class MainActivity extends Activity {
         Bitmap bitmap = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888);
         android.graphics.Canvas canvas = new android.graphics.Canvas(bitmap);
         android.graphics.Paint paint = new android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG);
-        int[] accents = {0xFF8AF0B0, 0xFFC39BFF, 0xFF91DFFF, 0xFFFFC878};
+        int[] accents = {0xFF7FE8C2, 0xFFC0A2FF, 0xFF7CD4FF, 0xFFFFCF6B};
         int accent = accents[Math.max(0, Math.min(3, index))];
 
-        // Opaque slate/indigo face so the cards remain readable against the bright sunset.
+        // Deep indigo glass card with the accent hue of this station.
         paint.setShader(new android.graphics.LinearGradient(0, 0, width, height,
-                new int[] {0xFF526985, 0xFF30445F, 0xFF3D4169},
+                new int[] {0xFF2E2664, 0xFF1C1844, 0xFF14112C},
                 null, android.graphics.Shader.TileMode.CLAMP));
         canvas.drawRoundRect(new android.graphics.RectF(3, 3, width - 3, height - 3),
-                22, 22, paint);
+                26, 26, paint);
         paint.setShader(null);
 
-        paint.setStyle(android.graphics.Paint.Style.FILL);
-        paint.setColor(0x663A244E);
-        canvas.drawRoundRect(new android.graphics.RectF(12, 12, width - 12, 76),
-                15, 15, paint);
+        // Soft top highlight for a glass sheen.
+        paint.setColor(0x1FFFFFFF);
+        canvas.drawRoundRect(new android.graphics.RectF(12, 12, width - 12, 92), 20, 20, paint);
+
+        // Accent icon disc.
         paint.setColor(accent);
-        canvas.drawCircle(width / 2f, 43f, 25f, paint);
-        paint.setColor(0xFF24334A);
+        canvas.drawCircle(width / 2f, 48f, 25f, paint);
+        paint.setColor(0xFF140F28);
         paint.setTypeface(android.graphics.Typeface.create("sans-serif", android.graphics.Typeface.BOLD));
         paint.setTextAlign(android.graphics.Paint.Align.CENTER);
         paint.setTextSize(29f);
         String[] glyphs = {"M", "S", "R", "W"};
-        canvas.drawText(glyphs[Math.max(0, Math.min(3, index))], width / 2f, 53f, paint);
+        canvas.drawText(glyphs[Math.max(0, Math.min(3, index))], width / 2f, 58f, paint);
 
+        // Accent outline.
         paint.setColor(accent);
         paint.setStyle(android.graphics.Paint.Style.STROKE);
-        paint.setStrokeWidth(5f);
+        paint.setStrokeWidth(4f);
         canvas.drawRoundRect(new android.graphics.RectF(4, 4, width - 4, height - 4),
-                20, 20, paint);
+                24, 24, paint);
         paint.setStyle(android.graphics.Paint.Style.FILL);
+
         paint.setTypeface(android.graphics.Typeface.create("sans-serif", android.graphics.Typeface.BOLD));
         paint.setTextAlign(android.graphics.Paint.Align.CENTER);
         paint.setColor(0xFFFFFFFF);
-        paint.setTextSize(english.length() > 12 ? 20f : 26f);
-        canvas.drawText(english, width / 2f, 105f, paint);
-        paint.setTextSize(21f);
-        paint.setColor(0xFFE9E2FF);
-        canvas.drawText(arabic, width / 2f, 133f, paint);
-        paint.setTextSize(18f);
-        paint.setColor(0xFFFFFFFF);
-        canvas.drawText("عدد العناصر: " + entries.length, width / 2f, 159f, paint);
+        paint.setTextSize(english.length() > 12 ? 21f : 27f);
+        canvas.drawText(english, width / 2f, 112f, paint);
+        paint.setTextSize(20f);
+        paint.setColor(0xFFD8D0FF);
+        canvas.drawText(arabic, width / 2f, 139f, paint);
+
+        // Count chip.
+        paint.setColor(0x331B1740);
+        canvas.drawRoundRect(new android.graphics.RectF(width / 2f - 70f, 149f, width / 2f + 70f, 179f),
+                15, 15, paint);
+        paint.setColor(0x99FFFFFF);
+        paint.setStyle(android.graphics.Paint.Style.STROKE);
+        paint.setStrokeWidth(2f);
+        canvas.drawRoundRect(new android.graphics.RectF(width / 2f - 70f, 149f, width / 2f + 70f, 179f),
+                15, 15, paint);
+        paint.setStyle(android.graphics.Paint.Style.FILL);
+        paint.setColor(accent);
+        paint.setTextSize(16f);
+        canvas.drawText("عدد العناصر: " + entries.length, width / 2f, 170f, paint);
 
         paint.setTextAlign(android.graphics.Paint.Align.LEFT);
-        paint.setTextSize(12f);
+        paint.setTextSize(13f);
         paint.setTypeface(android.graphics.Typeface.create("sans-serif", android.graphics.Typeface.NORMAL));
-        paint.setColor(0xFFE0EAF7);
+        paint.setColor(0xFFB9B2DC);
         if (entries.length == 0) {
-            canvas.drawText("لا توجد ملفات في هذا القسم", 17f, 194f, paint);
+            canvas.drawText("لا توجد ملفات في هذا القسم", 17f, 202f, paint);
         } else {
             String first = entries[0].getName();
             while (paint.measureText(first) > width - 34 && first.length() > 8) {
                 first = first.substring(0, first.length() - 4) + "...";
             }
-            canvas.drawText(first, 17f, 190f, paint);
-            if (entries.length > 1) {
-                String second = entries[1].getName();
-                while (paint.measureText(second) > width - 34 && second.length() > 8) {
-                    second = second.substring(0, second.length() - 4) + "...";
-                }
-                canvas.drawText(second, 17f, 208f, paint);
-            }
+            canvas.drawText(first, 17f, 202f, paint);
         }
         return bitmap;
     }
+
 
 
     private String launcherVersionName() {
@@ -1191,7 +1199,7 @@ public class MainActivity extends Activity {
 
         TextView accountModeHint = new TextView(this);
         accountModeHint.setText("تسجيل Microsoft لسه مش متاح. تقدر تستخدم أكتر من حساب Offline وتبدّل بينهم.");
-        accountModeHint.setTextColor(0xFF91AA99);
+        accountModeHint.setTextColor(0xFF9C95C2);
         accountModeHint.setTextSize(11);
         accountModeHint.setPadding(0, uiDp(6), 0, uiDp(2));
         ((LinearLayout) offlinePlayerName.getParent()).addView(accountModeHint,
@@ -1200,7 +1208,7 @@ public class MainActivity extends Activity {
         LinearLayout accountCard = (LinearLayout) offlinePlayerName.getParent();
         TextView accountLabel = new TextView(this);
         accountLabel.setText("الحسابات المحفوظة");
-        accountLabel.setTextColor(android.graphics.Color.rgb(138, 233, 173));
+        accountLabel.setTextColor(android.graphics.Color.rgb(255, 208, 112));
         accountLabel.setTextSize(13);
         accountLabel.setPadding(0, uiDp(14), 0, uiDp(5));
         accountCard.addView(accountLabel);
@@ -1466,11 +1474,11 @@ public class MainActivity extends Activity {
             loader = metadata.optString("loader", "vanilla").toLowerCase(Locale.ROOT);
         } catch (Exception ignored) { }
         switch (loader) {
-            case "fabric": return 0xFF36E69A;
-            case "forge": return 0xFF37C7FF;
-            case "neoforge": return 0xFFFF963D;
-            case "quilt": return 0xFFB78CFF;
-            default: return 0xFF9DB8A5;
+            case "fabric": return 0xFF7FE8C2;
+            case "forge": return 0xFF7CD4FF;
+            case "neoforge": return 0xFFFFB067;
+            case "quilt": return 0xFFC0A2FF;
+            default: return 0xFFB7B0E0;
         }
     }
 
@@ -1501,7 +1509,7 @@ public class MainActivity extends Activity {
             playBackground.setCornerRadius(uiDp(17));
             playBackground.setStroke(uiDp(1), 0x66FFFFFF);
             btnPlay.setBackground(playBackground);
-            btnPlay.setTextColor(0xFF07150D);
+            btnPlay.setTextColor(0xFF2A1606);
             btnPlay.setText("▶  تشغيل اللعبة");
         }
         if (btnDockProfilePicker != null) btnDockProfilePicker.setTextColor(accent);
@@ -1666,7 +1674,7 @@ public class MainActivity extends Activity {
         row.addView(icon, iconParams);
         TextView text = new TextView(this);
         text.setText(label == null ? "" : label);
-        text.setTextColor(0xFFEAF5ED);
+        text.setTextColor(0xFFEFEAFF);
         text.setTextSize(12);
         text.setMaxLines(1);
         text.setEllipsize(android.text.TextUtils.TruncateAt.END);
@@ -1735,7 +1743,7 @@ public class MainActivity extends Activity {
 
         TextView installedTitle = new TextView(this);
         installedTitle.setText("الإصدارات المثبتة على الجهاز");
-        installedTitle.setTextColor(0xFFB9D4C1);
+        installedTitle.setTextColor(0xFFB9B2DC);
         installedTitle.setTextSize(13);
         form.addView(installedTitle);
         Spinner installedSpinner = new Spinner(this);
@@ -1760,7 +1768,7 @@ public class MainActivity extends Activity {
         if (installed.isEmpty()) {
             TextView emptyInstalled = new TextView(this);
             emptyInstalled.setText("لسه مفيش إصدارات مثبتة متاحة.");
-            emptyInstalled.setTextColor(0xFF91AA99);
+            emptyInstalled.setTextColor(0xFF9C95C2);
             emptyInstalled.setTextSize(11);
             emptyInstalled.setPadding(0, uiDp(6), 0, uiDp(4));
             form.addView(emptyInstalled);
@@ -1769,7 +1777,7 @@ public class MainActivity extends Activity {
 
         TextView releaseTitle = new TextView(this);
         releaseTitle.setText("تثبيت إصدار جديد • من الأحدث للأقدم");
-        releaseTitle.setTextColor(0xFFB9D4C1);
+        releaseTitle.setTextColor(0xFFB9B2DC);
         releaseTitle.setTextSize(13);
         form.addView(releaseTitle);
         Spinner releaseSpinner = new Spinner(this);
@@ -1786,7 +1794,7 @@ public class MainActivity extends Activity {
 
         TextView experimentalTitle = new TextView(this);
         experimentalTitle.setText("الإصدارات التجريبية");
-        experimentalTitle.setTextColor(0xFFB9D4C1);
+        experimentalTitle.setTextColor(0xFFB9B2DC);
         experimentalTitle.setTextSize(13);
         form.addView(experimentalTitle);
         Spinner experimentalSpinner = new Spinner(this);
@@ -1926,12 +1934,12 @@ public class MainActivity extends Activity {
                 labels.setOrientation(LinearLayout.VERTICAL);
                 TextView title = new TextView(this);
                 title.setText((id.equals(selected) ? "✓  " : "") + name);
-                title.setTextColor(0xFFF1F8F2);
+                title.setTextColor(0xFFF7F4FF);
                 title.setTextSize(13);
                 title.setTypeface(android.graphics.Typeface.DEFAULT, android.graphics.Typeface.BOLD);
                 TextView sub = new TextView(this);
                 sub.setText(version + "  •  " + loader);
-                sub.setTextColor(0xFF9FB5A4);
+                sub.setTextColor(0xFFA7A0CC);
                 sub.setTextSize(10);
                 labels.addView(title);
                 labels.addView(sub);
@@ -2036,14 +2044,14 @@ public class MainActivity extends Activity {
         name.setSingleLine(true);
         name.setHint("اسم البروفايل");
         name.setTextColor(0xFFFFFFFF);
-        name.setHintTextColor(0xFF829989);
+        name.setHintTextColor(0xFF7E77A8);
         form.addView(name, new LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT, uiDp(48)));
 
         final String[] selectedVersionId = {profileString("minecraftVersion", "")};
         TextView installedLabel = new TextView(this);
         installedLabel.setText("الإصدارات المثبتة على الجهاز");
-        installedLabel.setTextColor(0xFFB9D4C1);
+        installedLabel.setTextColor(0xFFB9B2DC);
         installedLabel.setTextSize(12);
         installedLabel.setPadding(0, uiDp(10), 0, uiDp(3));
         form.addView(installedLabel);
@@ -2062,7 +2070,7 @@ public class MainActivity extends Activity {
 
         TextView newVersionLabel = new TextView(this);
         newVersionLabel.setText("تثبيت إصدار جديد");
-        newVersionLabel.setTextColor(0xFFB9D4C1);
+        newVersionLabel.setTextColor(0xFFB9B2DC);
         newVersionLabel.setTextSize(12);
         newVersionLabel.setPadding(0, uiDp(12), 0, uiDp(3));
         form.addView(newVersionLabel);
@@ -2097,7 +2105,7 @@ public class MainActivity extends Activity {
 
         TextView experimentalLabel = new TextView(this);
         experimentalLabel.setText("الإصدارات التجريبية");
-        experimentalLabel.setTextColor(0xFFB9D4C1);
+        experimentalLabel.setTextColor(0xFFB9B2DC);
         experimentalLabel.setTextSize(12);
         form.addView(experimentalLabel);
         List<MinecraftInstaller.VersionInfo> experimental = new ArrayList<>();
@@ -2128,7 +2136,7 @@ public class MainActivity extends Activity {
 
         TextView loaderTitle = new TextView(this);
         loaderTitle.setText("نوع الإصدار");
-        loaderTitle.setTextColor(0xFFB9D4C1);
+        loaderTitle.setTextColor(0xFFB9B2DC);
         loaderTitle.setTextSize(12);
         loaderTitle.setPadding(0, uiDp(12), 0, uiDp(3));
         form.addView(loaderTitle);
@@ -2153,13 +2161,13 @@ public class MainActivity extends Activity {
 
         TextView pathLabel = new TextView(this);
         pathLabel.setText("مسار العزل المستقل");
-        pathLabel.setTextColor(0xFFB9D4C1);
+        pathLabel.setTextColor(0xFFB9B2DC);
         pathLabel.setTextSize(12);
         pathLabel.setPadding(0, uiDp(10), 0, uiDp(3));
         form.addView(pathLabel);
         TextView pathPreview = new TextView(this);
         pathPreview.setTextDirection(View.TEXT_DIRECTION_LTR);
-        pathPreview.setTextColor(0xFF7FE2A5);
+        pathPreview.setTextColor(0xFF7FE8C2);
         pathPreview.setTextSize(10);
         pathPreview.setPadding(uiDp(10), uiDp(9), uiDp(10), uiDp(9));
         pathPreview.setBackgroundResource(R.drawable.bg_input_minecraft);
@@ -2180,7 +2188,7 @@ public class MainActivity extends Activity {
 
         TextView note = new TextView(this);
         note.setText("كل بروفايل له مجلدات مستقلة. ظهور Forge أو NeoForge في القائمة لا يعني أن تشغيله مدعوم بعد.");
-        note.setTextColor(0xFF8EA997);
+        note.setTextColor(0xFF918AB6);
         note.setTextSize(10);
         note.setPadding(0, uiDp(8), 0, 0);
         form.addView(note);
@@ -2248,7 +2256,7 @@ public class MainActivity extends Activity {
             panel.setPadding(pad, uiDp(6), pad, uiDp(4));
             TextView pathTitle = new TextView(this);
             pathTitle.setText("مسار العزل المستقل");
-            pathTitle.setTextColor(0xFFB9D4C1);
+            pathTitle.setTextColor(0xFFB9B2DC);
             pathTitle.setTextSize(12);
             panel.addView(pathTitle);
             TextView pathValue = new TextView(this);
@@ -2268,7 +2276,7 @@ public class MainActivity extends Activity {
                 TextView row = new TextView(this);
                 row.setText("▣  " + folder + "   •   " + count + " عنصر");
                 row.setTextDirection(View.TEXT_DIRECTION_LTR);
-                row.setTextColor(0xFFE5F2E9);
+                row.setTextColor(0xFFEFEAFF);
                 row.setTextSize(11);
                 row.setPadding(uiDp(10), uiDp(8), uiDp(10), uiDp(8));
                 row.setBackgroundResource(R.drawable.bg_dashboard_tile);
@@ -2338,7 +2346,7 @@ public class MainActivity extends Activity {
         selectNavigation(selected);
         if (mainScroll != null) {
             mainScroll.setVerticalScrollBarEnabled(page != PAGE_HOME);
-            mainScroll.setBackgroundColor(page == PAGE_HOME ? 0x00000000 : 0xFF080E0B);
+            mainScroll.setBackgroundColor(page == PAGE_HOME ? 0x00000000 : 0xFF0A0818);
             mainScroll.smoothScrollTo(0, 0);
         }
         if (page == PAGE_HOME && lobbyPlayerPreview != null) {
@@ -2369,7 +2377,7 @@ public class MainActivity extends Activity {
         button.setAllCaps(false);
         button.setTextSize(12);
         button.setTypeface(android.graphics.Typeface.DEFAULT, android.graphics.Typeface.BOLD);
-        button.setTextColor(primary ? 0xFF07150D : 0xFFC6E8CF);
+        button.setTextColor(primary ? 0xFF2A1606 : 0xFFD6CEFF);
         button.setBackgroundResource(primary ? R.drawable.bg_btn_play : R.drawable.bg_btn_secondary);
         button.setMinHeight(uiDp(48));
         button.setPadding(uiDp(10), uiDp(6), uiDp(10), uiDp(6));
@@ -2397,9 +2405,9 @@ public class MainActivity extends Activity {
             } else {
                 tab.setBackgroundResource(R.drawable.bg_nav_idle);
             }
-            tab.setTextColor(active ? accent : 0xFF9EB5A5);
+            tab.setTextColor(active ? accent : 0xFFA7A0CC);
             Drawable[] icons = tab.getCompoundDrawables();
-            if (icons[1] != null) icons[1].setTint(active ? accent : 0xFF789281);
+            if (icons[1] != null) icons[1].setTint(active ? accent : 0xFF7E77A8);
             tab.setAlpha(active ? 1.0f : 0.88f);
             tab.setSelected(active);
         }
@@ -2677,7 +2685,7 @@ public class MainActivity extends Activity {
         icon.setText(glyph);
         icon.setTextSize(24);
         icon.setGravity(Gravity.CENTER);
-        icon.setTextColor(0xFFD5F5DF);
+        icon.setTextColor(0xFFE2DCFF);
         icon.setBackgroundResource(R.drawable.bg_nav_selected);
         LinearLayout.LayoutParams iconParams =
                 new LinearLayout.LayoutParams(uiDp(48), uiDp(48));
@@ -2689,12 +2697,12 @@ public class MainActivity extends Activity {
         labels.setGravity(Gravity.CENTER_VERTICAL);
         TextView heading = new TextView(this);
         heading.setText(title);
-        heading.setTextColor(0xFFF1F8F2);
+        heading.setTextColor(0xFFF7F4FF);
         heading.setTextSize(14);
         heading.setTypeface(android.graphics.Typeface.DEFAULT, android.graphics.Typeface.BOLD);
         TextView detail = new TextView(this);
         detail.setText(subtitle);
-        detail.setTextColor(0xFF9FB5A4);
+        detail.setTextColor(0xFFA7A0CC);
         detail.setTextSize(11);
         detail.setMaxLines(2);
         detail.setEllipsize(android.text.TextUtils.TruncateAt.END);
@@ -2803,7 +2811,7 @@ public class MainActivity extends Activity {
                     + "  •  " + loader;
         } catch (Exception ignored) { }
         footer.setText(profileSummary);
-        footer.setTextColor(0xFF80D99A);
+        footer.setTextColor(0xFF7FE8C2);
         footer.setTextSize(11);
         footer.setPadding(0, uiDp(14), 0, 0);
         contentScreenContent.addView(footer);
@@ -2857,7 +2865,7 @@ public class MainActivity extends Activity {
                 TextView loaderHint = new TextView(this);
                 loaderHint.setText("تثبيت المودات متاح مع Fabric وQuilt بس. اللودر الحالي: "
                         + currentProfileLoader() + ".");
-                loaderHint.setTextColor(0xFFFFC982);
+                loaderHint.setTextColor(0xFFFFC97A);
                 loaderHint.setTextSize(12);
                 loaderHint.setPadding(uiDp(2), uiDp(8), uiDp(2), uiDp(10));
                 contentScreenContent.addView(loaderHint);
@@ -2885,7 +2893,7 @@ public class MainActivity extends Activity {
             contentScreenContent.addView(add);
             TextView location = new TextView(this);
             location.setText(directory.getAbsolutePath());
-            location.setTextColor(0xFF789382);
+            location.setTextColor(0xFF7E77A8);
             location.setTextSize(10);
             location.setPadding(0, uiDp(10), 0, uiDp(12));
             contentScreenContent.addView(location);
@@ -3183,7 +3191,7 @@ public class MainActivity extends Activity {
             hint.setText(CosmeticLibraryManager.SKINS.equals(type)
                     ? "المقاسات المدعومة: 64×64 أو 64×32 ومضاعفاتها. الحد الأقصى 8 ميجابايت."
                     : "المقاس المدعوم: 64×32 ومضاعفاته. الحد الأقصى 8 ميجابايت.");
-            hint.setTextColor(0xFF91AA99);
+            hint.setTextColor(0xFF9C95C2);
             hint.setTextSize(11);
             hint.setPadding(0, uiDp(9), 0, uiDp(12));
             libraryScreenContent.addView(hint);
@@ -3198,7 +3206,7 @@ public class MainActivity extends Activity {
 
             TextView count = new TextView(this);
             count.setText(items.size() + " عنصر محفوظ");
-            count.setTextColor(0xFF80D99A);
+            count.setTextColor(0xFF7FE8C2);
             count.setTextSize(12);
             count.setPadding(0, 0, 0, uiDp(8));
             libraryScreenContent.addView(count);
@@ -3227,7 +3235,7 @@ public class MainActivity extends Activity {
         boolean cape = CosmeticLibraryManager.CAPES.equals(type);
 
         Button delete = createScreenButton("حذف", false, v -> confirmCosmeticDelete(type, item));
-        delete.setTextColor(0xFFFFB5B5);
+        delete.setTextColor(0xFFFF9AA6);
         LinearLayout.LayoutParams deleteParams = new LinearLayout.LayoutParams(uiDp(58), uiDp(42));
         deleteParams.setMargins(0, 0, uiDp(6), 0);
         card.addView(delete, deleteParams);
@@ -3242,14 +3250,14 @@ public class MainActivity extends Activity {
         labels.setGravity(Gravity.CENTER_VERTICAL);
         TextView name = new TextView(this);
         name.setText(displayName);
-        name.setTextColor(0xFFF1F8F2);
+        name.setTextColor(0xFFF7F4FF);
         name.setTextSize(13);
         name.setTypeface(android.graphics.Typeface.DEFAULT, android.graphics.Typeface.BOLD);
         name.setMaxLines(2);
         name.setEllipsize(android.text.TextUtils.TruncateAt.END);
         TextView details = new TextView(this);
         details.setText(readableFileSize(item.length()) + " • PNG");
-        details.setTextColor(0xFF9FB5A4);
+        details.setTextColor(0xFFA7A0CC);
         details.setTextSize(11);
         labels.addView(name);
         LinearLayout.LayoutParams detailParams = new LinearLayout.LayoutParams(
@@ -3312,7 +3320,7 @@ public class MainActivity extends Activity {
                 LinearLayout.LayoutParams.MATCH_PARENT, uiDp(300)));
         TextView hint = new TextView(this);
         hint.setText("اسحب يمين وشمال وفوق وتحت للتدوير • قرّب وبعّد بإصبعين");
-        hint.setTextColor(0xFF9FB5A4);
+        hint.setTextColor(0xFFA7A0CC);
         hint.setTextSize(11);
         hint.setGravity(Gravity.CENTER);
         hint.setPadding(0, uiDp(8), 0, uiDp(4));
@@ -3404,7 +3412,7 @@ public class MainActivity extends Activity {
         String compatibilityText = "Minecraft " + (gameVersion.isEmpty() ? "غير محدد" : gameVersion);
         if ("mods".equals(contentType)) compatibilityText += "  •  " + loader;
         compatibility.setText("المصدر: Modrinth  •  " + compatibilityText);
-        compatibility.setTextColor(0xFF83D99D);
+        compatibility.setTextColor(0xFF7FE8C2);
         compatibility.setTextSize(11);
         compatibility.setPadding(uiDp(2), uiDp(3), uiDp(2), uiDp(10));
         contentScreenContent.addView(compatibility);
@@ -3414,8 +3422,8 @@ public class MainActivity extends Activity {
         queryInput.setTextDirection(View.TEXT_DIRECTION_FIRST_STRONG);
         queryInput.setHint("اكتب اسم المود أو الحزمة...");
         queryInput.setText(initialQuery == null ? "" : initialQuery);
-        queryInput.setTextColor(0xFFF1F8F2);
-        queryInput.setHintTextColor(0xFF819889);
+        queryInput.setTextColor(0xFFF7F4FF);
+        queryInput.setHintTextColor(0xFF7E77A8);
         queryInput.setTextSize(14);
         queryInput.setPadding(uiDp(14), uiDp(10), uiDp(14), uiDp(10));
         queryInput.setBackgroundResource(R.drawable.bg_input_minecraft);
@@ -3430,7 +3438,7 @@ public class MainActivity extends Activity {
         contentScreenContent.addView(searchButton, searchParams);
 
         TextView status = new TextView(this);
-        status.setTextColor(0xFF9FB8A5);
+        status.setTextColor(0xFFA7A0CC);
         status.setTextSize(12);
         status.setPadding(0, uiDp(10), 0, uiDp(8));
         contentScreenContent.addView(status);
@@ -3571,7 +3579,7 @@ public class MainActivity extends Activity {
         contentScreenContent.addView(back);
         TextView status = new TextView(this);
         status.setText("جاري جلب الإصدارات المتوافقة...");
-        status.setTextColor(0xFF9FB8A5);
+        status.setTextColor(0xFFA7A0CC);
         status.setTextSize(12);
         status.setPadding(0, uiDp(12), 0, uiDp(8));
         contentScreenContent.addView(status);
@@ -3687,7 +3695,7 @@ public class MainActivity extends Activity {
         downloadState.addView(downloadProgress, progressParams);
         TextView status = new TextView(this);
         status.setText("جاري تنزيل " + title + " والتحقق من الملفات...");
-        status.setTextColor(0xFF8AE9AD);
+        status.setTextColor(0xFFFFD070);
         status.setTextSize(12);
         status.setPadding(0, uiDp(12), 0, uiDp(12));
         downloadState.addView(status, new LinearLayout.LayoutParams(
@@ -3784,8 +3792,8 @@ public class MainActivity extends Activity {
         query.setHint(CosmeticLibraryManager.SKINS.equals(category)
                 ? "ابحث عن سكن..." : "ابحث عن كاب...");
         query.setText(initialQuery == null ? "" : initialQuery);
-        query.setTextColor(0xFFF1F8F2);
-        query.setHintTextColor(0xFF819889);
+        query.setTextColor(0xFFF7F4FF);
+        query.setHintTextColor(0xFF7E77A8);
         query.setTextSize(14);
         query.setPadding(uiDp(14), uiDp(10), uiDp(14), uiDp(10));
         query.setBackgroundResource(R.drawable.bg_input_minecraft);
@@ -3799,7 +3807,7 @@ public class MainActivity extends Activity {
 
         TextView credit = new TextView(this);
         credit.setText("الكتالوج والصور من Mosaicary • اضغط تنزيل لحفظ PNG في مكتبتك");
-        credit.setTextColor(0xFF91AA99);
+        credit.setTextColor(0xFF9C95C2);
         credit.setTextSize(10);
         credit.setPadding(0, uiDp(9), 0, uiDp(8));
         credit.setOnClickListener(v -> {
@@ -3812,7 +3820,7 @@ public class MainActivity extends Activity {
         libraryScreenContent.addView(credit);
 
         TextView status = new TextView(this);
-        status.setTextColor(0xFF9FB8A5);
+        status.setTextColor(0xFFA7A0CC);
         status.setTextSize(12);
         status.setPadding(0, uiDp(8), 0, uiDp(8));
         libraryScreenContent.addView(status);
@@ -3943,14 +3951,14 @@ public class MainActivity extends Activity {
                         labels.setOrientation(LinearLayout.VERTICAL);
                         TextView title = new TextView(this);
                         title.setText(name);
-                        title.setTextColor(0xFFF1F8F2);
+                        title.setTextColor(0xFFF7F4FF);
                         title.setTextSize(12);
                         title.setTypeface(android.graphics.Typeface.DEFAULT, android.graphics.Typeface.BOLD);
                         title.setMaxLines(2);
                         title.setEllipsize(android.text.TextUtils.TruncateAt.END);
                         TextView subtitle = new TextView(this);
                         subtitle.setText(detail);
-                        subtitle.setTextColor(0xFF9FB5A4);
+                        subtitle.setTextColor(0xFFA7A0CC);
                         subtitle.setTextSize(10);
                         labels.addView(title);
                         labels.addView(subtitle);
@@ -4258,7 +4266,7 @@ public class MainActivity extends Activity {
         delete.setText("حذف");
         delete.setTextSize(10);
         delete.setAllCaps(false);
-        delete.setTextColor(0xFFFFC2C2);
+        delete.setTextColor(0xFFFFA6B0);
         delete.setMinWidth(0);
         delete.setPadding(uiDp(5), 0, uiDp(5), 0);
         delete.setBackgroundResource(R.drawable.bg_dashboard_tile_danger);
@@ -4270,7 +4278,7 @@ public class MainActivity extends Activity {
         toggle.setText(enabled ? "إيقاف" : "تفعيل");
         toggle.setTextSize(10);
         toggle.setAllCaps(false);
-        toggle.setTextColor(0xFFBFEBCB);
+        toggle.setTextColor(0xFFB9E8D0);
         toggle.setMinWidth(0);
         toggle.setPadding(uiDp(4), 0, uiDp(4), 0);
         toggle.setBackgroundResource(R.drawable.bg_dashboard_tile);
@@ -4283,14 +4291,14 @@ public class MainActivity extends Activity {
         labels.setGravity(Gravity.CENTER_VERTICAL);
         TextView name = new TextView(this);
         name.setText(displayName);
-        name.setTextColor(0xFFF1F8F2);
+        name.setTextColor(0xFFF7F4FF);
         name.setTextSize(12);
         name.setTypeface(android.graphics.Typeface.DEFAULT, android.graphics.Typeface.BOLD);
         name.setMaxLines(2);
         name.setEllipsize(android.text.TextUtils.TruncateAt.END);
         TextView size = new TextView(this);
         size.setText(detail);
-        size.setTextColor(0xFF9FB5A4);
+        size.setTextColor(0xFFA7A0CC);
         size.setTextSize(10);
         LinearLayout.LayoutParams sizeParams = new LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);

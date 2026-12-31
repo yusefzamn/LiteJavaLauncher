@@ -45,3 +45,10 @@ gradle assembleDebug
 - Extracts `.tar.xz` archives into app-private storage, preserving executable bits and symbolic/hard links, with path traversal checks.
 - The runtime archive is downloaded and unpacked only. It is **not yet registered with an Android JVM bootstrapper**. LWJGL and Renderer automatic installation and the actual game launch bridge remain subsequent integration work; the app must not claim Minecraft is launch-ready yet.
 - Manual component pickers remain as a fallback.
+
+## v1.6 — Full visual redesign ("midnight sunset")
+- New design system: deep indigo night surfaces, sunset amber primary actions, mint/sky/violet accents, glass cards and rounded corners.
+- Reworked home lobby chrome: glass top bar with icon tabs and brand mark, redesigned play dock (version / RAM chip / profile / gradient play button), glass welcome plate, restyled missing-files banner.
+- Redesigned the 3D lobby station cards (MODS / SHADERS / RESOURCE PACKS / WORLDS) with the new glass look, and added a faint star field to the sunset sky.
+- Restyled every screen: page headers, section labels, settings cards, sliders, checkboxes, spinners, dialogs and navigation states.
+- Added an adaptive app icon (indigo night background with the amber voxel cube) and replaced the placeholder launcher icon.

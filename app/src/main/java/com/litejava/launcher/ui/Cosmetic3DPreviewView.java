@@ -235,7 +235,7 @@ public final class Cosmetic3DPreviewView extends GLSurfaceView {
 
         @Override public void onSurfaceCreated(GL10 gl, EGLConfig config) {
             // Opaque midnight base prevents transparent/black gaps if a GPU drops a frame.
-            GLES20.glClearColor(0.055f,0.025f,0.13f,1f);
+            GLES20.glClearColor(0.039f,0.031f,0.094f,1f);
             GLES20.glEnable(GLES20.GL_DEPTH_TEST);
             GLES20.glEnable(GLES20.GL_CULL_FACE);
             GLES20.glEnable(GLES20.GL_BLEND);
@@ -433,6 +433,24 @@ public final class Cosmetic3DPreviewView extends GLSurfaceView {
                 colorVertex(data, -1f, y0, 0f, bottom[0], bottom[1], bottom[2]);
                 colorVertex(data,  1f, y1, 0f, top[0], top[1], top[2]);
                 colorVertex(data, -1f, y1, 0f, top[0], top[1], top[2]);
+            }
+            // Scattered square stars high in the sky add depth to the sunset backdrop.
+            java.util.Random rng = new java.util.Random(7L);
+            for (int i = 0; i < 80; i++) {
+                float sx = -0.94f + rng.nextFloat() * 1.88f;
+                float sy = 0.14f + rng.nextFloat() * 0.78f;
+                float size = 0.004f + rng.nextFloat() * 0.006f;
+                float[] base = sunsetColor((sy + 1f) * 0.5f);
+                float mix = 0.32f + rng.nextFloat() * 0.36f;
+                float sr = base[0] + (1f - base[0]) * mix;
+                float sg = base[1] + (1f - base[1]) * mix;
+                float sb = base[2] + (1f - base[2]) * mix;
+                colorVertex(data, sx, sy, 0f, sr, sg, sb);
+                colorVertex(data, sx + size, sy, 0f, sr, sg, sb);
+                colorVertex(data, sx + size, sy + size, 0f, sr, sg, sb);
+                colorVertex(data, sx, sy, 0f, sr, sg, sb);
+                colorVertex(data, sx + size, sy + size, 0f, sr, sg, sb);
+                colorVertex(data, sx, sy + size, 0f, sr, sg, sb);
             }
             skyBuffer = toBuffer(data);
             skyVertices = data.size() / 6;
